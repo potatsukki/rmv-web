@@ -1,6 +1,6 @@
 import { useState, Fragment } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { FolderOpen, FolderPlus, ChevronRight, Calendar, User, Wrench } from 'lucide-react';
+import { FolderOpen, FolderPlus, ChevronRight, Calendar, User } from 'lucide-react';
 import { format } from 'date-fns';
 
 import { Button } from '@/components/ui/button';
@@ -328,9 +328,6 @@ function ProjectsList() {
                   {isStaff && (
                     <TableHead className="hidden text-xs font-semibold uppercase tracking-wider text-[var(--text-metal-color)] lg:table-cell">Customer</TableHead>
                   )}
-                  {isStaff && (
-                    <TableHead className="hidden text-xs font-semibold uppercase tracking-wider text-[var(--text-metal-color)] xl:table-cell">Engineer</TableHead>
-                  )}
                   <TableHead className="hidden text-xs font-semibold uppercase tracking-wider text-[var(--text-metal-color)] lg:table-cell">Created</TableHead>
                   <TableHead className="w-10 pr-5 text-xs font-semibold uppercase tracking-wider text-[var(--text-metal-color)]"><span className="sr-only">View</span></TableHead>
                 </TableRow>
@@ -340,7 +337,7 @@ function ProjectsList() {
                   <Fragment key={section.key}>
                     {section.label && (
                       <TableRow key={`${section.key}-heading`} className="hover:bg-transparent">
-                        <TableCell colSpan={6} className="px-5 py-3">
+                        <TableCell colSpan={5} className="px-5 py-3">
                           <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-metal-color)]">
                             {section.label}
                           </p>
@@ -349,11 +346,6 @@ function ProjectsList() {
                     )}
                     {section.items.map((project: any) => {
                   const { status: displayStatus, label: displayLabel, cfg } = deriveDisplayStatus(project);
-                  const engineers = Array.isArray(project.engineerIds)
-                    ? (project.engineerIds as unknown as { firstName: string; lastName: string }[]).filter(
-                        (e) => typeof e === 'object',
-                      )
-                    : [];
                   const customer =
                     project.customerId && typeof project.customerId === 'object'
                       ? (project.customerId as { firstName: string; lastName: string })
@@ -402,22 +394,6 @@ function ProjectsList() {
                             </div>
                           ) : (
                             <span className="text-xs text-[var(--text-metal-muted-color)]">—</span>
-                          )}
-                        </TableCell>
-                      )}
-
-                      {/* Engineer â€” xl+ staff only */}
-                      {isStaff && (
-                        <TableCell className="py-5 hidden xl:table-cell">
-                          {engineers.length > 0 ? (
-                            <div className="flex items-center gap-1.5 text-xs text-[var(--text-metal-color)]">
-                              <Wrench className="h-3 w-3 shrink-0 text-[var(--text-metal-muted-color)]" />
-                              <span className="truncate max-w-[140px]">
-                                {engineers.map((e) => formatPersonName(e.firstName, e.lastName)).join(', ')}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs italic text-[var(--text-metal-muted-color)]">No engineer</span>
                           )}
                         </TableCell>
                       )}

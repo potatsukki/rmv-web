@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { manilaToday } from '@/lib/delivery-schedule';
-import { todayScheduleItems, todayScheduleParams } from '@/lib/today-schedule';
+import { todayScheduleItems, todayScheduleParams, type TodayScheduleScope } from '@/lib/today-schedule';
 import { useNow } from '@/hooks/useNow';
 import type {
   ApiResponse,
@@ -79,13 +79,14 @@ export function useAppointments(params?: Record<string, string>, enabled = true,
 }
 
 /**
- * Sales Staff "Today's Schedule": the page and the dashboard card read this same list, so the
- * count always equals the rows. Live: a "New Appointment Assigned" notice refetches it at once.
+ * "Today's Schedule" (Sales Staff: own visits; Admin: scope 'all', every sales staff): the page and
+ * the dashboard card read this same list, so the count always equals the rows. Live: a "New
+ * Appointment Assigned" notice refetches it at once.
  */
-export function useTodaySchedule(enabled = true) {
+export function useTodaySchedule(enabled = true, scope: TodayScheduleScope = 'mine') {
   // Server clock, re-read every 30 s, so "today" turns over at Manila midnight.
   const today = manilaToday(useNow());
-  const query = useAppointments(todayScheduleParams(today), enabled, { live: true });
+  const query = useAppointments(todayScheduleParams(today, scope), enabled, { live: true });
   const items = useMemo(() => todayScheduleItems(query.data?.items ?? []), [query.data]);
   return { ...query, today, items };
 }

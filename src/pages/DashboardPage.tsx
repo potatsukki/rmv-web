@@ -13,6 +13,7 @@ import {
   Activity,
   Banknote,
   AlertCircle,
+  AlertTriangle,
   CalendarCheck,
   Users,
   CalendarPlus,
@@ -188,6 +189,9 @@ function roleCanOpenDashboardPath(role: Role, path: string) {
   return !rule || rule.roles.includes(role);
 }
 
+const CASH_TO_RECEIVE_PATH = '/cash?status=collected';
+const DISCREPANCY_REVIEW_PATH = '/cash?discrepancy=unresolved';
+
 function getRoleKpis(
   role: Role,
   data: Record<string, unknown> | undefined,
@@ -215,6 +219,18 @@ function getRoleKpis(
     color: 'text-[#2b3138] silver-sheen',
     badgeTone: 'progress',
   };
+  // Cash collected on site and not yet received by the cashier: same records and total as Cash Flow's
+  // "To Receive" filter (2026-11-29). Unpaid cash ocular fees are listed separately in Cash Flow.
+  const cashToReceive: KpiItem = {
+    label: 'Cash to Receive',
+    value: d?.cashToReceive ?? 0,
+    icon: Banknote,
+    description: 'Collected cash to receive',
+    detail: 'Ocular and design fees collected on site that the cashier still needs to receive. Each collection counts once.',
+    path: CASH_TO_RECEIVE_PATH,
+    color: 'text-[#1d1d1f] bg-[#f0f0f5]',
+    badgeTone: 'pending',
+  };
 
   switch (role) {
     case Role.CUSTOMER:
@@ -234,7 +250,7 @@ function getRoleKpis(
         // Same list as the Today's Schedule page, so the count always equals its rows (2026-11-28).
         { label: "Today's Schedule", value: projectCounts.todaySchedule ?? '\u2014', icon: CalendarDays, description: 'Visits for today', detail: 'Appointed customer visits assigned to you today, including office and ocular appointments.', path: '/appointments/today', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'progress' },
         { label: 'Pending Reports', value: d?.pendingVisitReports ?? 0, icon: FileText, description: 'Draft / returned', detail: 'Visit reports that still need to be completed or corrected before project handoff.', path: '/appointments?tab=visit-reports&reportStatus=draft', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
-        { label: 'Pending Cash', value: d?.pendingCashPayments ?? 0, icon: Banknote, description: 'Ocular cash to collect', detail: 'Cash-based ocular fees you still need to collect and turn over.', path: '/cash', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        { label: 'Pending Turnover', value: d?.cashToReceive ?? 0, icon: Banknote, description: 'Cash to hand over', detail: 'Ocular and design fee cash you collected that the cashier has not received yet.', path: CASH_TO_RECEIVE_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         { label: 'Active Projects', value: d?.activeProjects ?? 0, icon: FolderOpen, description: 'In progress', path: '/projects', color: 'text-[#1d1d1f] bg-[#f0f0f5]' },
         designBlueprint,
       ];
@@ -250,7 +266,7 @@ function getRoleKpis(
         { label: 'Pending Payments', value: d?.unpaidProjects ?? 0, icon: CreditCard, description: 'Projects with unpaid balances', detail: 'Projects with payment plans that still have an unpaid balance, including partially paid projects and payments awaiting verification. Each project is counted once.', path: '/payments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         { label: 'Monthly Revenue', value: formatCurrencyDashboard(d?.revenueThisMonth ?? 0), icon: Coins, description: 'Collected this month', detail: 'Total verified revenue collected during the current month.', path: '/reports', trend: 'up', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'success' },
         { label: 'Awaiting Verification', value: d?.pendingPayments ?? 0, icon: CreditCard, description: 'Records to review', detail: 'Received payment records that still need cashier review before they can be marked paid.', path: '/payments?tab=cashier-queue', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
-        { label: 'Pending Cash', value: d?.pendingCashPayments ?? 0, icon: Banknote, description: 'Cash to collect', detail: 'Cash transactions that still need collection, confirmation, or posting.', path: '/cash', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        cashToReceive,
       ];
     case Role.FABRICATION_STAFF:
       return [
@@ -264,10 +280,13 @@ function getRoleKpis(
         activeProjects,
         designBlueprint,
         { label: 'Pending Payments', value: d?.pendingPayments ?? 0, icon: AlertCircle, description: 'Records to verify', detail: 'Received payment records waiting for cashier review or admin visibility.', path: '/payments?tab=cashier-queue', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
-        { label: 'Today\'s Schedule', value: d?.totalAppointmentsToday ?? 0, icon: CalendarDays, description: 'Appointments', detail: 'All appointments scheduled for today across the operation.', path: '/appointments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'progress' },
-        { label: 'In Fabrication', value: d?.fabricationInProgress ?? 0, icon: Hammer, description: 'Being built', detail: 'Projects currently active in the workshop.', path: '/projects', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'fabrication' },
+        // Every sales staff's Appointed visits today; same list as the page it opens (2026-11-29).
+        { label: 'Today\'s Schedule', value: projectCounts.todaySchedule ?? '—', icon: CalendarDays, description: 'Appointments', detail: 'Appointed consultations and ocular visits today across all sales staff, with who is assigned.', path: '/appointments/today', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'progress' },
+        { label: 'In Fabrication', value: d?.fabricationInProgress ?? 0, icon: Hammer, description: 'Being built', detail: 'Projects currently active in the workshop.', path: '/projects?stage=fabrication', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'fabrication' },
         { label: 'Pending Requests', value: d?.pendingAppointments ?? 0, icon: Clock, description: 'Appointment requests', detail: 'Customer appointment requests still waiting for scheduling action.', path: '/appointments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
-        { label: 'Pending Cash', value: d?.pendingCashPayments ?? 0, icon: Banknote, description: 'Cash to collect', detail: 'Cash-linked payments still waiting for collection or posting.', path: '/cash', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        cashToReceive,
+        // Same records and total as Cash Flow's Unresolved discrepancies (2026-11-29).
+        { label: 'Discrepancies to Review', value: d?.discrepanciesToReview ?? 0, icon: AlertTriangle, description: 'Cash differences', detail: 'Cash turnovers where the cashier received a different amount than collected. Resolve each one in Cash Flow.', path: DISCREPANCY_REVIEW_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         { label: 'Team Members', value: d?.totalUsers ?? 0, icon: Users, description: 'Active accounts', detail: 'User accounts currently active in the system.', path: '/users', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'neutral' },
       ];
     default:
@@ -358,7 +377,10 @@ export function DashboardPage() {
     live: true,
     enabled: dashboardRole === Role.ENGINEER,
   });
-  const todaySchedule = useTodaySchedule(dashboardRole === Role.SALES_STAFF);
+  const todaySchedule = useTodaySchedule(
+    dashboardRole === Role.SALES_STAFF || dashboardRole === Role.ADMIN,
+    dashboardRole === Role.ADMIN ? 'all' : 'mine',
+  );
   // Keeps the "x minutes ago" labels counting while the dashboard stays open.
   const now = useNow();
 

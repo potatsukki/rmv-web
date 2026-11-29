@@ -339,7 +339,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                 <div className="rounded-lg border bg-background p-3 text-sm">
                   <p className="flex items-center gap-2 font-semibold">
                     <Car className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    Travel time: ~{fee.travelLabel ?? formatTravelDuration(fee.route.durationMinutes)} from the RMV shop ({fee.route.distanceKm.toFixed(1)} km)
+                    Travel time: ~{fee.travelLabel ?? formatTravelDuration(fee.route.durationMinutes)} from the company ({fee.route.distanceKm.toFixed(1)} km)
                   </p>
                   {selectedSchedule && (
                     <>

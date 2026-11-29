@@ -14,7 +14,8 @@ import {
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageError } from '@/components/shared/PageError';
 import { useTodaySchedule } from '@/hooks/useAppointments';
-import { AppointmentType } from '@/lib/constants';
+import { AppointmentType, Role } from '@/lib/constants';
+import { useAuthStore } from '@/stores/auth.store';
 import { formatDeliveryDay } from '@/lib/delivery-schedule';
 import type { Appointment } from '@/lib/types';
 
@@ -34,13 +35,23 @@ function addressOf(appt: Appointment): string | undefined {
   return appt.formattedAddress || appt.address || undefined;
 }
 
+function SalesStaffName({ appt }: { appt: Appointment }) {
+  return appt.salesStaffName
+    ? <>{appt.salesStaffName}</>
+    : <span className="italic text-[#8e8e93] dark:text-slate-500">Not assigned</span>;
+}
+
 /**
- * Sales Staff "Today's Schedule" (opened from the dashboard card): my Appointed consultations and
- * ocular visits for today, earliest first. Same list as the card's count.
+ * "Today's Schedule" (opened from the dashboard card): Appointed consultations and ocular visits
+ * for today, earliest first. Same list as the card's count. Sales Staff see their own; Admin sees
+ * every sales staff's, with a Sales Staff column (2026-11-29). Finished visits never show, so there
+ * is no status column.
  */
 export function TodaySchedulePage() {
   const navigate = useNavigate();
-  const { items, today, isLoading, isError, refetch } = useTodaySchedule();
+  const { user } = useAuthStore();
+  const allStaff = Boolean(user?.roles.includes(Role.ADMIN));
+  const { items, today, isLoading, isError, refetch } = useTodaySchedule(true, allStaff ? 'all' : 'mine');
 
   if (isError) return <PageError onRetry={refetch} />;
 
@@ -59,7 +70,9 @@ export function TodaySchedulePage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f] dark:text-slate-100">Today&apos;s Schedule</h1>
           <p className="mt-1 text-sm text-[#68727d] dark:text-slate-400">
-            {formatDeliveryDay(today)} · Appointed consultations and ocular visits assigned to you
+            {formatDeliveryDay(today)} · {allStaff
+              ? 'Appointed consultations and ocular visits today, all sales staff'
+              : 'Appointed consultations and ocular visits assigned to you'}
           </p>
         </div>
       </div>
@@ -79,7 +92,9 @@ export function TodaySchedulePage() {
         <EmptyState
           icon={<CalendarDays className="h-6 w-6" />}
           title="No appointed visits today"
-          description="Consultations appear here once they are assigned to you, and ocular visits once they are scheduled for today."
+          description={allStaff
+            ? 'Consultations appear here once they are assigned to a sales staff, and ocular visits once they are scheduled for today.'
+            : 'Consultations appear here once they are assigned to you, and ocular visits once they are scheduled for today.'}
           action={(
             <Button asChild variant="outline" className="rounded-xl">
               <Link to="/appointments">Open Appointments</Link>
@@ -107,6 +122,11 @@ export function TodaySchedulePage() {
                     <p className="mt-1.5 font-mono text-xs text-[#4f6679] dark:text-sky-300">
                       {appt.appointmentNumber || 'Open'}
                     </p>
+                    {allStaff && (
+                      <p className="mt-1 truncate text-xs text-[#434c56] dark:text-slate-300">
+                        Sales Staff: <SalesStaffName appt={appt} />
+                      </p>
+                    )}
                   </div>
                 </Link>
               );
@@ -125,6 +145,7 @@ export function TodaySchedulePage() {
                   <TableHead className={HEAD_CLASS}>Type</TableHead>
                   <TableHead className={HEAD_CLASS}>Customer</TableHead>
                   <TableHead className={HEAD_CLASS}>Reference</TableHead>
+                  {allStaff && <TableHead className={HEAD_CLASS}>Sales Staff</TableHead>}
                   <TableHead className="w-10 pr-5"><span className="sr-only">Open</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -156,6 +177,11 @@ export function TodaySchedulePage() {
                           {appt.appointmentNumber || 'Open'}
                         </Link>
                       </TableCell>
+                      {allStaff && (
+                        <TableCell className="whitespace-nowrap py-4 text-sm font-medium text-[#434c56] dark:text-slate-200">
+                          <SalesStaffName appt={appt} />
+                        </TableCell>
+                      )}
                       <TableCell className="py-4 pr-5">
                         <ChevronRight className="h-4 w-4 text-[#c8c8cd] transition-colors group-hover:text-[#86868b] dark:text-slate-500" />
                       </TableCell>

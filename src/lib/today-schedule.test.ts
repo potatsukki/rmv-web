@@ -22,6 +22,13 @@ describe('todayScheduleParams', () => {
     expect(todayScheduleParams('2026-11-28')).toEqual({
       date: '2026-11-28', sortBy: 'slotCode', sortOrder: 'asc', limit: '100',
     });
+    expect(todayScheduleParams('2026-11-28', 'mine')).toEqual(todayScheduleParams('2026-11-28'));
+  });
+
+  it("Admin ('all') also asks for unpaid ocular visits, so it holds every sales staff's rows", () => {
+    expect(todayScheduleParams('2026-11-28', 'all')).toEqual({
+      date: '2026-11-28', sortBy: 'slotCode', sortOrder: 'asc', limit: '100', includeFeePending: 'true',
+    });
   });
 });
 

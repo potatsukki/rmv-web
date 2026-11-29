@@ -20,8 +20,8 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
 
 import { useTodaySchedule } from './useAppointments';
 
-function Probe({ enabled = true }: { enabled?: boolean }) {
-  const { today, items, data } = useTodaySchedule(enabled);
+function Probe({ enabled = true, scope }: { enabled?: boolean; scope?: 'mine' | 'all' }) {
+  const { today, items, data } = useTodaySchedule(enabled, scope);
   return <output>{JSON.stringify({ today, ids: items.map((item) => item._id), loaded: Boolean(data) })}</output>;
 }
 
@@ -44,6 +44,14 @@ describe('useTodaySchedule', () => {
       date: '2026-11-28', sortBy: 'slotCode', sortOrder: 'asc', limit: '100',
     }]);
     expect(queries[0]!.enabled).toBe(true);
+    expect(queries[0]!.refetchInterval).toBeTruthy();
+  });
+
+  it("Admin scope 'all' asks for every sales staff's visits, unpaid oculars included, still live", () => {
+    renderToStaticMarkup(<Probe scope="all" />);
+    expect(queries[0]!.queryKey).toEqual(['appointments', 'list', {
+      date: '2026-11-28', sortBy: 'slotCode', sortOrder: 'asc', limit: '100', includeFeePending: 'true',
+    }]);
     expect(queries[0]!.refetchInterval).toBeTruthy();
   });
 

@@ -323,7 +323,7 @@ export function AppLayout() {
     const handleConnected = () => {
       if (!socketMissedEventsRef.current) return;
       socketMissedEventsRef.current = false;
-      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['reports', 'dashboard']]) {
+      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard']]) {
         queryClientRef.current.invalidateQueries({ queryKey });
       }
       invalidateFabricationTeamQueries(queryClientRef.current);
@@ -333,6 +333,13 @@ export function AppLayout() {
     // cards, project pages, lists and every fabricator picker reload, no browser refresh needed.
     const handleFabricationTeamUpdated = () => {
       invalidateFabricationTeamQueries(queryClientRef.current);
+    };
+
+    // Realtime (2026-11-29): cash was collected, received or a discrepancy resolved. Cash Flow and the
+    // Cash to Receive / Pending Turnover card reload quietly (the notification, if any, already toasts).
+    const handleCashUpdated = () => {
+      queryClientRef.current.invalidateQueries({ queryKey: ['cash'] });
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
     };
 
     const handleNewNotification = (n: import('@/lib/types').Notification) => {
@@ -378,6 +385,7 @@ export function AppLayout() {
     sock.on('notification:new', handleNewNotification);
     sock.on('payments:queue-updated', handlePaymentsQueueUpdate);
     sock.on('fabrication:team-updated', handleFabricationTeamUpdated);
+    sock.on('cash:updated', handleCashUpdated);
     sock.on('disconnect', handleConnectionLost);
     sock.on('connect_error', handleConnectionLost);
     sock.on('connect', handleConnected);
@@ -386,6 +394,7 @@ export function AppLayout() {
       sock.off('notification:new', handleNewNotification);
       sock.off('payments:queue-updated', handlePaymentsQueueUpdate);
       sock.off('fabrication:team-updated', handleFabricationTeamUpdated);
+      sock.off('cash:updated', handleCashUpdated);
       sock.off('disconnect', handleConnectionLost);
       sock.off('connect_error', handleConnectionLost);
       sock.off('connect', handleConnected);

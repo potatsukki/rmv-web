@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { format } from 'date-fns';
-import { Wallet, AlertTriangle, Banknote, Loader2, MapPin, Clock, User, Phone, ChevronDown, ChevronUp } from 'lucide-react';
+import { Wallet, AlertTriangle, Banknote, Loader2, MapPin, Clock, User, Phone, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { MAX_PAYMENT_AMOUNT } from '@/lib/money';
 
@@ -49,8 +50,86 @@ const formatSlotTime = (slot: string) => {
   return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
 };
 
+// ── Recorded Collections filter + pages (2026-11-29) ──
+// "To Receive" (?status=collected) is the dashboard's Cash to Receive / Pending Turnover card: same
+// records, same server total. All is the default, so Received / Discrepancy history stays reachable.
+
+export const CASH_FLOW_PAGE_SIZE = 20;
+
+export type CashFlowFilter = 'all' | 'collected' | 'received' | 'discrepancy';
+
+const CASH_FLOW_FILTERS: CashFlowFilter[] = ['all', 'collected', 'received', 'discrepancy'];
+
+export function cashFlowFilterLabel(filter: CashFlowFilter, salesStaffView: boolean) {
+  switch (filter) {
+    case 'collected': return salesStaffView ? 'Pending Turnover' : 'To Receive';
+    case 'received': return 'Received';
+    case 'discrepancy': return 'Discrepancy';
+    default: return 'All';
+  }
+}
+
+/** The filter and page in the Cash Flow URL; anything unknown falls back to All, page 1. */
+export function parseCashFlowSearch(searchParams: URLSearchParams): { filter: CashFlowFilter; page: number } {
+  const status = searchParams.get('status') as CashFlowFilter | null;
+  const page = Number(searchParams.get('page'));
+  return {
+    filter: status && CASH_FLOW_FILTERS.includes(status) ? status : 'all',
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+  };
+}
+
+/** Query for GET /cash/collections. */
+export function cashFlowQueryParams(filter: CashFlowFilter, page: number): Record<string, string> {
+  return {
+    page: String(page),
+    limit: String(CASH_FLOW_PAGE_SIZE),
+    ...(filter === 'all' ? {} : { status: filter }),
+  };
+}
+
+export function cashFlowLastPage(total: number, limit = CASH_FLOW_PAGE_SIZE) {
+  return Math.max(1, Math.ceil(total / limit));
+}
+
+// ── Admin discrepancy review (2026-11-29) ──
+// "Unresolved" (?discrepancy=unresolved) is the Admin dashboard's Discrepancies to Review card.
+// Own URL keys (discrepancy, dpage) so it pages independently of Recorded Collections.
+
+export type DiscrepancyFilter = 'all' | 'unresolved' | 'resolved';
+
+const DISCREPANCY_FILTERS: DiscrepancyFilter[] = ['all', 'unresolved', 'resolved'];
+
+export function discrepancyFilterLabel(filter: DiscrepancyFilter) {
+  return filter === 'unresolved' ? 'Unresolved' : filter === 'resolved' ? 'Resolved' : 'All';
+}
+
+export function parseDiscrepancySearch(searchParams: URLSearchParams): { filter: DiscrepancyFilter; page: number; requested: boolean } {
+  const value = searchParams.get('discrepancy') as DiscrepancyFilter | null;
+  const page = Number(searchParams.get('dpage'));
+  return {
+    filter: value && DISCREPANCY_FILTERS.includes(value) ? value : 'all',
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+    requested: value !== null,
+  };
+}
+
+/** Query for GET /cash/discrepancies. */
+export function discrepancyQueryParams(filter: DiscrepancyFilter, page: number): Record<string, string> {
+  return {
+    page: String(page),
+    limit: String(CASH_FLOW_PAGE_SIZE),
+    ...(filter === 'all' ? {} : { resolved: filter === 'resolved' ? 'true' : 'false' }),
+  };
+}
+
 export function CashCollectionsPage() {
   const { user } = useAuthStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { filter, page } = parseCashFlowSearch(searchParams);
+  const discrepancySearch = parseDiscrepancySearch(searchParams);
+  const discrepancySectionRef = useRef<HTMLDivElement | null>(null);
+  const scrolledToDiscrepancies = useRef(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [receiveDialog, setReceiveDialog] = useState({ open: false, id: '', amount: '' });
   const [resolveDialog, setResolveDialog] = useState({ open: false, id: '' });
@@ -64,14 +143,59 @@ export function CashCollectionsPage() {
   const isSalesStaff = user?.roles.includes(Role.SALES_STAFF);
 
   const { data: pendingAppointments, isLoading: pendingLoading, isError: pendingError, refetch: pendingRefetch } = usePendingCashAppointments();
-  const { data: collections, isLoading: collectionsLoading } = useCashCollections();
-  const { data: discrepancies } = useCashDiscrepancies(!!isCashier);
+  const { data: collections, isLoading: collectionsLoading } = useCashCollections(cashFlowQueryParams(filter, page));
+  const { data: discrepancies, isLoading: discrepanciesLoading } = useCashDiscrepancies(
+    !!isAdmin,
+    discrepancyQueryParams(discrepancySearch.filter, discrepancySearch.page),
+  );
   const receiveMutation = useReceiveCash();
   const resolveMutation = useResolveDiscrepancy();
 
   const pendingCashList = extractItems<PendingCashAppointment>(pendingAppointments);
-  const collectionList = extractItems<CashCollection>(collections);
-  const discrepancyList = extractItems<CashDiscrepancy>(discrepancies);
+  const collectionList: CashCollection[] = collections?.items ?? [];
+  const collectionTotal = collections?.total ?? 0;
+  const lastPage = cashFlowLastPage(collectionTotal, collections?.limit);
+  const discrepancyList: CashDiscrepancy[] = discrepancies?.items ?? [];
+  const discrepancyTotal = discrepancies?.total ?? 0;
+  const discrepancyLastPage = cashFlowLastPage(discrepancyTotal, discrepancies?.limit);
+  // Sales staff (without cashier/admin) see their own turnovers, named from their side.
+  const salesStaffView = Boolean(isSalesStaff && !isCashier);
+
+  const setCashFlowSearch = (nextFilter: CashFlowFilter, nextPage: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextFilter === 'all') next.delete('status'); else next.set('status', nextFilter);
+    if (nextPage > 1) next.set('page', String(nextPage)); else next.delete('page');
+    setSearchParams(next, { replace: true });
+  };
+
+  // Receiving the last row of the last page leaves it empty: step back to the new last page.
+  const pageBeyondEnd = Boolean(collections) && page > lastPage;
+  useEffect(() => {
+    if (pageBeyondEnd) setCashFlowSearch(filter, lastPage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageBeyondEnd, lastPage]);
+
+  const setDiscrepancySearch = (nextFilter: DiscrepancyFilter, nextPage: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('discrepancy', nextFilter);
+    if (nextPage > 1) next.set('dpage', String(nextPage)); else next.delete('dpage');
+    setSearchParams(next, { replace: true });
+  };
+
+  // Resolving the last unresolved row of the last page leaves it empty: step back.
+  const discrepancyPageBeyondEnd = Boolean(discrepancies) && discrepancySearch.page > discrepancyLastPage;
+  useEffect(() => {
+    if (discrepancyPageBeyondEnd) setDiscrepancySearch(discrepancySearch.filter, discrepancyLastPage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discrepancyPageBeyondEnd, discrepancyLastPage]);
+
+  // Opened from the Admin dashboard card: bring the Discrepancies section into view once it has loaded.
+  const discrepanciesLoaded = Boolean(discrepancies);
+  useEffect(() => {
+    if (!discrepancySearch.requested || !discrepanciesLoaded || scrolledToDiscrepancies.current) return;
+    scrolledToDiscrepancies.current = true;
+    discrepancySectionRef.current?.scrollIntoView({ block: 'start' });
+  }, [discrepancySearch.requested, discrepanciesLoaded]);
 
   const openRecordDialog = (appt: PendingCashAppointment) => {
     setRecordTarget({
@@ -313,11 +437,27 @@ export function CashCollectionsPage() {
         <div className="flex items-center gap-2">
           <Wallet className="h-5 w-5 text-[#6e6e73] dark:text-slate-300" />
           <h2 className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100">Recorded Collections</h2>
-          {collectionList.length > 0 && (
+          {collectionTotal > 0 && (
             <span className="metal-pill ml-1 rounded-full px-2.5 py-0.5 text-xs font-medium text-[#3a3a3e] dark:text-slate-100">
-              {collectionList.length}
+              {collectionTotal}
             </span>
           )}
+        </div>
+
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter recorded collections">
+          {CASH_FLOW_FILTERS.map((option) => (
+            <Button
+              key={option}
+              type="button"
+              size="sm"
+              variant={filter === option ? 'prominent' : 'outline'}
+              aria-pressed={filter === option}
+              className={filter === option ? 'rounded-xl' : 'rounded-xl border-[#d2d2d7] dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'}
+              onClick={() => setCashFlowSearch(option, 1)}
+            >
+              {cashFlowFilterLabel(option, salesStaffView)}
+            </Button>
+          ))}
         </div>
 
         {collectionsLoading ? (
@@ -333,8 +473,10 @@ export function CashCollectionsPage() {
           ) : collectionList.length === 0 ? (
             <EmptyState
               icon={<Wallet className="h-8 w-8" />}
-              title="No collections recorded yet"
-              description="Collected cash receipts will appear here once field payments are logged and handed off."
+              title={filter === 'all' ? 'No collections recorded yet' : `No ${cashFlowFilterLabel(filter, salesStaffView).toLowerCase()} collections`}
+              description={filter === 'all'
+                ? 'Collected cash receipts will appear here once field payments are logged and handed off.'
+                : 'Choose All to see every recorded collection.'}
             />
         ) : (
           <Card className="metal-panel rounded-xl border-[#e5e5ea] dark:border-slate-700">
@@ -388,18 +530,65 @@ export function CashCollectionsPage() {
             </CardContent>
           </Card>
         )}
+
+        {collectionTotal > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[#6e6e73] dark:text-slate-300">
+            <span>{collectionTotal} {collectionTotal === 1 ? 'collection' : 'collections'}</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" className="rounded-xl border-[#d2d2d7] dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700" disabled={page <= 1} onClick={() => setCashFlowSearch(filter, page - 1)} aria-label="Previous page">
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span>Page {Math.min(page, lastPage)} of {lastPage}</span>
+              <Button variant="outline" size="sm" className="rounded-xl border-[#d2d2d7] dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700" disabled={page >= lastPage} onClick={() => setCashFlowSearch(filter, page + 1)} aria-label="Next page">
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ═══ Discrepancies ═══ */}
-      {isAdmin && discrepancyList.length > 0 && (
-        <div className="space-y-4">
+      {isAdmin && (
+        <div ref={discrepancySectionRef} id="discrepancies" className="scroll-mt-24 space-y-4">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-red-500" />
             <h2 className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100">Discrepancies</h2>
-            <span className="ml-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-600">
-              {discrepancyList.length}
-            </span>
+            {discrepancyTotal > 0 && (
+              <span className="ml-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-600">
+                {discrepancyTotal}
+              </span>
+            )}
           </div>
+
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter discrepancies">
+            {DISCREPANCY_FILTERS.map((option) => (
+              <Button
+                key={option}
+                type="button"
+                size="sm"
+                variant={discrepancySearch.filter === option ? 'prominent' : 'outline'}
+                aria-pressed={discrepancySearch.filter === option}
+                className={discrepancySearch.filter === option ? 'rounded-xl' : 'rounded-xl border-[#d2d2d7] dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'}
+                onClick={() => setDiscrepancySearch(option, 1)}
+              >
+                {discrepancyFilterLabel(option)}
+              </Button>
+            ))}
+          </div>
+
+          {discrepanciesLoading ? (
+            <Card className="rounded-xl border-[#e5e5ea]">
+              <CardContent className="p-4">
+                <Skeleton className="h-16 w-full" />
+              </CardContent>
+            </Card>
+          ) : discrepancyList.length === 0 ? (
+            <EmptyState
+              icon={<AlertTriangle className="h-8 w-8" />}
+              title={discrepancySearch.filter === 'unresolved' ? 'No discrepancies to review' : 'No discrepancies'}
+              description="A discrepancy appears here when the cashier receives a different amount than the sales staff collected."
+            />
+          ) : (
           <Card className="rounded-xl border-red-100">
             <CardContent className="p-0">
               <div className="divide-y divide-red-100">
@@ -437,6 +626,22 @@ export function CashCollectionsPage() {
               </div>
             </CardContent>
           </Card>
+          )}
+
+          {discrepancyTotal > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[#6e6e73] dark:text-slate-300">
+              <span>{discrepancyTotal} {discrepancyTotal === 1 ? 'discrepancy' : 'discrepancies'}</span>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" className="rounded-xl border-[#d2d2d7] dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700" disabled={discrepancySearch.page <= 1} onClick={() => setDiscrepancySearch(discrepancySearch.filter, discrepancySearch.page - 1)} aria-label="Previous discrepancies page">
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span>Page {Math.min(discrepancySearch.page, discrepancyLastPage)} of {discrepancyLastPage}</span>
+                <Button variant="outline" size="sm" className="rounded-xl border-[#d2d2d7] dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700" disabled={discrepancySearch.page >= discrepancyLastPage} onClick={() => setDiscrepancySearch(discrepancySearch.filter, discrepancySearch.page + 1)} aria-label="Next discrepancies page">
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

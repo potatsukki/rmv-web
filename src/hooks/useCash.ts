@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApiResponse, CashCollection } from '@/lib/types';
 import { extractItems } from '@/lib/utils';
@@ -51,7 +51,7 @@ export interface PendingCashAppointment {
 const KEYS = {
   all: ['cash'] as const,
   collections: (params?: Record<string, unknown>) => [...KEYS.all, 'collections', params] as const,
-  discrepancies: ['cash', 'discrepancies'] as const,
+  discrepancies: (params?: Record<string, unknown>) => [...KEYS.all, 'discrepancies', params] as const,
   pendingAppointments: ['cash', 'pending-appointments'] as const,
 };
 
@@ -65,26 +65,64 @@ export function usePendingCashAppointments() {
   });
 }
 
+export interface CashListPage<T> {
+  items: T[];
+  /** Every matching record on the server, not only this page. */
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+}
+
+export type CashCollectionPage = CashListPage<CashCollection>;
+
+/** A paged cash list response; an older server answers with a bare array (one page holding everything). */
+export function normalizeCashListPage<T>(raw: unknown): CashListPage<T> {
+  const items = extractItems<T>(raw);
+  const record = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const number = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+  const page = number(record.page, 1);
+  const limit = number(record.limit, Math.max(items.length, 1));
+  const total = number(record.total, items.length);
+  return { items, total, page, limit, hasMore: typeof record.hasMore === 'boolean' ? record.hasMore : page * limit < total };
+}
+
+export const normalizeCashCollectionPage = (raw: unknown): CashCollectionPage => normalizeCashListPage<CashCollection>(raw);
+
 export function useCashCollections(params?: Record<string, string>) {
   return useQuery({
     queryKey: KEYS.collections(params),
     queryFn: async () => {
-      const { data } = await api.get<ApiResponse<CashCollection[]>>('/cash/collections', {
+      const { data } = await api.get<ApiResponse<CashCollectionPage | CashCollection[]>>('/cash/collections', {
         params,
       });
-      return extractItems<CashCollection>(data.data);
+      return normalizeCashCollectionPage(data.data);
     },
+    placeholderData: keepPreviousData,
   });
 }
 
-export function useCashDiscrepancies(enabled = true) {
+/**
+ * After cash is collected, received or a discrepancy resolved: Cash Flow and the dashboard's
+ * Cash to Receive / Pending Turnover count reload at once.
+ */
+export function invalidateCashQueries(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: KEYS.all });
+  qc.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
+}
+
+/** Admin discrepancy review: one page of discrepancies with the full server total. */
+export function useCashDiscrepancies(enabled = true, params?: Record<string, string>) {
   return useQuery({
-    queryKey: KEYS.discrepancies,
+    queryKey: KEYS.discrepancies(params),
     queryFn: async () => {
-      const { data } = await api.get<ApiResponse<CashDiscrepancy[]>>('/cash/discrepancies');
-      return extractItems<CashDiscrepancy>(data.data);
+      const { data } = await api.get<ApiResponse<CashListPage<CashDiscrepancy> | CashDiscrepancy[]>>('/cash/discrepancies', {
+        params,
+      });
+      return normalizeCashListPage<CashDiscrepancy>(data.data);
     },
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -103,9 +141,7 @@ export function useRecordCashCollection() {
       );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEYS.all });
-    },
+    onSuccess: () => invalidateCashQueries(qc),
   });
 }
 
@@ -123,7 +159,8 @@ export interface OnsiteCashResult {
 
 /** Everything that shows a fee's status: the ocular appointment, its report, the project, payments, Cash Flow. */
 function invalidateAfterOnsiteCash(qc: ReturnType<typeof useQueryClient>) {
-  for (const queryKey of [KEYS.all, ['appointments'], ['visit-reports'], ['projects'], ['payments'], ['gcash']]) {
+  invalidateCashQueries(qc);
+  for (const queryKey of [['appointments'], ['visit-reports'], ['projects'], ['payments'], ['gcash']]) {
     qc.invalidateQueries({ queryKey });
   }
 }
@@ -162,9 +199,7 @@ export function useReceiveCash() {
       );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEYS.all });
-    },
+    onSuccess: () => invalidateCashQueries(qc),
   });
 }
 
@@ -178,8 +213,6 @@ export function useResolveDiscrepancy() {
       );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEYS.all });
-    },
+    onSuccess: () => invalidateCashQueries(qc),
   });
 }
