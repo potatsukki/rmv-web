@@ -139,6 +139,26 @@ describe('Declined initial designs in Projects', () => {
   });
 });
 
+// User request 2026-11-29: the engineer moved to the project's Details tab (Team strip).
+describe('Projects table columns', () => {
+  it.each([Role.SALES_STAFF, Role.ENGINEER, Role.ADMIN, Role.FABRICATION_STAFF])('has no Engineer column for %s', (role) => {
+    auth.user.roles = [role];
+    projectsQuery.data.items = [{
+      _id: 'p1', projectNumber: 'PRJ-2026-00092', title: 'Gates', status: ProjectStatus.DRAFT,
+      createdAt: '2026-11-09T02:00:00.000Z',
+      engineerIds: [{ _id: 'e1', firstName: 'Elon', lastName: 'Engineer' }] as unknown as Project['engineerIds'],
+    }];
+    const html = renderPage('/projects');
+    const header = html.match(/<thead[\s\S]*?<\/thead>/)?.[0] ?? '';
+    expect(header).toContain('Project ID');
+    expect(header).toContain('Status');
+    expect(header).toContain('Created');
+    expect(header).not.toContain('Engineer');
+    expect(html).not.toContain('No engineer');
+    expect(html).not.toContain('Elon Engineer');
+  });
+});
+
 // User decision 2026-11-27: Returned stays in Appointments → Visit Reports; only Ocular moved to Projects.
 describe('Returned reports stay in Visit Reports', () => {
   it.each([Role.SALES_STAFF, Role.ADMIN, Role.ENGINEER, Role.CUSTOMER])('has no Returned tab in Projects for %s, even from an old link', (role) => {

@@ -18,7 +18,10 @@ interface DashboardSummary {
   conversionRate: number;
   fabricationInProgress: number;
   pendingVisitReports: number;
-  pendingCashPayments: number;
+  /** Cash collections the cashier has not received yet (sales staff: only their own). */
+  cashToReceive: number;
+  /** Admin only: cash discrepancies not yet resolved. */
+  discrepanciesToReview: number;
   totalUsers: number;
   pendingBlueprints: number;
   pendingInstallationConfirmations: { _id: string; title: string }[];

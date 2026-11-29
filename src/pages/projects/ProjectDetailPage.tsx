@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios';
 import { format } from 'date-fns';
 import {
   ArrowLeft, FileText, CreditCard, Hammer, Image, ScrollText,
-  Download, Loader2, Phone, UserPlus, Upload, Camera, Video,
+  Download, Loader2, UserPlus, Upload, Camera, Video,
   PenTool, ChevronDown, ChevronUp, Users, Eye, Check, X, ExternalLink,
   Info, CheckCircle2, AlertTriangle,
   RotateCcw, Fence, Grid3x3, DoorOpen, Armchair, ChefHat, Utensils,
@@ -51,6 +51,7 @@ import {
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { PageLoader } from '@/components/shared/PageLoader';
 import { PageError } from '@/components/shared/PageError';
+import { ProjectTeamSummary } from './components/ProjectTeamSummary';
 import { AuthImage } from '@/components/shared/AuthImage';
 import {
   useProject,
@@ -705,7 +706,6 @@ export function ProjectDetailPage() {
   const [projectReviewSkipReason, setProjectReviewSkipReason] = useState('');
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [showSkipReviewDialog, setShowSkipReviewDialog] = useState(false);
-  const [isTeamOwnershipCollapsed, setIsTeamOwnershipCollapsed] = useState(true);
   const [initialDesignKeys, setInitialDesignKeys] = useState<string[]>([]);
   const [initialDesignNotes, setInitialDesignNotes] = useState('');
   const [initialDesignBackfillReason, setInitialDesignBackfillReason] = useState('Synthetic demo backfill for a historical project that originally skipped the initial design step.');
@@ -1400,6 +1400,13 @@ export function ProjectDetailPage() {
   const deliveryCrewNames = deliveryCrew.map((member) => member.name).filter(Boolean);
   // On-site installation uses RMV's own crew; a delivery goes out with a third-party courier (date only).
   const isOnSiteInstallation = project.deliveryType === DeliveryType.ON_SITE_INSTALLATION;
+  // Team strip on Details / customer Fabrication tab (2026-11-29): names only.
+  const teamEngineers = (project.engineerIds || [])
+    .filter((engineer: any) => engineer && typeof engineer === 'object')
+    .map((engineer: any) => ({ name: `${engineer.firstName ?? ''} ${engineer.lastName ?? ''}`.trim(), phone: engineer.phone }))
+    .filter((engineer: { name: string }) => engineer.name);
+  const teamInstallationCrew = isOnSiteInstallation || deliveryCrewNames.length > 0 ? deliveryCrewNames : null;
+  const teamSalesStaff = project.salesStaffId ? currentSalesStaffName : null;
   const scheduleTitle = isOnSiteInstallation ? 'Installation Schedule' : 'Delivery Date';
   const deliveryDateLocked = project.deliveryDateUnlocked === false;
   // Engineer or admin picks the crew once the fabrication team exists, until the project is completed.
@@ -1849,6 +1856,20 @@ export function ProjectDetailPage() {
           id="project-panel-details"
           aria-labelledby="project-tab-details"
         >
+          {/* Who is assigned (names only). Customers see their sales staff; staff see the whole team. */}
+          <ProjectTeamSummary
+            className="lg:col-span-2"
+            fields={isStaff
+              ? ['salesStaff', 'engineers', 'fabricationLead', 'fabricationAssistants', 'installationCrew']
+              : ['salesStaff']}
+            salesStaff={teamSalesStaff}
+            engineers={teamEngineers}
+            fabricationLead={fabricationLeadName || null}
+            fabricationAssistants={fabricationAssistantNames}
+            installationCrew={teamInstallationCrew}
+            showPhones={isStaff}
+          />
+
           {/* ── Visit Report (Site Survey Data) — Staff only, shown first ── */}
           {isStaff && visitReport && (
             <DetailSectionCard
@@ -3237,6 +3258,16 @@ export function ProjectDetailPage() {
           id="project-panel-fabrication"
           aria-labelledby="project-tab-fabrication"
         >
+          {/* Customer: who builds (and installs) the project. Staff see the full team on Details. */}
+          {isCustomer && (
+            <ProjectTeamSummary
+              title="Fabrication Team"
+              fields={['fabricationLead', 'fabricationAssistants', 'installationCrew']}
+              fabricationLead={fabricationLeadName || null}
+              fabricationAssistants={fabricationAssistantNames}
+              installationCrew={teamInstallationCrew}
+            />
+          )}
           {canAssignFabricationTeam && canManageFabricationTeamForm && !hasFabLead && !showFabForm && (
             <Card className={cn(
               'rounded-none sm:rounded-xl border-x-0 sm:border-x',
@@ -3576,141 +3607,48 @@ export function ProjectDetailPage() {
             </Card>
           )}
 
-          {/* Team (moved from Details tab) */}
-          {isStaff && (
-            <DetailSectionCard
-              title="Team & Ownership"
-              icon={Users}
-              className="lg:col-span-2"
-              action={(
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsTeamOwnershipCollapsed((prev) => !prev)}
-                  className="h-9 rounded-xl px-3 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100"
-                >
-                  {isTeamOwnershipCollapsed ? 'Show' : 'Hide'}
-                  {isTeamOwnershipCollapsed ? <ChevronDown className="ml-1.5 h-4 w-4" /> : <ChevronUp className="ml-1.5 h-4 w-4" />}
-                </Button>
-              )}
-            >
-              {isTeamOwnershipCollapsed ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400">Collapsed. Expand to view team assignments.</p>
-              ) : (
-                <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <DetailField label="Sales Staff">
-                    <p>{currentSalesStaffName}</p>
-                  </DetailField>
+          {/* Admin: reassign the project's sales staff. The team names are on the Details tab (2026-11-29). */}
+          {canReassignProjectSales && (
+            <div className="rounded-xl border border-cyan-200 dark:border-cyan-900/60 bg-cyan-50/40 dark:bg-cyan-950/30 p-4 space-y-4">
+              <p className="text-sm font-semibold text-cyan-800 dark:text-cyan-200 flex items-center gap-2">
+                <Users className="h-4 w-4" />
+                Reassign Sales Staff
+              </p>
 
-                  <DetailField label="Engineers">
-                    {project.engineerIds.length > 0 ? (
-                      <div className="mt-1 space-y-2">
-                        {project.engineerIds.map((eng: any) => (
-                          <div key={String(eng._id || eng)} className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm">{eng.firstName ? `${eng.firstName} ${eng.lastName}` : String(eng)}</p>
-                            {eng.phone && (
-                              <a
-                                href={`tel:${eng.phone}`}
-                                className="inline-flex items-center gap-1 text-xs text-sky-700 hover:text-sky-900 dark:text-sky-200 dark:hover:text-sky-100"
-                              >
-                                <Phone className="h-3 w-3" />
-                                {eng.phone}
-                              </a>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="mt-2">
-                        <p className="text-sm italic text-slate-500 dark:text-slate-400">Not assigned yet</p>
-                      </div>
-                    )}
-                  </DetailField>
+              <div>
+                <label className="text-xs font-medium text-[#6e6e73] dark:text-slate-400 block mb-1">Sales Staff</label>
+                <Select value={selectedSalesStaffId} onValueChange={setSelectedSalesStaffId}>
+                  <SelectTrigger className="bg-white dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100">
+                    <SelectValue placeholder="Select replacement sales staff" />
+                  </SelectTrigger>
+                  <SelectContent className="dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100">
+                    {salesStaffList.map((staff) => (
+                      <SelectItem
+                        key={staff._id}
+                        value={staff._id}
+                        disabled={isAvailabilityBlocked(staff.availabilityStatus)}
+                      >
+                        {staff.firstName} {staff.lastName} ({availabilityLabel(staff.availabilityStatus)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-                  <DetailField label="Fabrication Lead">
-                    {hasFabLead ? (
-                      <p>{(project.fabricationLeadId as any).firstName} {(project.fabricationLeadId as any).lastName}</p>
-                    ) : (
-                      <p className="text-sm italic text-slate-500 dark:text-slate-400">Not assigned yet</p>
-                    )}
-                  </DetailField>
-
-                  <DetailField label="Fabrication Assistants">
-                    {project.fabricationAssistantIds.length > 0 ? (
-                      <div className="mt-1 space-y-1">
-                        {project.fabricationAssistantIds.map((a: any) => (
-                          <p key={String(a._id || a)} className="text-sm">
-                            {a.firstName ? `${a.firstName} ${a.lastName}` : String(a)}
-                          </p>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm italic text-slate-500 dark:text-slate-400">Not assigned yet</p>
-                    )}
-                  </DetailField>
-
-                  {(isOnSiteInstallation || deliveryCrewNames.length > 0) && (
-                    <DetailField label="Installation Crew">
-                      {deliveryCrewNames.length > 0 ? (
-                        <div className="mt-1 space-y-1">
-                          {deliveryCrewNames.map((name) => (
-                            <p key={name} className="text-sm">{name}</p>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm italic text-slate-500 dark:text-slate-400">Not assigned yet</p>
-                      )}
-                    </DetailField>
-                  )}
-                </div>
-
-                {canReassignProjectSales && (
-                  <div className="rounded-xl border border-cyan-200 dark:border-cyan-900/60 bg-cyan-50/40 dark:bg-cyan-950/30 p-4 space-y-4">
-                    <p className="text-sm font-semibold text-cyan-800 dark:text-cyan-200 flex items-center gap-2">
-                      <Users className="h-4 w-4" />
-                      Reassign Sales Staff
-                    </p>
-
-                    <div>
-                      <label className="text-xs font-medium text-[#6e6e73] dark:text-slate-400 block mb-1">Sales Staff</label>
-                      <Select value={selectedSalesStaffId} onValueChange={setSelectedSalesStaffId}>
-                        <SelectTrigger className="bg-white dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100">
-                          <SelectValue placeholder="Select replacement sales staff" />
-                        </SelectTrigger>
-                        <SelectContent className="dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100">
-                          {salesStaffList.map((staff) => (
-                            <SelectItem
-                              key={staff._id}
-                              value={staff._id}
-                              disabled={isAvailabilityBlocked(staff.availabilityStatus)}
-                            >
-                              {staff.firstName} {staff.lastName} ({availabilityLabel(staff.availabilityStatus)})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <Button
-                      size="sm"
-                      className="bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-cyan-600 dark:hover:bg-cyan-500"
-                      onClick={handleReassignProjectSales}
-                      disabled={
-                        reassignProjectSales.isPending
-                        || !selectedSalesStaffId
-                        || selectedSalesStaffId === currentSalesStaffId
-                      }
-                    >
-                      {reassignProjectSales.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-                      Reassign Sales Staff
-                    </Button>
-                  </div>
-                )}
-                </>
-              )}
-            </DetailSectionCard>
+              <Button
+                size="sm"
+                className="bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-cyan-600 dark:hover:bg-cyan-500"
+                onClick={handleReassignProjectSales}
+                disabled={
+                  reassignProjectSales.isPending
+                  || !selectedSalesStaffId
+                  || selectedSalesStaffId === currentSalesStaffId
+                }
+              >
+                {reassignProjectSales.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Reassign Sales Staff
+              </Button>
+            </div>
           )}
 
           <Suspense fallback={<TabPanelFallback message="Loading fabrication updates, assignments, and delivery milestones." />}>

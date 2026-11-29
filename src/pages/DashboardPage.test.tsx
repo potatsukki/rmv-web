@@ -8,17 +8,18 @@ const { auth, countQuery, reviewQuery, requests, todaySchedule } = vi.hoisted(()
   countQuery: { data: { items: [{ _id: 'first-project' }], total: 173 } as { items: { _id: string }[]; total: number } | undefined, isLoading: false, isError: false },
   reviewQuery: { data: { items: [{ _id: 'review-project' }], total: 1 } as { items: { _id: string }[]; total: number } | undefined, isLoading: false, isError: false },
   requests: [] as { params: Record<string, string>; options: { live?: boolean; enabled?: boolean } }[],
-  todaySchedule: { items: [] as { _id: string }[], loaded: true, enabledCalls: [] as boolean[] },
+  todaySchedule: { items: [] as { _id: string }[], loaded: true, enabledCalls: [] as boolean[], scopeCalls: [] as (string | undefined)[] },
 }));
 
 vi.mock('@/stores/auth.store', () => ({ useAuthStore: () => auth }));
 vi.mock('@/hooks/useReports', () => ({
-  useDashboardSummary: () => ({ data: { activeProjects: 18, fabricationInProgress: 7, pendingBlueprints: 7, totalAppointmentsToday: 9 }, isLoading: false, isError: false }),
+  useDashboardSummary: () => ({ data: { activeProjects: 18, fabricationInProgress: 7, pendingBlueprints: 7, totalAppointmentsToday: 9, cashToReceive: 23, discrepanciesToReview: 4 }, isLoading: false, isError: false }),
   useAuditLogs: () => ({ data: { items: [] }, isLoading: false }),
 }));
 vi.mock('@/hooks/useAppointments', () => ({
-  useTodaySchedule: (enabled: boolean) => {
+  useTodaySchedule: (enabled: boolean, scope?: string) => {
     todaySchedule.enabledCalls.push(enabled);
+    todaySchedule.scopeCalls.push(scope);
     return { items: todaySchedule.items, data: todaySchedule.loaded ? { items: todaySchedule.items } : undefined };
   },
 }));
@@ -54,6 +55,7 @@ beforeEach(() => {
   todaySchedule.items = [];
   todaySchedule.loaded = true;
   todaySchedule.enabledCalls.length = 0;
+  todaySchedule.scopeCalls.length = 0;
 });
 
 describe('Engineer Pending Review count and destination', () => {
@@ -117,6 +119,58 @@ describe('Dashboard Design / Blueprint count', () => {
   });
 });
 
+describe('Cash to Receive / Pending Turnover card', () => {
+  function cashCard(html: string) {
+    return html.split('<a ').slice(1)
+      .map((chunk) => chunk.slice(0, chunk.indexOf('</a>')))
+      .find((card) => card.includes('href="/cash?status=collected"'));
+  }
+
+  it.each([Role.CASHIER, Role.ADMIN])('%s: counts collected cash to receive and opens the same filtered Cash Flow list', (role) => {
+    auth.user.roles = [role];
+    const html = renderDashboard();
+    const card = cashCard(html);
+    expect(card).toContain('Cash to Receive');
+    expect(card).toContain('>23</div>');
+    expect(html).not.toContain('Pending Cash<');
+  });
+
+  it("Sales Staff: shows their own collections awaiting turnover", () => {
+    auth.user.roles = [Role.SALES_STAFF];
+    const html = renderDashboard();
+    const card = cashCard(html);
+    expect(card).toContain('Pending Turnover');
+    expect(card).toContain('>23</div>');
+    expect(card).not.toContain('Cash to Receive');
+    expect(html).not.toContain('Pending Cash<');
+  });
+
+  it.each([Role.ENGINEER, Role.APPOINTMENT_AGENT, Role.CUSTOMER, Role.FABRICATION_STAFF])('has no cash card for %s', (role) => {
+    auth.user.roles = [role];
+    expect(cashCard(renderDashboard())).toBeUndefined();
+  });
+});
+
+describe('Admin Discrepancies to Review card', () => {
+  function discrepancyCard(html: string) {
+    return html.split('<a ').slice(1)
+      .map((chunk) => chunk.slice(0, chunk.indexOf('</a>')))
+      .find((card) => card.includes('href="/cash?discrepancy=unresolved"'));
+  }
+
+  it('counts unresolved discrepancies and opens the same Unresolved list in Cash Flow', () => {
+    auth.user.roles = [Role.ADMIN];
+    const card = discrepancyCard(renderDashboard());
+    expect(card).toContain('Discrepancies to Review');
+    expect(card).toContain('>4</div>');
+  });
+
+  it.each([Role.CASHIER, Role.SALES_STAFF, Role.ENGINEER])('is admin only (not for %s)', (role) => {
+    auth.user.roles = [role];
+    expect(discrepancyCard(renderDashboard())).toBeUndefined();
+  });
+});
+
 describe("Today's Schedule card", () => {
   /** The dashboard link with this exact href that holds the Today's Schedule card. */
   function todayCard(html: string, href: string) {
@@ -141,8 +195,34 @@ describe("Today's Schedule card", () => {
     expect(todayCard(renderDashboard(), '/appointments/today')).toContain('>—</div>');
   });
 
-  it.each([Role.ADMIN, Role.APPOINTMENT_AGENT])('keeps the %s card on the server count and the Appointments page', (role) => {
-    auth.user.roles = [role];
+  it("Sales Staff list asks for the staff member's own visits", () => {
+    auth.user.roles = [Role.SALES_STAFF];
+    renderDashboard();
+    expect(todaySchedule.scopeCalls).toContain('mine');
+    expect(todaySchedule.scopeCalls).not.toContain('all');
+  });
+
+  // User request 2026-11-29: Admin opens every sales staff's Appointed visits today.
+  it("Admin: counts every sales staff's Appointed visits and opens the Today's Schedule page", () => {
+    auth.user.roles = [Role.ADMIN];
+    todaySchedule.items = [{ _id: 'kendl-9am' }, { _id: 'darwin-10am' }, { _id: 'kendl-1pm' }];
+    const html = renderDashboard();
+    const card = todayCard(html, '/appointments/today');
+    expect(card).toContain('>3</div>');
+    expect(card).not.toContain('>9</div>');
+    expect(todayCard(html, '/appointments')).toBeUndefined();
+    expect(todaySchedule.enabledCalls).toContain(true);
+    expect(todaySchedule.scopeCalls).toContain('all');
+  });
+
+  it('Admin: shows a dash, not a false zero, until the list has loaded', () => {
+    auth.user.roles = [Role.ADMIN];
+    todaySchedule.loaded = false;
+    expect(todayCard(renderDashboard(), '/appointments/today')).toContain('>—</div>');
+  });
+
+  it('keeps the Appointment Agent card on the server count and the Appointments page', () => {
+    auth.user.roles = [Role.APPOINTMENT_AGENT];
     const html = renderDashboard();
     expect(todayCard(html, '/appointments/today')).toBeUndefined();
     expect(todayCard(html, '/appointments')).toContain('>9</div>');

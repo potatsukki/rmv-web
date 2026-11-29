@@ -6,18 +6,21 @@ import { AppointmentStatus } from '@/lib/constants';
 import { todayScheduleItems } from '@/lib/today-schedule';
 import type { Appointment } from '@/lib/types';
 
-const { schedule } = vi.hoisted(() => ({
+const { schedule, auth } = vi.hoisted(() => ({
   schedule: {
     raw: [] as Appointment[],
     isLoading: false,
     isError: false,
     refetch: vi.fn(),
+    scopes: [] as (string | undefined)[],
   },
+  auth: { user: { _id: 'sales-1', roles: ['sales_staff'] as string[] } },
 }));
 
+vi.mock('@/stores/auth.store', () => ({ useAuthStore: () => auth }));
 // The real filter, so the page shows exactly what the dashboard card counts.
 vi.mock('@/hooks/useAppointments', () => ({
-  useTodaySchedule: () => ({
+  useTodaySchedule: (_enabled?: boolean, scope?: string) => (schedule.scopes.push(scope), {
     today: '2026-11-28',
     items: todayScheduleItems(schedule.raw),
     data: { items: schedule.raw },
@@ -36,6 +39,8 @@ function render() {
 const base = { customerId: 'c', date: '2026-11-28', salesStaffId: 'sales-1' };
 
 beforeEach(() => {
+  auth.user.roles = ['sales_staff'];
+  schedule.scopes.length = 0;
   schedule.isLoading = false;
   schedule.isError = false;
   schedule.raw = [
@@ -88,5 +93,53 @@ describe('TodaySchedulePage', () => {
     expect(html).toContain('No appointed visits today');
     expect(html).toContain('href="/appointments"');
     expect(html).not.toContain('<table');
+  });
+
+  it("Sales Staff: asks for their own visits and has no Sales Staff column", () => {
+    const html = render();
+    expect(schedule.scopes).toContain('mine');
+    expect(html).not.toContain('>Sales Staff<');
+    expect(html).toContain('assigned to you');
+  });
+});
+
+// User request 2026-11-29: Admin sees every sales staff's Appointed visits today, with who is assigned.
+describe('TodaySchedulePage (Admin)', () => {
+  beforeEach(() => {
+    auth.user.roles = ['admin'];
+    schedule.raw = [
+      { ...base, _id: 'k-9', appointmentNumber: 'APT-1', customerName: 'Juana Quinto', type: 'office', slotCode: '09:00', status: AppointmentStatus.CONFIRMED, salesStaffName: 'Kendl Johnson' },
+      { ...base, _id: 'd-10', appointmentNumber: 'APT-2', customerName: 'Leon Kennedy', type: 'ocular', slotCode: '10:00', status: AppointmentStatus.IN_PROGRESS, salesStaffName: 'Darwin Cruz' },
+      { ...base, _id: 'x-11', appointmentNumber: 'APT-3', customerName: 'No Staff Yet', type: 'ocular', slotCode: '11:00', status: AppointmentStatus.CONFIRMED, salesStaffId: undefined },
+      { ...base, _id: 'req', appointmentNumber: 'APT-4', customerName: 'Waiting Customer', type: 'office', slotCode: '08:00', status: AppointmentStatus.REQUESTED, salesStaffId: undefined },
+      { ...base, _id: 'done', appointmentNumber: 'APT-5', customerName: 'Done Customer', type: 'office', slotCode: '13:00', status: AppointmentStatus.COMPLETED, salesStaffName: 'Kendl Johnson' },
+    ] as Appointment[];
+  });
+
+  it('asks for every sales staff and adds a Sales Staff column, with no Status column', () => {
+    const html = render();
+    expect(schedule.scopes).toContain('all');
+    const headers = [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
+    expect(headers).toEqual(['Time', 'Type', 'Customer', 'Reference', 'Sales Staff']);
+    expect(html).toContain('all sales staff');
+  });
+
+  it('shows who each visit is assigned to, earliest first', () => {
+    const html = render();
+    const juana = html.indexOf('Juana Quinto');
+    const leon = html.indexOf('Leon Kennedy');
+    expect(juana).toBeGreaterThan(-1);
+    expect(leon).toBeGreaterThan(juana);
+    expect(html).toContain('Kendl Johnson');
+    expect(html).toContain('Darwin Cruz');
+    expect(html).toContain('Not assigned');
+    expect(html).toContain('3 visits today');
+  });
+
+  it('leaves out Requested and finished visits (no status needed)', () => {
+    const html = render();
+    expect(html).not.toContain('Waiting Customer');
+    expect(html).not.toContain('Done Customer');
+    expect(html).not.toMatch(/>(Appointed|Requested|Completed)<\/span>/);
   });
 });

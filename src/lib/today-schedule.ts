@@ -1,12 +1,23 @@
 import type { Appointment } from './types';
 import { resolveAppointmentWorkflowStatus } from './workflow-status';
 
+/** 'mine': a Sales Staff member's own visits. 'all': every sales staff's visits (Admin, 2026-11-29). */
+export type TodayScheduleScope = 'mine' | 'all';
+
 /**
- * Sales Staff "Today's Schedule" (user decision 2026-11-28): every consultation and ocular visit
- * on today's Manila date. The server already limits a Sales Staff member to their own appointments.
+ * "Today's Schedule" (user decision 2026-11-28): every consultation and ocular visit on today's
+ * Manila date. The server already limits a Sales Staff member to their own appointments. For Admin
+ * ('all') it hides unpaid ocular visits unless asked, so the Admin list asks for them: it then holds
+ * the same rows the sales staff see on their own pages.
  */
-export function todayScheduleParams(today: string): Record<string, string> {
-  return { date: today, sortBy: 'slotCode', sortOrder: 'asc', limit: '100' };
+export function todayScheduleParams(today: string, scope: TodayScheduleScope = 'mine'): Record<string, string> {
+  return {
+    date: today,
+    sortBy: 'slotCode',
+    sortOrder: 'asc',
+    limit: '100',
+    ...(scope === 'all' ? { includeFeePending: 'true' } : {}),
+  };
 }
 
 /**

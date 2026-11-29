@@ -318,8 +318,8 @@ export default function App() {
               >
                 <Route path="/appointments" element={<AppointmentsPage />} />
               </Route>
-              {/* Sales Staff dashboard "Today's Schedule" card (2026-11-28). */}
-              <Route element={<ProtectedRoute allowedRoles={[Role.SALES_STAFF]} />}>
+              {/* Dashboard "Today's Schedule" card: Sales Staff (2026-11-28) and Admin, all staff (2026-11-29). */}
+              <Route element={<ProtectedRoute allowedRoles={[Role.SALES_STAFF, Role.ADMIN]} />}>
                 <Route path="/appointments/today" element={<TodaySchedulePage />} />
               </Route>
               <Route
