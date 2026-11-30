@@ -121,6 +121,7 @@ jobs:
             docker builder prune -af || true
             echo "Docker disk usage (after cleanup):"
             docker system df || true
+            df -h / || true
 
             # ── Run blue-green deploy ─────────────────────────────────
             chmod +x /opt/rmv/rmv-server/deploy/scripts/blue-green-deploy.sh
@@ -129,6 +130,22 @@ jobs:
             if [ -n "${{ secrets.GHCR_USERNAME }}" ] && [ -n "${{ secrets.GHCR_TOKEN }}" ]; then
               echo '${{ secrets.GHCR_TOKEN }}' | docker login ghcr.io -u '${{ secrets.GHCR_USERNAME }}' --password-stdin
             fi
+
+            # Pre-pull quietly with a time limit and retries, so a stalled
+            # download fails fast instead of hanging until command_timeout.
+            # The deploy script's own compose pull then finds it locally.
+            WEB_REF="$RMV_WEB_IMAGE:$RMV_IMAGE_TAG"
+            pulled=0
+            for attempt in 1 2 3; do
+              echo "Pulling $WEB_REF (attempt $attempt/3)..."
+              if timeout 180 docker pull -q "$WEB_REF"; then pulled=1; break; fi
+              echo "WARN: pull attempt $attempt failed or timed out"
+            done
+            if [ "$pulled" != "1" ]; then
+              echo "FATAL: could not pull $WEB_REF after 3 attempts (VPS -> ghcr.io network?)"
+              exit 1
+            fi
+
             /opt/rmv/rmv-server/deploy/scripts/blue-green-deploy.sh web
 
             echo "========== FRONTEND DEPLOY DONE =========="

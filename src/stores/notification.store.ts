@@ -3,7 +3,9 @@ import type { Notification } from '@/lib/types';
 
 interface NotificationStore {
   notifications: Notification[];
+  /** The badge count: the server's count of ALL the user's unread notices (2026-11-30). */
   unreadCount: number;
+  setUnreadCount: (count: number) => void;
   setNotifications: (notifications: Notification[]) => void;
   addNotification: (notification: Notification) => void;
   markAsRead: (id: string) => void;
@@ -13,6 +15,8 @@ interface NotificationStore {
 export const useNotificationStore = create<NotificationStore>((set) => ({
   notifications: [],
   unreadCount: 0,
+
+  setUnreadCount: (count) => set({ unreadCount: Math.max(0, count) }),
 
   setNotifications: (notifications) =>
     set({

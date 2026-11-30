@@ -20,7 +20,7 @@ import { Label } from '@/components/ui/label';
 import { useThemeStore } from '@/stores/theme.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useSignature } from '@/hooks/useUsers';
-import { Role } from '@/lib/constants';
+import { canReviewPayments } from '@/lib/payment-roles';
 import { GcashVerificationQueue } from './components/GcashVerificationQueue';
 import {
   Dialog,
@@ -49,7 +49,7 @@ export function CashierQueuePage() {
   const { user } = useAuthStore();
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
-  const isCashier = Boolean(user?.roles?.includes(Role.CASHIER));
+  const canReviewGcash = canReviewPayments(user?.roles);
   const { data: payments, isLoading, isError, refetch } = usePendingPayments();
   const { data: overduePayments, isLoading: overdueLoading } = useOverduePayments();
   const { data: savedSignature } = useSignature();
@@ -118,8 +118,8 @@ export function CashierQueuePage() {
         />
       )}
 
-      {/* Admin sees the same GCash queue and history, view-only; cashiers verify. */}
-      <GcashVerificationQueue readOnly={!isCashier} />
+      {/* Cashier and Admin (the backup cashier, QA 2026-11-30) both approve or reject GCash payments. */}
+      <GcashVerificationQueue readOnly={!canReviewGcash} />
       {isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
