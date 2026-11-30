@@ -24,6 +24,7 @@ import {
   useDeleteSignature,
 } from '@/hooks/useUsers';
 import { Role } from '@/lib/constants';
+import { paymentSignatureCard } from '@/lib/payment-roles';
 import { parsePinnedSiteAddress } from '@/lib/address';
 import type { UserAddress } from '@/lib/types';
 import type { MapPoint } from '@/lib/maps';
@@ -200,7 +201,8 @@ export function AccountProfilePage() {
   const inputClasses =
     'h-11 rounded-xl border-[color:var(--color-border)] bg-[color:var(--color-card)]/85 text-[var(--color-card-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-accent)] focus:ring-[color:var(--color-accent)]/20 transition-colors';
 
-  const isCashier = Boolean(user?.roles.includes(Role.CASHIER));
+  // Cashier and Admin (the backup cashier, QA 2026-11-30) sign the receipts of payments they approve.
+  const signatureCard = paymentSignatureCard(user?.roles);
   const isCustomer = user?.roles.includes(Role.CUSTOMER);
   return (
     <div className="space-y-6">
@@ -510,15 +512,15 @@ export function AccountProfilePage() {
       </CardContent>
     </Card>
 
-    {isCashier && (
+    {signatureCard && (
       <Card className="rounded-2xl border-[color:var(--color-border)]/60 shadow-sm bg-[var(--metal-panel-background)] text-[var(--color-card-foreground)] backdrop-blur-sm">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg font-semibold text-[var(--color-card-foreground)]">
             <PenTool className="h-5 w-5 text-[var(--text-metal-muted-color)]" />
-            Cashier Signature
+            {signatureCard.title}
           </CardTitle>
           <CardDescription className="text-[var(--text-metal-muted-color)]">
-            Draw the signature used for cashier payment verification records.
+            {signatureCard.description}
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { Role } from '@/lib/constants';
 import {
+  ASSIGNMENT_NOTIFICATION_TITLES,
   matchesNotificationFilter,
   notificationFiltersFor,
   notificationHomeFilter,
+  notificationQueryFor,
   type NotificationFilter,
 } from '@/lib/notification-filters';
 
@@ -123,5 +125,63 @@ describe('where a notice shows', () => {
 
   it('shows an unknown category under System', () => {
     expect(notificationHomeFilter(notice('mystery', 'Something new'), notificationFiltersFor([Role.ENGINEER]))).toBe('system');
+  });
+});
+
+/**
+ * How the server reads the chip conditions (rmv-server notifications/notification-list.ts,
+ * buildNotificationListFilter), so each chip can be checked against what the page shows.
+ */
+function serverMatches(n: ReturnType<typeof notice>, params: Record<string, string>): boolean {
+  if (params.category && n.category !== params.category) return false;
+  if (params.excludeCategories && params.excludeCategories.split(',').includes(n.category)) return false;
+  if (params.titles && !params.titles.split('|').includes(n.title)) return false;
+  if (params.excludeTitles && params.excludeTitles.split('|').includes(n.title)) return false;
+  if (params.reschedule === 'true'
+    && !(n.category === 'appointment' && (/reschedule/i.test(n.title) || /reschedule/i.test(n.message)))) return false;
+  return true;
+}
+
+// Every category (and an unknown one) × plain / reschedule-in-title / reschedule-in-message / each assignment title.
+const SAMPLE_NOTICES = ['appointment', 'project', 'payment', 'blueprint', 'fabrication', 'system', 'mystery'].flatMap((category) => [
+  notice(category, `Plain ${category} notice`, 'Nothing special.'),
+  notice(category, 'Appointment Rescheduled', 'Moved to Dec 3.'),
+  notice(category, 'Schedule Changed', 'The customer asked to reschedule.'),
+  ...[...ASSIGNMENT_NOTIFICATION_TITLES].map((title) => notice(category, title, 'You were assigned.')),
+]);
+
+const ROLE_SETS: Role[][] = [
+  [Role.CUSTOMER], [Role.ADMIN], [Role.SALES_STAFF], [Role.APPOINTMENT_AGENT], [Role.ENGINEER], [Role.CASHIER],
+  [Role.FABRICATION_STAFF], [Role.ENGINEER, Role.CASHIER], [Role.CASHIER, Role.APPOINTMENT_AGENT],
+];
+
+describe('notificationQueryFor (the server filters the whole history, 2026-11-30)', () => {
+  it.each(ROLE_SETS.map((roles) => [roles.join(' + '), roles] as const))(
+    '%s: every chip finds on the server exactly the notices the page puts there',
+    (_label, roles) => {
+      const offered = notificationFiltersFor(roles);
+      for (const filter of offered) {
+        const params = notificationQueryFor(filter, offered);
+        for (const n of SAMPLE_NOTICES) {
+          expect(serverMatches(n, params), `${filter} · ${n.category} · ${n.title}`).toBe(matchesNotificationFilter(n, filter, offered));
+        }
+      }
+    },
+  );
+
+  it('sends the Cashier chips as plain categories, System as "not Payments, not Blueprints"', () => {
+    const offered = notificationFiltersFor([Role.CASHIER]);
+    expect(notificationQueryFor('all', offered)).toEqual({});
+    expect(notificationQueryFor('payment', offered)).toEqual({ category: 'payment' });
+    expect(notificationQueryFor('blueprint', offered)).toEqual({ category: 'blueprint' });
+    expect(notificationQueryFor('system', offered)).toEqual({ excludeCategories: 'payment,blueprint' });
+  });
+
+  it('keeps assignment notices out of the other chips where Assigned is offered', () => {
+    const offered = notificationFiltersFor([Role.SALES_STAFF]);
+    expect(notificationQueryFor('assigned', offered).titles?.split('|')).toEqual([...ASSIGNMENT_NOTIFICATION_TITLES]);
+    expect(notificationQueryFor('appointment', offered)).toMatchObject({ category: 'appointment' });
+    expect(notificationQueryFor('appointment', offered).excludeTitles?.split('|')).toContain('Ocular Visit Assigned');
+    expect(notificationQueryFor('reschedule', offered)).toEqual({ reschedule: 'true' });
   });
 });

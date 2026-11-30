@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
-import { useNotifications } from '@/hooks/useNotifications';
+import { useUnreadNotificationCount } from '@/hooks/useNotifications';
 import { invalidateFabricationTeamQueries } from '@/hooks/useProjects';
 import { connectSocket } from '@/lib/socket';
 import { Role } from '@/lib/constants';
@@ -245,8 +245,9 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, accessToken } = useAuthStore();
-  const { unreadCount, setNotifications, addNotification } = useNotificationStore();
-  const { data: notificationsData } = useNotifications({ limit: '50' });
+  const { unreadCount, setUnreadCount, addNotification } = useNotificationStore();
+  // The badge is the server's count of ALL unread notices (2026-11-30), not the unread among the newest 50.
+  const { data: serverUnreadCount, dataUpdatedAt: unreadCountUpdatedAt } = useUnreadNotificationCount(Boolean(user));
   const queryClient = useQueryClient();
   const { data: signatureData } = useSignature();
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -364,6 +365,8 @@ export function AppLayout() {
       queryClientRef.current.invalidateQueries({ queryKey: ['payments'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['payment-plans'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
+      // Ocular Fees tab: a cash record or review by the cashier or the admin leaves the other screen at once (2026-11-30).
+      queryClientRef.current.invalidateQueries({ queryKey: ['ocular-fee-queue'] });
 
       if (!user.roles.includes(Role.CASHIER)) return;
 
@@ -500,11 +503,10 @@ export function AppLayout() {
 
   const isLiveLoading = projectsFetching || appointmentsFetching || (isAdmin && usersFetching);
 
+  // Every fetch re-syncs the badge (a realtime notice bumps it at once; the refetch then confirms it).
   useEffect(() => {
-    if (notificationsData?.items) {
-      setNotifications(notificationsData.items);
-    }
-  }, [notificationsData, setNotifications]);
+    if (typeof serverUnreadCount === 'number') setUnreadCount(serverUnreadCount);
+  }, [serverUnreadCount, unreadCountUpdatedAt, setUnreadCount]);
 
   const segments = location.pathname.split('/').filter(Boolean);
   const pageKey = segments[0] || 'dashboard';
