@@ -108,3 +108,35 @@ export function matchesNotificationFilter(
   if (filter === 'reschedule') return isRescheduleNotification(notification);
   return notificationHomeFilter(notification, offered) === filter;
 }
+
+/** Chips whose notices are found by category (Assigned and Reschedule have their own rules). */
+const CATEGORY_CHIPS: readonly NotificationFilter[] = ['appointment', 'project', 'payment', 'blueprint', 'fabrication'];
+
+/**
+ * The server conditions for one chip (2026-11-30). The server applies them to the user's whole
+ * history BEFORE pagination, so a chip finds exactly the notices matchesNotificationFilter puts
+ * there, older ones included. Titles are sent "|"-separated, categories ","-separated.
+ */
+export function notificationQueryFor(
+  filter: NotificationFilter,
+  offered: readonly NotificationFilter[],
+): Record<string, string> {
+  const assignmentTitles = [...ASSIGNMENT_NOTIFICATION_TITLES].join('|');
+  // Where Assigned is offered, the assignment notices live there only.
+  const withoutAssignments: Record<string, string> = offered.includes('assigned') ? { excludeTitles: assignmentTitles } : {};
+  switch (filter) {
+    case 'all':
+      return {};
+    case 'reschedule':
+      return { reschedule: 'true' };
+    case 'assigned':
+      return { titles: assignmentTitles };
+    case 'system': {
+      // Everything that has no chip of its own for this viewer.
+      const ownChips = CATEGORY_CHIPS.filter((chip) => offered.includes(chip));
+      return { ...(ownChips.length ? { excludeCategories: ownChips.join(',') } : {}), ...withoutAssignments };
+    }
+    default:
+      return { category: filter, ...withoutAssignments };
+  }
+}

@@ -29,7 +29,7 @@ import { useGetDownloadUrl } from '@/hooks/useUploads';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { Role } from '@/lib/constants';
+import { canReviewPayments } from '@/lib/payment-roles';
 
 const formatCurrency = (v: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(v);
@@ -72,9 +72,11 @@ export function OcularFeeQueuePage({ isEmbedded = false, appointmentIds }: {
   const appointments = appointmentIds ? queue?.filter((appointment) => appointmentIds.includes(appointment._id)) : queue;
   const verifyMutation = useVerifyOcularFee();
   const qc = useQueryClient();
-  const isCashier = useAuthStore((state) => state.user?.roles.includes(Role.CASHIER));
+  // Cashier and Admin (the backup cashier, QA 2026-11-30) record cash received at the office.
+  const canRecordCash = useAuthStore((state) => canReviewPayments(state.user?.roles));
   const recordCash = useMutation({ mutationFn: (id: string) => api.post(`/appointments/${id}/ocular-fee`, { paymentMethod: 'cash' }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['appointments'] }); qc.invalidateQueries({ queryKey: ['payments'] }); },
+    // The recorded card leaves this list at once, like Verify / Decline (it stayed until a refetch before 2026-11-30).
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['appointments'] }); qc.invalidateQueries({ queryKey: ['payments'] }); qc.invalidateQueries({ queryKey: ['ocular-fee-queue'] }); },
   });
   const declineMutation = useDeclineOcularFee();
   const getDownloadUrl = useGetDownloadUrl();
@@ -244,7 +246,7 @@ export function OcularFeeQueuePage({ isEmbedded = false, appointmentIds }: {
                       View Proof
                     </Button>
                   )}
-                  {isCashier && ['pending', 'declined', 'cash_pending'].includes(appt.ocularFeeStatus || '') && <Button size="sm" onClick={() => setVerifyId(appt._id)}>Record Cash Received</Button>}
+                  {canRecordCash && ['pending', 'declined', 'cash_pending'].includes(appt.ocularFeeStatus || '') && <Button size="sm" onClick={() => setVerifyId(appt._id)}>Record Cash Received</Button>}
                   {appt.ocularFeeStatus === 'proof_submitted' && (
                     <>
                       <Button

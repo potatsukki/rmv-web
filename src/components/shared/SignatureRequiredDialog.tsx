@@ -9,7 +9,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 
-// Shown instead of the Verify/Approve Payment dialog when the cashier has no
+// Shown instead of the Verify/Approve Payment dialog when the cashier or admin has no
 // saved e-signature yet — blocks the action until one is set up in Profile.
 export function SignatureRequiredDialog({
   open,
@@ -28,7 +28,7 @@ export function SignatureRequiredDialog({
           </DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          You need to set up your cashier signature before you can verify or approve payments.
+          You need to set up your signature before you can verify or approve payments.
           It will be used on every receipt from then on.
         </p>
         <DialogFooter>
