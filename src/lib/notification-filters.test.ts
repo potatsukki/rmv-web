@@ -75,11 +75,14 @@ describe('where a notice shows', () => {
       'Auto-assigned as Lead',
       'Fabrication Assignment',
       'Fabrication Assignment Changed',
+      'Reserved Project Paid', // QA 2026-11-30: the reserved lead's next project is paid
       'Installation Assignment',
       'Installation Assignment Changed',
     ]) {
       expect(shownUnder(roles, notice('fabrication', title))).toEqual(['assigned']);
     }
+    // The engineer hears it under Fabrication.
+    expect(shownUnder([Role.ENGINEER], notice('fabrication', 'Waiting for the Reserved Fabricator'))).toEqual(['fabrication']);
     for (const title of ['1st Payment Verified', 'Full Payment Verified', '2nd Payment Verified', 'All Payments Verified']) {
       expect(shownUnder(roles, notice('payment', title))).toEqual(['payment']);
     }

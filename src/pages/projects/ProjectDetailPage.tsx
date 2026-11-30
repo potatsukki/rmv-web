@@ -10,7 +10,7 @@ import {
   RotateCcw, Fence, Grid3x3, DoorOpen, Armchair, ChefHat, Utensils,
   BookOpen, Frame, Umbrella, ArrowUpFromLine, Wrench, Layers, DoorClosed, Calculator,
   MessageSquare, LockKeyhole, CalendarDays, ShieldCheck, Maximize2,
-  User, MapPin, History, Truck,
+  User, MapPin, History, Truck, Clock,
 } from 'lucide-react';
 import { useActivityHistory } from '@/hooks/useReports';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
@@ -36,12 +36,14 @@ import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { DesignFeePanel } from '@/components/shared/DesignFeePanel';
 import { ProjectOcularSteps } from '@/components/shared/ProjectOcularSteps';
 import {
-  FabricationStaffPicker, FabricationWorkloadWarning, deliveryConflict, fabricatorRecommendation, teamConflict, workloadWarnings,
+  FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, deliveryConflict, fabricatorRecommendation,
+  reservationInfo, teamConflict, workloadWarnings,
 } from '@/components/shared/FabricationStaffPicker';
 import { deliveryDateError, describeDeliverySchedule, formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
 import {
-  ASSISTANTS_CHANGED_NOTICE, autoAssignedLabel, canChangeFabricationTeam, canEditFabricationAssistants, fabricationTeamIds,
-  fabricationTeamSnapshot, fabricationTeamWaitingText, personName, teamChangedSince,
+  ASSISTANTS_CHANGED_NOTICE, autoAssignedLabel, canChangeFabricationTeam, canEditFabricationAssistants, fabricationOnHoldNotice,
+  fabricationQueueLines, fabricationTeamIds, fabricationTeamSnapshot, fabricationTeamWaitingText, leadReservationText, personName,
+  reservationStatusText, teamChangedSince,
   type FabricationTeamSnapshot,
 } from '@/lib/fabrication-team';
 import { projectCustomerName } from '@/lib/project-customer';
@@ -62,6 +64,7 @@ import {
   useUpdateFabricationAssistants,
   useAssignDeliveryCrew,
   useFabricationStaffWorkload,
+  useFabricationQueue,
   useReviewInitialDesign,
   useResubmitInitialDesign,
   useBackfillInitialDesign,
@@ -667,6 +670,8 @@ export function ProjectDetailPage() {
   const isProjectFabricationLead = canEditFabricationAssistants(project, user?._id);
   // ── Fabrication staff with their availability and active projects (engineer / admin / this lead) ──
   const fabWorkload = useFabricationStaffWorkload(Boolean(isEngineer || isAdmin || isProjectFabricationLead));
+  // A project not started yet: its place in line, or the reserved lead it waits for (QA 2026-11-30).
+  const fabQueue = useFabricationQueue(project?._id, Boolean((isEngineer || isAdmin) && project?.status === ProjectStatus.PAYMENT_PENDING));
 
   const [salesStaffList, setSalesStaffList] = useState<Array<{
     _id: string;
@@ -1148,6 +1153,22 @@ export function ProjectDetailPage() {
     }
   };
 
+  /**
+   * QA 2026-11-30: a team saved on a project not started yet may be a reservation (unpaid, or its lead
+   * still busy in the workshop). Says what the project then waits for; null when it starts at once.
+   */
+  const onHoldNoticeFor = (leadId: string) => {
+    if (!project || !leadId) return null;
+    const lead = fabWorkload.data?.find((member) => member._id === leadId);
+    const leadName = lead ? `${lead.firstName} ${lead.lastName}`.trim() : '';
+    return fabricationOnHoldNotice({
+      started: project.status === ProjectStatus.FABRICATION,
+      paid: allRequiredInitialFabricationPaymentsVerified,
+      leadName: leadName || 'the lead',
+      leadBusyOn: lead ? busyElsewhereLabel(lead, project._id) : null,
+    });
+  };
+
   const handleAssignFabrication = async () => {
     if (!fabLeadId) {
       toast.error('Please select a fabrication lead');
@@ -1158,6 +1179,7 @@ export function ProjectDetailPage() {
       return;
     }
     const changingTeam = Boolean(fabricationTeamIds(project).leadId);
+    const onHold = onHoldNoticeFor(fabLeadId);
     // The team this form was opened on: a save over a newer one (e.g. the system's) is refused.
     const base = fabFormBase ?? fabricationTeamSnapshot(project);
     try {
@@ -1169,12 +1191,12 @@ export function ProjectDetailPage() {
         expectedAssistantIds: base.assistantIds,
       });
       toast.success(
-        changingTeam
-          ? 'Fabrication team updated.'
-          : allRequiredInitialFabricationPaymentsVerified
-            ? 'Fabrication team assigned! They can now post fabrication updates.'
-            : 'Fabrication team assigned. Updates will unlock after the required downpayment or full payment is verified.',
-        { duration: 5000 },
+        onHold
+          ? `${changingTeam ? 'Fabrication team updated' : 'Fabrication team reserved'}. ${onHold}`
+          : changingTeam
+            ? 'Fabrication team updated.'
+            : 'Fabrication team assigned! They can now post fabrication updates.',
+        { duration: onHold ? 7000 : 5000 },
       );
       setShowFabForm(false);
       setFabLeadId('');
@@ -1392,6 +1414,20 @@ export function ProjectDetailPage() {
   const fabricationAssistantNames = (project.fabricationAssistantIds || []).map(personName).filter(Boolean);
   const fabricationAutoAssignedText = autoAssignedLabel(project.fabricationAutoAssignedAt);
   const fabricationLeadIdValue = fabricationTeamIds(project).leadId;
+  // QA 2026-11-30: before the start, a busy lead can be reserved (the project waits for them).
+  const fabricationStarted = project.status === ProjectStatus.FABRICATION;
+  const fabOnHoldNotice = showFabForm ? onHoldNoticeFor(fabLeadId) : null;
+  const fabQueueStatus = fabQueue.data;
+  const fabQueueLines = !hasFabLead && fabQueueStatus?.kind === 'general' ? fabricationQueueLines(fabQueueStatus) : null;
+  const reservedTeamText = hasFabLead && project.status === ProjectStatus.PAYMENT_PENDING && fabQueueStatus?.kind === 'reserved'
+    ? reservationStatusText(fabQueueStatus)
+    : null;
+  // The lead's own view of a project reserved for them (from their workload row; no queue call).
+  const ownWorkload = isProjectFabricationLead ? fabWorkload.data?.find((member) => member._id === user?._id) : undefined;
+  const ownReservation = ownWorkload?.reservedProjects?.find((item) => item._id === project._id && item.role === 'lead');
+  const leadReservedText = ownWorkload && ownReservation && project.status === ProjectStatus.PAYMENT_PENDING
+    ? leadReservationText({ paid: ownReservation.paid, busyOn: busyElsewhereLabel(ownWorkload, project._id) })
+    : null;
   const deliveryCrew = (project.deliveryCrewIds || []).map((member) => (
     typeof member === 'string'
       ? { _id: member, name: '' }
@@ -3283,6 +3319,12 @@ export function ProjectDetailPage() {
                     <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-violet-700')}>
                       {fabricationTeamWaitingText(allRequiredInitialFabricationPaymentsVerified)}
                     </p>
+                    {fabQueueLines && (
+                      <div role="status" aria-label="Place in line" className="mt-2 space-y-0.5">
+                        <p className={cn('text-xs font-semibold', isDark ? 'text-violet-200' : 'text-violet-900')}>{fabQueueLines.place}</p>
+                        <p className={cn('text-xs', isDark ? 'text-slate-300' : 'text-violet-800')}>{fabQueueLines.next}</p>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <Button
@@ -3327,7 +3369,9 @@ export function ProjectDetailPage() {
                 </p>
 
                 <p className="text-xs text-[#6e6e73] dark:text-slate-400">
-                  Each fabricator shows whether they are available and the projects they are on. A fabricator works on one project in the workshop at a time: anyone still leading or assisting a project that has not reached Quality Check can't be picked. Finishing soon = their project reached Quality Check, so they can take this one. Recommended = free now; Nearest completion = the one furthest along. The system assigns a lead automatically once the downpayment is verified, and you can still change the team here.
+                  Each fabricator shows whether they are available and the projects they are on. A fabricator works on one project in the workshop at a time. {fabricationStarted
+                    ? 'Anyone still leading or assisting a project that has not reached Quality Check can\'t be picked.'
+                    : 'This project has not started, so you can reserve a busy lead: it waits for them and becomes their next project. Assistants must be free.'} Finishing soon = their project reached Quality Check, so they can take this one. Recommended = free now; Nearest completion = the one furthest along{fabricationStarted ? '' : '; Finishes soonest = the busy lead expected to be free first'}. The system assigns a lead automatically once the downpayment is verified, and you can still change the team here.
                 </p>
 
                 <div>
@@ -3344,8 +3388,9 @@ export function ProjectDetailPage() {
                       setFabAssistantIds((prev) => prev.filter((assistantId) => assistantId !== staffId));
                     }}
                     currentProjectId={project._id}
-                    getBlockedReason={(member) => teamConflict(member, project._id)}
-                    recommendation={fabricatorRecommendation(fabWorkload.data, project._id)}
+                    getBlockedReason={(member) => (fabricationStarted ? teamConflict(member, project._id) : null)}
+                    getInfo={(member) => (fabricationStarted ? null : reservationInfo(member, project._id))}
+                    recommendation={fabricatorRecommendation(fabWorkload.data, project._id, [], { allowBusy: !fabricationStarted })}
                   />
                 </div>
 
@@ -3370,8 +3415,15 @@ export function ProjectDetailPage() {
                   )}
                 </div>
 
+                {fabOnHoldNotice && (
+                  <p role="status" aria-label="On hold" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
+                    <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    {fabOnHoldNotice}
+                  </p>
+                )}
+
                 <FabricationWorkloadWarning
-                  warnings={workloadWarnings(fabWorkload.data, [fabLeadId, ...fabAssistantIds].filter(Boolean), project._id)}
+                  warnings={workloadWarnings(fabWorkload.data, [fabLeadId, ...fabAssistantIds].filter(Boolean), project._id, fabOnHoldNotice ? [fabLeadId] : [])}
                 />
 
                 <div className="flex gap-2">
@@ -3424,6 +3476,12 @@ export function ProjectDetailPage() {
                     {isProjectFabricationLead && fabricationAutoAssignedText && fabricationAssistantNames.length === 0 && !showAssistantsForm && (
                       <p className="mt-2 text-xs text-[#6e6e73] dark:text-slate-400">
                         You were assigned automatically as lead. Add your assistants if you need help on this project.
+                      </p>
+                    )}
+                    {(reservedTeamText || leadReservedText) && (
+                      <p role="status" aria-label="Reserved team" className="mt-2 flex items-start gap-1.5 text-xs font-medium text-sky-800 dark:text-sky-200">
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        {reservedTeamText ?? leadReservedText}
                       </p>
                     )}
                   </div>

@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { LIVE_LIST_POLL_OPTIONS, LIVE_QUERY_OPTIONS } from '@/lib/query-options';
-import type { ApiResponse, Project, PaginatedResponse, LineItem, ServiceSpecifications, ProjectFeeSummary, PendingFees, FabricationStaffWorkload } from '@/lib/types';
+import type { ApiResponse, Project, PaginatedResponse, LineItem, ServiceSpecifications, ProjectFeeSummary, PendingFees, FabricationStaffWorkload, FabricationQueueStatus } from '@/lib/types';
 
 // Kept outside ['projects'] so project cache updates never touch the staff list.
 const FABRICATION_WORKLOAD_KEY = ['fabrication-staff-workload'] as const;
@@ -265,7 +265,25 @@ export function useFabricationStaffWorkload(enabled = true) {
       return data.data;
     },
     enabled,
-    staleTime: 0,
+    // Realtime pushes reload it; coming back to the tab does too (e.g. after adding a fabricator elsewhere).
+    ...LIVE_QUERY_OPTIONS,
+  });
+}
+
+/**
+ * Where a project not started yet stands (QA 2026-11-30): its place in the line and who should be
+ * free first, or the reserved lead it waits for. Engineer / Admin. Under ['projects'], so every
+ * fabrication team push reloads it.
+ */
+export function useFabricationQueue(id: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...KEYS.all, id, 'fabrication-queue'] as const,
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<FabricationQueueStatus>>(`/projects/${id}/fabrication-queue`);
+      return data.data;
+    },
+    enabled: Boolean(id) && enabled,
+    ...LIVE_QUERY_OPTIONS,
   });
 }
 

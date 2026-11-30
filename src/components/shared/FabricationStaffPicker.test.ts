@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  FabricationStaffPicker, deliveryConflict, effectiveWorkload, fabricatorRecommendation, latestTargetFinish,
-  projectProgressLabel, sortForSchedule, targetFinishLabel, teamConflict, workloadWarnings,
+  FabricationStaffPicker, busyElsewhereLabel, deliveryConflict, effectiveWorkload, fabricatorRecommendation, latestTargetFinish,
+  projectProgressLabel, reservationInfo, reservedProjectsLabel, sortForSchedule, targetFinishLabel, teamConflict, workloadWarnings,
 } from './FabricationStaffPicker';
 import type { FabricationStaffWorkload } from '@/lib/types';
 
@@ -244,5 +244,64 @@ describe('workloadWarnings', () => {
   it('has no warning for someone finishing soon (their project reached Quality Check)', () => {
     const finishing = member({ _id: 'finishing', workloadStatus: 'busy', activeProjects: [{ ...projectA, nearCompletion: true }] });
     expect(workloadWarnings([finishing], ['finishing'], 'project-x')).toEqual([]);
+  });
+
+  it('leaves a reserved busy lead to the form\'s on-hold notice, but still warns when they are away', () => {
+    expect(workloadWarnings(staff, ['busy', 'leave'], 'project-x', ['busy', 'leave'])).toEqual(['Ana Reyes is on leave.']);
+  });
+});
+
+// QA 2026-11-30 (Gene): before the start, a busy lead can be reserved; the project waits for them.
+describe('reserving a busy lead on a project not started yet', () => {
+  const andrew = member({
+    _id: 'andrew', firstName: 'Andrew', lastName: 'Cruz', workloadStatus: 'busy', activeProjectCount: 1,
+    activeProjects: [{ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 }],
+    reservedProjects: [
+      { _id: 'reserved-1', projectNumber: 'PRJ-2026-00012', title: 'Gate', role: 'lead', paid: true },
+      { _id: 'reserved-2', projectNumber: 'PRJ-2026-00015', title: 'Rail', role: 'assistant', paid: false },
+    ],
+  });
+
+  it('names the workshop project a person is on, and notes that the project would wait for them', () => {
+    expect(busyElsewhereLabel(andrew, 'project-x')).toBe('PRJ-2026-00001');
+    expect(reservationInfo(andrew, 'project-x')).toBe('Busy on PRJ-2026-00001 · this project waits for them');
+    expect(reservationInfo(member({ activeProjects: [{ ...projectA, nearCompletion: true }] }), 'project-x')).toBeNull();
+    expect(reservationInfo(member({}), 'project-x')).toBeNull();
+  });
+
+  it('lists the projects already reserved for them, except this one', () => {
+    expect(reservedProjectsLabel(andrew, 'project-x')).toBe('Next: PRJ-2026-00012 (paid) · PRJ-2026-00015 (waiting for payment, Assistant)');
+    expect(reservedProjectsLabel(andrew, 'reserved-1')).toBe('Next: PRJ-2026-00015 (waiting for payment, Assistant)');
+    expect(reservedProjectsLabel(member({}), 'project-x')).toBeNull();
+  });
+
+  it('keeps the busy lead selectable with the note, while the started-project picker still locks them', () => {
+    const reservable = renderToStaticMarkup(createElement(FabricationStaffPicker, {
+      staff: [andrew], ariaLabel: 'Lead fabricator', mode: 'single', onToggle: () => {}, currentProjectId: 'project-x',
+      getBlockedReason: () => null, getInfo: (row) => reservationInfo(row, 'project-x'),
+    }));
+    expect(reservable).toContain('aria-disabled="false"');
+    expect(reservable).toContain('Busy on PRJ-2026-00001 · this project waits for them');
+    expect(reservable).toContain('Next: PRJ-2026-00012 (paid)');
+
+    const locked = renderToStaticMarkup(createElement(FabricationStaffPicker, {
+      staff: [andrew], ariaLabel: 'Lead fabricator', mode: 'single', onToggle: () => {}, currentProjectId: 'project-x',
+      getBlockedReason: (row) => teamConflict(row, 'project-x'), getInfo: (row) => reservationInfo(row, 'project-x'),
+    }));
+    expect(locked).toContain('aria-disabled="true" disabled=""');
+    expect(locked).toContain('On PRJ-2026-00001 (Lead) until it reaches Quality Check');
+    // A lock wins over the note: the row never says both.
+    expect(locked).not.toContain('this project waits for them');
+  });
+
+  it('suggests the busy lead finishing soonest when nobody is free, skipping one whose next project is already reserved', () => {
+    const spokenFor = member({ ...andrew, _id: 'spoken', hasPaidReservation: true });
+    const later = member({ _id: 'later', workloadStatus: 'busy', activeProjects: [{ ...projectA, _id: 'p-l' }] });
+    const away = member({ _id: 'away', workloadStatus: 'on_leave' });
+    expect(fabricatorRecommendation([spokenFor, later, away], 'project-x', [], { allowBusy: true })).toEqual({ id: 'later', label: 'Finishes soonest' });
+    // A started project never suggests a busy person.
+    expect(fabricatorRecommendation([spokenFor, later], 'project-x')).toBeNull();
+    // Someone free still comes first.
+    expect(fabricatorRecommendation([later, member({ _id: 'free' })], 'project-x', [], { allowBusy: true })).toEqual({ id: 'free', label: 'Recommended' });
   });
 });

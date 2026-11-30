@@ -151,6 +151,11 @@ const ProjectContractUploadPage = lazy(() =>
     default: module.ProjectContractUploadPage,
   })),
 );
+const VisitReportsListPage = lazy(() =>
+  import('@/pages/visit-reports/VisitReportsListPage').then((module) => ({
+    default: module.VisitReportsListPage,
+  })),
+);
 const VisitReportPage = lazy(() =>
   import('@/pages/visit-reports/VisitReportPage').then((module) => ({
     default: module.VisitReportPage,
@@ -385,6 +390,11 @@ export default function App() {
               >
                 <Route path="/visit-reports" element={<Navigate to="/appointments?tab=visit-reports" replace />} />
                 <Route path="/visit-reports/:id" element={<VisitReportPage />} />
+              </Route>
+
+              {/* My Pending Reports: the visits behind the Sales Staff dashboard's Pending Reports (2026-11-30). */}
+              <Route element={<ProtectedRoute allowedRoles={[Role.SALES_STAFF]} />}>
+                <Route path="/visit-reports/pending" element={<VisitReportsListPage mode="pending" />} />
               </Route>
 
               <Route

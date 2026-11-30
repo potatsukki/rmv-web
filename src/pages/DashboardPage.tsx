@@ -190,6 +190,7 @@ function roleCanOpenDashboardPath(role: Role, path: string) {
 }
 
 const CASH_TO_RECEIVE_PATH = '/cash?status=collected';
+const PENDING_REPORTS_PATH = '/visit-reports/pending';
 const DISCREPANCY_REVIEW_PATH = '/cash?discrepancy=unresolved';
 
 function getRoleKpis(
@@ -249,14 +250,15 @@ function getRoleKpis(
       return [
         // Same list as the Today's Schedule page, so the count always equals its rows (2026-11-28).
         { label: "Today's Schedule", value: projectCounts.todaySchedule ?? '\u2014', icon: CalendarDays, description: 'Visits for today', detail: 'Appointed customer visits assigned to you today, including office and ocular appointments.', path: '/appointments/today', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'progress' },
-        { label: 'Pending Reports', value: d?.pendingVisitReports ?? 0, icon: FileText, description: 'Draft / returned', detail: 'Visit reports that still need to be completed or corrected before project handoff.', path: '/appointments?tab=visit-reports&reportStatus=draft', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
+        // Consultation + ocular visits with a draft or returned report; opens the same list (QA 2026-11-30).
+        { label: 'Pending Reports', value: d?.pendingVisitReports ?? 0, icon: FileText, description: 'Draft / returned', detail: 'Consultation and ocular visit reports that still need to be completed or corrected before project handoff.', path: PENDING_REPORTS_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         { label: 'Pending Turnover', value: d?.cashToReceive ?? 0, icon: Banknote, description: 'Cash to hand over', detail: 'Ocular and design fee cash you collected that the cashier has not received yet.', path: CASH_TO_RECEIVE_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         { label: 'Active Projects', value: d?.activeProjects ?? 0, icon: FolderOpen, description: 'In progress', path: '/projects', color: 'text-[#1d1d1f] bg-[#f0f0f5]' },
         designBlueprint,
       ];
     case Role.ENGINEER:
       return [
-        activeProjects,
+        { ...activeProjects, path: '/projects?stage=active' },
         { label: 'In Fabrication', value: d?.fabricationInProgress ?? 0, icon: Hammer, description: 'In workshop', detail: 'Projects that already left engineering review and are now being built by fabrication.', path: '/projects', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'fabrication' },
         { label: 'Pending Review', value: projectCounts.review ?? '\u2014', icon: FileText, description: 'Projects for review', detail: 'Projects in the For Review stage that are visible to you.', path: '/projects?stage=review', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         designBlueprint,

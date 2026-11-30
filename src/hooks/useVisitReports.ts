@@ -1,6 +1,8 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { ApiResponse, PaginatedResponse, VisitReport, LineItem, SiteConditions, ServiceSpecifications, UserAddress } from '@/lib/types';
+import { LIVE_LIST_POLL_OPTIONS } from '@/lib/query-options';
+import { invalidateVisitReportQueries } from '@/lib/visit-report-queries';
+import type { ApiResponse, PaginatedResponse, PendingVisitReportsResponse, VisitReport, LineItem, SiteConditions, ServiceSpecifications, UserAddress } from '@/lib/types';
 import { getVisitReportReferenceId, mergeVisitReportCacheEntry } from '@/lib/visit-report-cache';
 
 const KEYS = {
@@ -8,6 +10,7 @@ const KEYS = {
   list: (params?: Record<string, unknown>) => [...KEYS.all, 'list', params] as const,
   detail: (id: string) => [...KEYS.all, id] as const,
   byAppointment: (appointmentId: string) => [...KEYS.all, 'appointment', appointmentId] as const,
+  pending: (params?: Record<string, string>) => [...KEYS.all, 'pending', params] as const,
 };
 
 function syncVisitReportCaches(qc: ReturnType<typeof useQueryClient>, report: VisitReport) {
@@ -39,6 +42,23 @@ export function useVisitReports(params?: Record<string, string>) {
       return data.data;
     },
     staleTime: 15_000,
+  });
+}
+
+/**
+ * My Pending Reports (Sales Staff): a page of visits with draft or returned reports, filtered by
+ * visit type and search on the server. Same rule as the dashboard's Pending Reports.
+ */
+export function usePendingVisitReports(params: Record<string, string>) {
+  return useQuery({
+    queryKey: KEYS.pending(params),
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<PendingVisitReportsResponse>>('/visit-reports/pending', { params });
+      return data.data;
+    },
+    ...LIVE_LIST_POLL_OPTIONS,
+    // Keep the current page on screen while the next page or filter loads.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -175,9 +195,8 @@ export function useSubmitVisitReport() {
     },
     onSuccess: (report) => {
       syncVisitReportCaches(qc, report);
-      qc.invalidateQueries({ queryKey: KEYS.list() });
-      const appointmentId = getVisitReportReferenceId(report.appointmentId);
-      if (appointmentId) qc.invalidateQueries({ queryKey: KEYS.byAppointment(appointmentId) });
+      // Every list (KEYS.list() alone missed lists with params), the pending queue and the dashboard count.
+      invalidateVisitReportQueries(qc);
       qc.invalidateQueries({ queryKey: ['projects'] });
       // Submitting a report completes its appointment, so every appointment list/tab must refresh.
       qc.invalidateQueries({ queryKey: ['appointments'] });
@@ -197,10 +216,7 @@ export function useReturnVisitReport() {
     },
     onSuccess: (report) => {
       syncVisitReportCaches(qc, report);
-      qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: KEYS.detail(String(report._id)) });
-      const appointmentId = getVisitReportReferenceId(report.appointmentId);
-      if (appointmentId) qc.invalidateQueries({ queryKey: KEYS.byAppointment(appointmentId) });
+      invalidateVisitReportQueries(qc);
       qc.invalidateQueries({ queryKey: ['appointments'] });
     },
   });
@@ -218,10 +234,7 @@ export function useReopenVisitReportForRepair() {
     },
     onSuccess: (report) => {
       syncVisitReportCaches(qc, report);
-      qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: KEYS.detail(String(report._id)) });
-      const appointmentId = getVisitReportReferenceId(report.appointmentId);
-      if (appointmentId) qc.invalidateQueries({ queryKey: KEYS.byAppointment(appointmentId) });
+      invalidateVisitReportQueries(qc);
       qc.invalidateQueries({ queryKey: ['projects'] });
       qc.invalidateQueries({ queryKey: ['appointments'] });
     },
@@ -238,7 +251,7 @@ export function useDeleteVisitReport() {
       return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEYS.all });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
