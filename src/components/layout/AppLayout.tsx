@@ -323,7 +323,7 @@ export function AppLayout() {
     const handleConnected = () => {
       if (!socketMissedEventsRef.current) return;
       socketMissedEventsRef.current = false;
-      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard']]) {
+      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard'], ['visit-reports']]) {
         queryClientRef.current.invalidateQueries({ queryKey });
       }
       invalidateFabricationTeamQueries(queryClientRef.current);

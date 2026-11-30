@@ -18,6 +18,7 @@ import type { CustomerSlotBooking } from '@/lib/customer-slot-booking';
 import { extractItems } from '@/lib/utils';
 import { LIVE_LIST_POLL_OPTIONS, LIVE_QUERY_OPTIONS } from '@/lib/query-options';
 import { UNPAID_OCULAR_FEE_STATUSES } from '@/lib/onsite-cash';
+import { invalidateVisitReportQueries } from '@/lib/visit-report-queries';
 
 // ── Keys ──
 const KEYS = {
@@ -50,7 +51,7 @@ export function useUpdateAppointmentSalesNotes() {
     },
     onSuccess: (appointment) => {
       syncAppointmentCaches(qc, appointment);
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
       qc.invalidateQueries({ queryKey: ['projects'] });
     },
   });
@@ -198,7 +199,7 @@ export function useRequestAppointment() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -220,7 +221,7 @@ export function useAgentCreateAppointment() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -343,7 +344,7 @@ export function useUpdateConsultationAttendance() {
     },
     onSuccess: (appointment) => {
       syncAppointmentCaches(qc, appointment);
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -394,7 +395,7 @@ export function useRequestReschedule() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -419,7 +420,7 @@ export function useCompleteReschedule() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -436,7 +437,7 @@ export function useRejectReschedule() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: KEYS.all });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -504,12 +505,12 @@ export function useVerifyOcularFeeCheckout() {
     onSuccess: (result) => {
       if (result.verified) {
         qc.invalidateQueries({ queryKey: ['appointments'] });
-        qc.invalidateQueries({ queryKey: ['visit-reports'] });
+        invalidateVisitReportQueries(qc);
       }
     },
     onError: () => {
       qc.invalidateQueries({ queryKey: ['appointments'] });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -527,7 +528,7 @@ export function useSimulateOcularPayment() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['appointments'] });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -569,7 +570,7 @@ export function useVerifyOcularFee() {
     onSuccess: (appointment) => {
       syncAppointmentCaches(qc, appointment);
       qc.invalidateQueries({ queryKey: ['ocular-fee-queue'] });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }
@@ -587,7 +588,7 @@ export function useDeclineOcularFee() {
     onSuccess: (appointment) => {
       syncAppointmentCaches(qc, appointment);
       qc.invalidateQueries({ queryKey: ['ocular-fee-queue'] });
-      qc.invalidateQueries({ queryKey: ['visit-reports'] });
+      invalidateVisitReportQueries(qc);
     },
   });
 }

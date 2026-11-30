@@ -13,7 +13,7 @@ const { auth, countQuery, reviewQuery, requests, todaySchedule } = vi.hoisted(()
 
 vi.mock('@/stores/auth.store', () => ({ useAuthStore: () => auth }));
 vi.mock('@/hooks/useReports', () => ({
-  useDashboardSummary: () => ({ data: { activeProjects: 18, fabricationInProgress: 7, pendingBlueprints: 7, totalAppointmentsToday: 9, cashToReceive: 23, discrepanciesToReview: 4 }, isLoading: false, isError: false }),
+  useDashboardSummary: () => ({ data: { activeProjects: 18, fabricationInProgress: 7, pendingBlueprints: 7, totalAppointmentsToday: 9, cashToReceive: 23, discrepanciesToReview: 4, pendingVisitReports: 14 }, isLoading: false, isError: false }),
   useAuditLogs: () => ({ data: { items: [] }, isLoading: false }),
 }));
 vi.mock('@/hooks/useAppointments', () => ({
@@ -227,5 +227,27 @@ describe("Today's Schedule card", () => {
     expect(todayCard(html, '/appointments/today')).toBeUndefined();
     expect(todayCard(html, '/appointments')).toContain('>9</div>');
     expect(todaySchedule.enabledCalls.every((enabled) => !enabled)).toBe(true);
+  });
+});
+
+// QA 2026-11-30: the card said 14 but opened the consultation-only Appointments list (9).
+describe('Sales Staff Pending Reports card', () => {
+  function pendingCard(html: string) {
+    return html.split('<a ').slice(1)
+      .map((chunk) => chunk.slice(0, chunk.indexOf('</a>')))
+      .find((card) => card.includes('Pending Reports'));
+  }
+
+  it('opens My Pending Reports (consultation + ocular), the list with the same total', () => {
+    auth.user.roles = [Role.SALES_STAFF];
+    const card = pendingCard(renderDashboard());
+    expect(card).toContain('href="/visit-reports/pending"');
+    expect(card).toContain('>14</div>');
+    expect(card).not.toContain('reportStatus=draft');
+  });
+
+  it.each([Role.ENGINEER, Role.ADMIN, Role.CASHIER])('is not shown to %s', (role) => {
+    auth.user.roles = [role];
+    expect(pendingCard(renderDashboard())).toBeUndefined();
   });
 });

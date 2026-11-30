@@ -44,8 +44,95 @@ export function canChangeFabricationTeam(
 /** The assign card's text while the project has no lead yet (the paid card's title says "Waiting for a fabricator"). */
 export function fabricationTeamWaitingText(paymentVerified: boolean) {
   return paymentVerified
-    ? 'This project is in line for the next fabricator. The system assigns a lead as soon as one is free or their current project reaches Quality Check. You can also assign the team now.'
-    : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise the one nearest completion. You can also assign the team now.';
+    ? 'This project is in line for the next fabricator. The system assigns a lead as soon as one is free or their current project reaches Quality Check. You can also choose the team now, even a busy lead: the project then waits for them.'
+    : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise the one nearest completion. To have a specific fabricator build it, reserve them now, even if they are busy: the project waits for the payment and becomes their next project.';
+}
+
+// QA 2026-11-30 (Gene): "pila + ipakita ang posisyon", and a team chosen before the start is a
+// reservation that waits for its lead ("isusunod siya pag bayad na").
+
+/** The workshop project a fabricator is on, as the server sends it for the queue. */
+export interface QueueProjectInfo {
+  projectNumber?: string;
+  title?: string;
+  currentStage: string | null;
+  stageIndex: number;
+  stageCount: number;
+  estimatedCompletionDate: string | null;
+}
+
+const stageText = (stage: string) => stage.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+const dayText = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(new Date(value));
+
+/** "PRJ-2026-00001, Finishing 5/8, target Dec 3" (parts left out when unknown). */
+export function queueProjectText(project: QueueProjectInfo) {
+  const parts = [project.projectNumber || project.title || 'their current project'];
+  if (project.currentStage && project.stageCount) parts.push(`${stageText(project.currentStage)} ${project.stageIndex}/${project.stageCount}`);
+  if (project.estimatedCompletionDate && Number.isFinite(Date.parse(project.estimatedCompletionDate))) {
+    parts.push(`target ${dayText(project.estimatedCompletionDate)}`);
+  }
+  return parts.join(', ');
+}
+
+/** The paid waiting card: place in line and who should be free first. */
+export function fabricationQueueLines(queue: {
+  position: number;
+  total: number;
+  nextFree: { name: string; canTakeNow: boolean; project: QueueProjectInfo | null } | null;
+}) {
+  const place = `#${queue.position} in line · ${queue.total} project${queue.total === 1 ? '' : 's'} waiting`;
+  const next = !queue.nextFree
+    ? 'Every fabricator has a project reserved next or is away right now.'
+    : queue.nextFree.canTakeNow
+      ? `${queue.nextFree.name} can take a project now; the system assigns them in a moment.`
+      : `Next to finish: ${queue.nextFree.name}${queue.nextFree.project ? ` — ${queueProjectText(queue.nextFree.project)}` : ''}`;
+  return { place, next };
+}
+
+const AWAY_TEXT = { on_leave: 'is on leave', unavailable: 'is marked unavailable', inactive: 'is no longer active' } as const;
+
+/** The Team card line of a project reserved for its lead (Engineer / Admin view). */
+export function reservationStatusText(queue: {
+  paid: boolean;
+  lead: { name: string; availability: 'available' | 'on_leave' | 'unavailable' | 'inactive' };
+  position: number | null;
+  total: number;
+  blocking: QueueProjectInfo | null;
+}) {
+  const away = queue.lead.availability !== 'available'
+    ? ` ${queue.lead.name} ${AWAY_TEXT[queue.lead.availability]}: change the team if it should start sooner.`
+    : '';
+  if (!queue.paid) {
+    return `On hold — waiting for the downpayment or full payment.${queue.blocking
+      ? ` Then it waits for ${queue.lead.name}'s ${queueProjectText(queue.blocking)} to reach Quality Check.`
+      : ''}${away}`;
+  }
+  if (!queue.blocking) return `Paid — starting with ${queue.lead.name} now.${away}`;
+  const place = queue.position ? ` · #${queue.position} of ${queue.lead.name}'s next projects` : '';
+  return `Paid — starts when ${queue.lead.name}'s ${queueProjectText(queue.blocking)} reaches Quality Check${place}.${away}`;
+}
+
+/**
+ * The amber notice in the team form when the save would leave the project on hold: unpaid, or a
+ * lead still busy in the workshop. Null when it starts at once (paid, free lead) or on a started project.
+ */
+export function fabricationOnHoldNotice(options: { started: boolean; paid: boolean; leadName: string; leadBusyOn: string | null }) {
+  const { started, paid, leadName, leadBusyOn } = options;
+  if (started || !leadName) return null;
+  if (!paid && leadBusyOn) {
+    return `On hold until the downpayment or full payment is verified and ${leadName}'s ${leadBusyOn} reaches Quality Check. This project is reserved as their next one.`;
+  }
+  if (!paid) return `On hold until the downpayment or full payment is verified. Then it starts with ${leadName}.`;
+  if (leadBusyOn) return `${leadName} is on ${leadBusyOn} in the workshop. This project waits for them and starts when ${leadBusyOn} reaches Quality Check.`;
+  return null;
+}
+
+/** The lead's own view of a project reserved for them (from their workload row). */
+export function leadReservationText(options: { paid: boolean; busyOn: string | null }) {
+  if (!options.paid) return 'Reserved for you. It waits for the customer\'s downpayment or full payment.';
+  return options.busyOn
+    ? `Reserved for you and paid: it is your next project and starts automatically when ${options.busyOn} reaches Quality Check.`
+    : 'Reserved for you and paid: it starts now.';
 }
 
 /** "Assigned automatically · Nov 27, 3:05 PM" (Manila time), or null when a person chose the team. */

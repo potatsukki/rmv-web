@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import {
   Plus,
   Fence,
@@ -196,6 +196,8 @@ export function ProjectNavigator({
   onBeforeAdd,
 }: ProjectNavigatorProps) {
   const navigate = useNavigate();
+  // Keep the list's filter/search/page when moving between items of the same visit.
+  const { state: navigationState } = useLocation();
   const addMenuRef = useRef<HTMLDivElement>(null);
   const { data: siblings } = useVisitReportsByAppointment(appointmentId);
   const createMutation = useCreateVisitReport();
@@ -248,7 +250,7 @@ export function ProjectNavigator({
       setShowAddChoices(false);
       const nextLabel = SERVICE_TYPE_LABELS[nextServiceType] || 'item';
       toast.success(`Added ${nextLabel}`);
-      navigate(`/visit-reports/${newReport._id}`);
+      navigate(`/visit-reports/${newReport._id}`, { state: navigationState });
       if (nextServiceType === ServiceType.CUSTOM) {
         // Auto-open rename only for custom item labels.
         setTimeout(() => setRenamingId(String(newReport._id)), 300);
@@ -285,9 +287,9 @@ export function ProjectNavigator({
 
       if (String(activeReportId) === targetId) {
         if (nextReport) {
-          navigate(`/visit-reports/${nextReport._id}`);
+          navigate(`/visit-reports/${nextReport._id}`, { state: navigationState });
         } else {
-          navigate('/visit-reports');
+          navigate((navigationState as { from?: string } | null)?.from || '/visit-reports');
         }
       }
     } catch (err) {
@@ -308,7 +310,7 @@ export function ProjectNavigator({
           return;
         }
       }
-      navigate(`/visit-reports/${nextReportId}`);
+      navigate(`/visit-reports/${nextReportId}`, { state: navigationState });
     } finally {
       isNavigatingRef.current = false;
       setIsNavigating(false);

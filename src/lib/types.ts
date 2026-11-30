@@ -105,7 +105,45 @@ export interface FabricationStaffWorkload {
   teamStatus?: FabricationTeamStatus;
   /** Upcoming delivery / installation days (YYYY-MM-DD) this person is on the crew for. */
   deliveryDates?: Array<{ projectId: string; projectNumber?: string; date: string }>;
+  /**
+   * Teams chosen before the start (QA 2026-11-30): never load. A paid one where they are the lead
+   * waits for them and is their next project.
+   */
+  reservedProjects?: Array<{ _id: string; projectNumber?: string; title: string; role: 'lead' | 'assistant'; paid: boolean }>;
+  hasPaidReservation?: boolean;
 }
+
+/** The workshop project a busy fabricator is on (stage of its slowest part, target finish). */
+export interface FabricationQueueProject {
+  projectId: string;
+  projectNumber?: string;
+  title?: string;
+  currentStage: string | null;
+  stageIndex: number;
+  stageCount: number;
+  estimatedCompletionDate: string | null;
+}
+
+/** Where a project not started yet stands (GET /projects/:id/fabrication-queue, Engineer/Admin). */
+export type FabricationQueueStatus =
+  | { kind: 'none' }
+  | {
+    kind: 'general';
+    /** 1 = the next free fabricator takes it. */
+    position: number;
+    total: number;
+    nextFree: { staffId: string; name: string; canTakeNow: boolean; project: FabricationQueueProject | null } | null;
+  }
+  | {
+    kind: 'reserved';
+    paid: boolean;
+    lead: { staffId: string; name: string; availability: 'available' | 'on_leave' | 'unavailable' | 'inactive' };
+    /** Among the lead's paid reservations (1 = their next project); null while unpaid. */
+    position: number | null;
+    total: number;
+    /** The lead's project still in the workshop that this one waits for. */
+    blocking: FabricationQueueProject | null;
+  };
 
 /** Delivery / installation day set with the crew; it takes the crew's whole day. */
 export interface DeliverySchedule {
@@ -981,6 +1019,31 @@ export interface ApiResponse<T> {
     message: string;
     details?: Record<string, unknown>;
   };
+}
+
+/**
+ * One visit in My Pending Reports (Sales Staff, QA 2026-11-30): an appointment with draft or
+ * returned reports. Same rule and grouping as the dashboard's Pending Reports.
+ */
+export interface PendingVisitReportGroup {
+  appointmentId: string;
+  /** Usually one: "consultation" or "ocular". */
+  visitTypes: string[];
+  /** "returned" when any report of the visit was returned, else "draft". */
+  status: string;
+  latestUpdate: string;
+  /** Every pending report of the visit, returned first, then the most recently updated. */
+  reports: VisitReport[];
+}
+
+export interface PendingVisitReportsResponse {
+  items: PendingVisitReportGroup[];
+  /** Visits matching the current filter and search. */
+  total: number;
+  counts: { all: number; consultation: number; ocular: number };
+  page: number;
+  limit: number;
+  hasMore: boolean;
 }
 
 export interface PaginatedResponse<T> {

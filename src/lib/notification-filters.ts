@@ -53,6 +53,8 @@ export const ASSIGNMENT_NOTIFICATION_TITLES: ReadonlySet<string> = new Set([
   'Auto-assigned as Lead',
   'Fabrication Assignment',
   'Fabrication Assignment Changed',
+  // QA 2026-11-30: the reserved lead hears their next project is paid.
+  'Reserved Project Paid',
   'Installation Assignment',
   'Installation Assignment Changed',
   'Ocular Visit Assigned',

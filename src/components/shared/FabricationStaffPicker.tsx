@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Loader2, Lock } from 'lucide-react';
+import { AlertTriangle, Check, Clock, Loader2, Lock } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import type { FabricationStaffWorkload, FabricationWorkloadStatus } from '@/lib/types';
@@ -112,6 +112,31 @@ export function teamConflict(member: FabricationStaffWorkload, currentProjectId?
   return `On ${project.projectNumber || project.title} (${role}) until it reaches Quality Check`;
 }
 
+/** The project (number or title) a person is still on in the workshop elsewhere, or null. */
+export function busyElsewhereLabel(member: FabricationStaffWorkload, currentProjectId?: string): string | null {
+  const project = workshopProjectElsewhere(member, currentProjectId);
+  return project ? project.projectNumber || project.title : null;
+}
+
+/**
+ * Lead of a project not started yet (QA 2026-11-30): someone busy in the workshop can still be
+ * picked. The project is reserved for them: it waits and becomes their next project.
+ */
+export function reservationInfo(member: FabricationStaffWorkload, currentProjectId?: string): string | null {
+  const busyOn = busyElsewhereLabel(member, currentProjectId);
+  return busyOn ? `Busy on ${busyOn} · this project waits for them` : null;
+}
+
+/** Projects already reserved for this person (not load), e.g. "Next: PRJ-…-00012 (paid) · PRJ-…-00015 (waiting for payment)". */
+export function reservedProjectsLabel(member: FabricationStaffWorkload, currentProjectId?: string): string | null {
+  const reserved = (member.reservedProjects || []).filter((project) => project._id !== currentProjectId);
+  if (!reserved.length) return null;
+  return `Next: ${reserved.map((project) => `${project.projectNumber || project.title} (${[
+    project.paid ? 'paid' : 'waiting for payment',
+    project.role === 'assistant' ? 'Assistant' : null,
+  ].filter(Boolean).join(', ')})`).join(' · ')}`;
+}
+
 const shortDate = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(new Date(value));
 const stageLabel = (stage: string) => stage.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 
@@ -134,15 +159,20 @@ export function fabricatorRecommendation(
   staff: FabricationStaffWorkload[] | undefined,
   currentProjectId?: string,
   excludeIds: string[] = [],
+  options: { allowBusy?: boolean } = {},
 ): { id: string; label: string } | null {
+  const present = (staff || []).filter((member) => !excludeIds.includes(member._id)
+    && member.workloadStatus !== 'on_leave' && member.workloadStatus !== 'unavailable');
   // Never suggest someone still in the workshop elsewhere, not even a current member kept pickable.
-  const candidates = (staff || []).filter((member) => !excludeIds.includes(member._id)
-    && member.workloadStatus !== 'on_leave' && member.workloadStatus !== 'unavailable'
-    && !workshopProjectElsewhere(member, currentProjectId));
+  const candidates = present.filter((member) => !workshopProjectElsewhere(member, currentProjectId));
   const free = candidates.find((member) => effectiveWorkload(member, currentProjectId).status !== 'finishing');
   if (free) return { id: free._id, label: 'Recommended' };
   const nearest = candidates[0];
-  return nearest ? { id: nearest._id, label: 'Nearest completion' } : null;
+  if (nearest) return { id: nearest._id, label: 'Nearest completion' };
+  // Lead of a project not started yet (a reservation): everyone is busy, so suggest the one the
+  // server lists as finishing soonest who has no project reserved next already.
+  const soonest = options.allowBusy ? present.find((member) => !member.hasPaidReservation) : undefined;
+  return soonest ? { id: soonest._id, label: 'Finishes soonest' } : null;
 }
 
 /** Already out on another project's delivery / installation that day (a delivery takes the whole day). */
@@ -152,11 +182,15 @@ export function deliveryConflict(member: FabricationStaffWorkload, date: string,
   return other ? `Delivery that day (${other.projectNumber || 'another project'})` : null;
 }
 
-/** One line per selected person who is not simply available. Assigning them is still allowed. */
+/**
+ * One line per selected person who is not simply available. Assigning them is still allowed.
+ * `skipBusyIds`: busy people the form explains itself (a reserved lead's on-hold notice).
+ */
 export function workloadWarnings(
   staff: FabricationStaffWorkload[] | undefined,
   selectedIds: string[],
   currentProjectId?: string,
+  skipBusyIds: string[] = [],
 ): string[] {
   return (staff || [])
     .filter((member) => selectedIds.includes(member._id))
@@ -165,7 +199,7 @@ export function workloadWarnings(
       const name = `${member.firstName} ${member.lastName}`.trim();
       if (status === 'on_leave') return [`${name} is on leave.`];
       if (status === 'unavailable') return [`${name} is marked unavailable.`];
-      if (status === 'busy') return [`${name} already has ${projectCountLabel(projects.length)}.`];
+      if (status === 'busy' && !skipBusyIds.includes(member._id)) return [`${name} already has ${projectCountLabel(projects.length)}.`];
       return [];
     });
 }
@@ -186,6 +220,8 @@ interface FabricationStaffPickerProps {
   className?: string;
   /** A reason makes the row unselectable (e.g. already on another project). Selected rows stay removable. */
   getBlockedReason?: (member: FabricationStaffWorkload) => string | null;
+  /** A note that keeps the row selectable (e.g. a busy lead the project would wait for). */
+  getInfo?: (member: FabricationStaffWorkload) => string | null;
   /** Badge on one suggested person (see fabricatorRecommendation). */
   recommendation?: { id: string; label: string } | null;
   /** Installation crew presentation; does not change the shared team/auto-assignment ordering. */
@@ -206,6 +242,7 @@ export function FabricationStaffPicker({
   emptyText = 'No fabrication staff found.',
   className,
   getBlockedReason,
+  getInfo,
   recommendation,
   listView = 'default',
 }: FabricationStaffPickerProps) {
@@ -241,6 +278,8 @@ export function FabricationStaffPicker({
         const { status, projects } = effectiveWorkload(member, currentProjectId);
         const selected = selectedIds.includes(member._id);
         const blockedReason = getBlockedReason?.(member) ?? null;
+        const info = blockedReason ? null : getInfo?.(member) ?? null;
+        const reserved = reservedProjectsLabel(member, currentProjectId);
         // A blocked person who is already selected can still be unselected.
         const disabled = Boolean(blockedReason) && !selected;
         const body = (
@@ -297,10 +336,19 @@ export function FabricationStaffPicker({
                   {member.availabilityNote && (status === 'on_leave' || status === 'unavailable') ? ` · ${member.availabilityNote}` : ''}
                 </span>
               )}
+              {reserved && (
+                <span className="mt-0.5 block break-words text-[11px] text-[#6e6e73] dark:text-slate-400">{reserved}</span>
+              )}
               {blockedReason && (
                 <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                   <Lock className="h-3 w-3" aria-hidden="true" />
                   {blockedReason}
+                </span>
+              )}
+              {info && (
+                <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                  <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {info}
                 </span>
               )}
             </span>
