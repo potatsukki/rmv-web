@@ -14,6 +14,11 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
+        // GCash receipt OCR: Tesseract loads `${langPath}/eng.traineddata.gz`, so that file keeps its
+        // exact name inside a content-hashed folder. Every other asset keeps Vite's default name.
+        assetFileNames: (asset) => [...(asset.names ?? []), ...(asset.originalFileNames ?? [])].some((name) => name.endsWith('.traineddata.gz'))
+          ? 'ocr/[hash]/[name][extname]'
+          : 'assets/[name]-[hash][extname]',
         codeSplitting: {
           groups: [
             { name: 'vendor-react', test: /node_modules[\\/](?:react|react-dom|react-router)[\\/]/ },

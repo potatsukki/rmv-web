@@ -102,11 +102,17 @@ export async function uploadFileToR2(uploadUrl: string, file: File): Promise<voi
   }
 }
 
+/** Drops a cached signed URL (e.g. it expired and the image failed), so the next request signs a new one. */
+export function forgetSignedUrl(fileKey: string) {
+  signedUrlCache.delete(fileKey);
+}
+
 /**
  * Hook that gets a signed download URL for a file through the authenticated API.
  * Returns the R2 signed URL directly — safe for `<img src>` (no CORS redirect issue).
+ * Changing `retryToken` asks again (used by Retry buttons).
  */
-export function useAuthenticatedUrl(fileKey: string | null | undefined): {
+export function useAuthenticatedUrl(fileKey: string | null | undefined, retryToken = 0): {
   url: string | null;
   isLoading: boolean;
   error: boolean;
@@ -148,7 +154,7 @@ export function useAuthenticatedUrl(fileKey: string | null | undefined): {
     return () => {
       cancelled = true;
     };
-  }, [fileKey]);
+  }, [fileKey, retryToken]);
 
   return { url, isLoading, error };
 }

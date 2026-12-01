@@ -16,6 +16,8 @@ export interface PaymentHistoryItem {
   status: string;
   method?: string;
   referenceNumber?: string;
+  /** The customer's own uploaded GCash receipt screenshot, when one was attached. */
+  proofKey?: string;
   receiptNumber?: string;
   receiptKey?: string;
   description: string;

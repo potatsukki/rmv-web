@@ -7,7 +7,7 @@ import { extractErrorMessage } from '@/lib/utils';
 import { useSignature } from '@/hooks/useUsers';
 import { useGcashQueue, type GcashQueueFilter } from '@/hooks/useGcash';
 import { PageError } from '@/components/shared/PageError';
-import { useAuthenticatedUrl } from '@/hooks/useUploads';
+import { SavedReceipt } from '@/components/shared/ReceiptImageViewer';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -30,12 +30,12 @@ export interface GcashQueuePayment {
 const APPROVE_BUTTON_CLASS = 'border border-emerald-400/45 bg-[linear-gradient(180deg,rgba(34,197,94,0.94)_0%,rgba(21,128,61,0.98)_100%)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_14px_28px_rgba(6,78,59,0.3)] hover:bg-[linear-gradient(180deg,rgba(52,211,153,0.98)_0%,rgba(22,163,74,0.98)_100%)]';
 const money = (value: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(value);
 const date = (value: string) => value ? new Date(value).toLocaleString('en-PH') : '—';
+/**
+ * The customer's GCash receipt image for the Cashier and the Admin (backup cashier): a thumbnail
+ * that opens the zoom viewer, or "No receipt image attached." (2026-12-01).
+ */
 function PaymentProof({ fileKey }: { fileKey?: string }) {
-  const { url, isLoading, error } = useAuthenticatedUrl(fileKey);
-  if (!fileKey) return <p>No proof uploaded (optional).</p>;
-  if (isLoading) return <p>Loading proof…</p>;
-  if (error || !url) return <p>Unable to load proof. Close and reopen to retry.</p>;
-  return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Customer GCash proof of payment" className="max-h-80 max-w-full rounded-lg object-contain" /></a>;
+  return <div className="space-y-1"><p className="text-sm text-muted-foreground">Customer&apos;s GCash receipt</p><SavedReceipt fileKey={fileKey} label="Customer's GCash receipt" /></div>;
 }
 // Pending verification is its own section; the history tabs cover everything already reviewed.
 const HISTORY_FILTERS: { value: GcashQueueFilter; label: string }[] = [
