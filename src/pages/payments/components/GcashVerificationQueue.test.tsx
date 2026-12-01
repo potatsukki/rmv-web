@@ -16,7 +16,7 @@ vi.mock('@/hooks/useGcash', () => ({
   }),
 }));
 vi.mock('@/hooks/useUsers', () => ({ useSignature: () => ({ data: { signatureKey: 'signatures/cashier.png' } }) }));
-vi.mock('@/hooks/useUploads', () => ({ useAuthenticatedUrl: () => ({ url: undefined, isLoading: false, error: null }) }));
+vi.mock('@/hooks/useUploads', () => ({ useAuthenticatedUrl: () => ({ url: undefined, isLoading: false, error: null }), forgetSignedUrl: vi.fn() }));
 
 import { GcashVerificationQueue } from './GcashVerificationQueue';
 

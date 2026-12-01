@@ -19,6 +19,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BlockedActionPrompt } from '@/components/shared/BlockedActionPrompt';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { SavedReceipt } from '@/components/shared/ReceiptImageViewer';
 import { SignatureRequiredDialog } from '@/components/shared/SignatureRequiredDialog';
 import { WorkspacePageHeader } from '@/components/workspace/WorkspacePageHeader';
 import { useSignature } from '@/hooks/useUsers';
@@ -281,8 +282,11 @@ export function PaymentsPage() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [selectedProjectItemId, setSelectedProjectItemId] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
-  // The dashboard "Pending Payments" card opens /payments?filter=due.
-  const [projectStageFilter, setProjectStageFilter] = useState(() => (searchParams.get('filter') === 'due' ? 'due' : 'all'));
+  // Cashier Pending Payments opens Billing; keep legacy Needs Payment links working.
+  const [projectStageFilter, setProjectStageFilter] = useState(() => {
+    if (searchParams.get('stage') === 'billing') return 'billing';
+    return searchParams.get('filter') === 'due' ? 'due' : 'all';
+  });
   const [activeTab, setActiveTab] = useState('payments');
 
 
@@ -526,8 +530,11 @@ export function PaymentsPage() {
 
   // Unique project stages for the stage filter dropdown
   const projectStages = useMemo(
-    () => [...new Set(basePaymentProjects.map((p) => getEffectiveProjectStageStatus(p)))],
-    [basePaymentProjects, paymentStatusByProject],
+    () => [...new Set([
+      ...basePaymentProjects.map((p) => getEffectiveProjectStageStatus(p)),
+      ...(projectStageFilter === 'billing' ? ['billing'] : []),
+    ])],
+    [basePaymentProjects, paymentStatusByProject, projectStageFilter],
   );
 
 
@@ -1414,6 +1421,7 @@ export function PaymentsPage() {
                           receiptNumber: p.receiptNumber,
                           receiptKey: p.receiptKey,
                           referenceNumber: p.referenceNumber,
+                          proofKey: p.proofKey,
                           declineReason: p.declineReason,
                         };
                         setSelectedHistoryPayment(historyItem);
@@ -1648,6 +1656,25 @@ export function PaymentsPage() {
                     <div>
                       <p className="text-xs text-[#86868b] font-medium">Receipt Number</p>
                       <p className="text-sm font-medium text-[#1d1d1f] dark:text-slate-100 mt-0.5">{selectedHistoryPayment.receiptNumber}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* The customer's own GCash receipt, to compare with the reference number (2026-12-01). */}
+                {(selectedHistoryPayment.method === 'gcash' || selectedHistoryPayment.proofKey) && (
+                  <div className="flex items-start gap-3">
+                    <Receipt className="h-4 w-4 text-[#86868b] mt-0.5" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      {selectedHistoryPayment.referenceNumber && (
+                        <div>
+                          <p className="text-xs text-[#86868b] font-medium">GCash Reference Number</p>
+                          <p className="mt-0.5 break-all font-mono text-sm font-medium text-[#1d1d1f] dark:text-slate-100">{selectedHistoryPayment.referenceNumber}</p>
+                        </div>
+                      )}
+                      <div className="space-y-1">
+                        <p className="text-xs text-[#86868b] font-medium">GCash Receipt</p>
+                        <SavedReceipt fileKey={selectedHistoryPayment.proofKey} label="Your GCash receipt" />
+                      </div>
                     </div>
                   </div>
                 )}

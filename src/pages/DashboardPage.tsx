@@ -244,7 +244,7 @@ function getRoleKpis(
     case Role.APPOINTMENT_AGENT:
       return [
         { label: "Today's Schedule", value: d?.totalAppointmentsToday ?? 0, icon: CalendarDays, description: 'Scheduled for today', detail: 'Appointments already booked for today that you may need to monitor or coordinate.', path: '/appointments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'progress' },
-        { label: 'Pending Requests', value: d?.pendingAppointments ?? 0, icon: Clock, description: 'Need action', detail: 'New visit requests waiting for assignment, confirmation, or follow-up.', path: '/appointments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        { label: 'Pending Requests', value: d?.pendingAppointments ?? 0, icon: Clock, description: 'Need action', detail: 'New visit requests waiting for assignment, confirmation, or follow-up.', path: '/appointments?status=requested', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
       ];
     case Role.SALES_STAFF:
       return [
@@ -253,19 +253,19 @@ function getRoleKpis(
         // Consultation + ocular visits with a draft or returned report; opens the same list (QA 2026-11-30).
         { label: 'Pending Reports', value: d?.pendingVisitReports ?? 0, icon: FileText, description: 'Draft / returned', detail: 'Consultation and ocular visit reports that still need to be completed or corrected before project handoff.', path: PENDING_REPORTS_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         { label: 'Pending Turnover', value: d?.cashToReceive ?? 0, icon: Banknote, description: 'Cash to hand over', detail: 'Ocular and design fee cash you collected that the cashier has not received yet.', path: CASH_TO_RECEIVE_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
-        { label: 'Active Projects', value: d?.activeProjects ?? 0, icon: FolderOpen, description: 'In progress', path: '/projects', color: 'text-[#1d1d1f] bg-[#f0f0f5]' },
+        { label: 'Active Projects', value: d?.activeProjects ?? 0, icon: FolderOpen, description: 'In progress', path: '/projects?stage=active', color: 'text-[#1d1d1f] bg-[#f0f0f5]' },
         designBlueprint,
       ];
     case Role.ENGINEER:
       return [
         { ...activeProjects, path: '/projects?stage=active' },
-        { label: 'In Fabrication', value: d?.fabricationInProgress ?? 0, icon: Hammer, description: 'In workshop', detail: 'Projects that already left engineering review and are now being built by fabrication.', path: '/projects', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'fabrication' },
+        { label: 'In Fabrication', value: d?.fabricationInProgress ?? 0, icon: Hammer, description: 'In workshop', detail: 'Projects that already left engineering review and are now being built by fabrication.', path: '/projects?stage=fabrication', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'fabrication' },
         { label: 'Pending Review', value: projectCounts.review ?? '\u2014', icon: FileText, description: 'Projects for review', detail: 'Projects in the For Review stage that are visible to you.', path: '/projects?stage=review', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         designBlueprint,
       ];
     case Role.CASHIER:
       return [
-        { label: 'Pending Payments', value: d?.unpaidProjects ?? 0, icon: CreditCard, description: 'Projects with unpaid balances', detail: 'Projects with payment plans that still have an unpaid balance, including partially paid projects and payments awaiting verification. Each project is counted once.', path: '/payments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        { label: 'Pending Payments', value: d?.unpaidProjects ?? 0, icon: CreditCard, description: 'Projects with unpaid balances', detail: 'Projects with payment plans that still have an unpaid balance, including partially paid projects and payments awaiting verification. Each project is counted once.', path: '/payments?stage=billing', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         { label: 'Monthly Revenue', value: formatCurrencyDashboard(d?.revenueThisMonth ?? 0), icon: Coins, description: 'Collected this month', detail: 'Total verified revenue collected during the current month.', path: '/reports', trend: 'up', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'success' },
         { label: 'Awaiting Verification', value: d?.pendingPayments ?? 0, icon: CreditCard, description: 'Records to review', detail: 'Received payment records that still need cashier review before they can be marked paid.', path: '/payments?tab=cashier-queue', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         cashToReceive,
