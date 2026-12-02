@@ -115,15 +115,17 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
   // The customer's own appointment at the chosen time; shown until the date or time changes.
   const [scheduleConflict, setScheduleConflict] = useState<CustomerScheduleConflict | null>(null);
   const visibleConflict = conflictForSelection(scheduleConflict, date, slotCode);
-  // The pinned site's route: with it, staff are only busy from preparing at the shop until back
-  // (travel + traffic allowance + 1.5 hr on site). Before a pin, an ocular visit holds the whole day.
+  // Order: pin the site, then the date, then the time. With the pinned site's route the staff is
+  // only busy from preparing at the shop until back (travel + traffic allowance + 1.5 hr on site),
+  // so a day with other schedules can still take the visit.
   const route = fee ? { travelMinutes: Math.ceil(fee.route.durationMinutes), distanceKm: fee.route.distanceKm } : undefined;
+  const routeReady = Boolean(route) && !feeLoading;
   // Only times when the project's own sales staff and its customer are both free are offered.
-  const slots = useAvailableSlots(open ? date : '', 'ocular', { route, salesStaffId, projectId });
+  const slots = useAvailableSlots(open && routeReady ? date : '', 'ocular', { route, salesStaffId, projectId });
   // Calendar colors for the shown month, from the same availability: red = no free time, yellow = others taken.
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => minDate.slice(0, 7));
-  const days = useAvailableDays(calendarMonth, 'ocular', { route, salesStaffId, projectId, enabled: open });
+  const days = useAvailableDays(calendarMonth, 'ocular', { route, salesStaffId, projectId, enabled: open && routeReady });
   const monthDays = days.data?.month === calendarMonth ? days.data.days : [];
   const dayStatus = new Map(monthDays.map((day) => [day.date, day.status]));
   const fullDays = monthDays.filter((day) => day.status === 'full').map((day) => ymdToDate(day.date));
@@ -160,7 +162,26 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
     };
   }, [sitePin]);
 
+  // A new pin changes the visit's busy time: drop a date or time that no longer fits.
+  const slotList = slots.data?.slots;
+  useEffect(() => {
+    if (!slotCode || !slotList || slots.isFetching) return;
+    if (!slotList.find((slot) => slot.slotCode === slotCode)?.available) setSlotCode('');
+  }, [slotList, slotCode, slots.isFetching]);
+  const chosenDayStatus = date ? dayStatus.get(date) : undefined;
+  useEffect(() => {
+    if (days.isFetching) return;
+    if (chosenDayStatus === 'full' || chosenDayStatus === 'closed') {
+      setDate('');
+      setSlotCode('');
+    }
+  }, [chosenDayStatus, days.isFetching]);
+
   async function handleSchedule() {
+    if (!sitePin) {
+      toast.error('Pin the project site location first.');
+      return;
+    }
     if (!date || !slotCode) {
       toast.error('Select the ocular visit date and time.');
       return;
@@ -173,10 +194,6 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
     }
     if (!slots.data?.slots.find((slot) => slot.slotCode === slotCode)?.available) {
       toast.error('Select an available ocular visit time.');
-      return;
-    }
-    if (!sitePin) {
-      toast.error('Pin the project site location.');
       return;
     }
     try {
@@ -201,21 +218,89 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Schedule Ocular Visit</DialogTitle>
-          <DialogDescription>Enter the ocular visit date, time, and project site agreed with the customer.</DialogDescription>
+          <DialogDescription>Pin the project site, then choose the date and time agreed with the customer.</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-3 sm:col-span-2">
+            <div>
+              <Label>1. Project Site Map Pin</Label>
+              <p className="mt-1 text-xs text-muted-foreground">Pin the project site first: search, use the current location, or tap the map. The date and time open after the travel time is calculated.</p>
+            </div>
+            {open && (
+              <Suspense fallback={<div className="flex min-h-56 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div>}>
+                <LazyLocationPicker
+                  value={sitePin}
+                  address={siteAddress}
+                  onChange={(nextLocation, nextAddress) => {
+                    setSitePin(nextLocation);
+                    setSiteAddress(nextAddress || '');
+                  }}
+                />
+              </Suspense>
+            )}
+            {siteAddress && (
+              <div className="rounded-lg border bg-background p-3">
+                <p className="text-xs font-medium text-muted-foreground">Project site address</p>
+                <p className="mt-1 break-words text-sm">{siteAddress}</p>
+              </div>
+            )}
+            {feeLoading && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Calculating travel time and visit fee…</p>
+            )}
+            {feeError && <p className="text-sm text-destructive">{feeError}</p>}
+            {fee && !feeLoading && (
+              <>
+                <div className="rounded-lg border bg-background p-3 text-sm">
+                  <p className="flex items-center gap-2 font-semibold">
+                    <Car className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Travel time: ~{fee.travelLabel ?? formatTravelDuration(fee.route.durationMinutes)} from the company ({fee.route.distanceKm.toFixed(1)} km)
+                  </p>
+                  {anySchedule && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {anySchedule.nearShop
+                        ? 'Near the shop: no traffic allowance added.'
+                        : `Includes ${formatTravelDuration(anySchedule.trafficMinutes)} for traffic each way (the route estimate has no live traffic).`}
+                    </p>
+                  )}
+                </div>
+                <div className="rounded-lg border bg-background p-3 text-sm">
+                  <p className="font-semibold">
+                    Ocular Visit Fee: {fee.fee.isWithinNCR ? 'FREE (within Metro Manila)' : peso.format(fee.fee.total)}
+                  </p>
+                  {!fee.fee.isWithinNCR && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      The customer pays this fee from their appointment page. ₱{fee.fee.baseFee} covers the first {fee.fee.baseCoveredKm} km, then ₱{fee.fee.perKmRate}/km. {fee.fee.tollNote || 'Toll fees are shouldered by RMV.'}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="space-y-2 sm:col-span-2">
+            <Label>Ocular Staff</Label>
+            <div className="flex items-center gap-3 rounded-lg border bg-background p-3">
+              <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="text-sm font-medium">{salesStaffName?.trim() || 'Project sales staff'}</span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              The sales staff who handled this project takes the ocular visit. They can still take it on a day with other schedules, as long as they are free from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site).
+            </p>
+          </div>
+
           <div className="space-y-2">
-            <Label htmlFor="schedule-ocular-date">Ocular Visit Date</Label>
+            <Label htmlFor="schedule-ocular-date">2. Ocular Visit Date</Label>
             <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
               <PopoverTrigger asChild>
                 <Button
                   id="schedule-ocular-date"
                   type="button"
                   variant="outline"
+                  disabled={!routeReady}
                   className={cn('h-11 w-full justify-between font-normal', !date && 'text-muted-foreground')}
                 >
-                  {date ? formatLongDate(date) : 'Select a date'}
+                  {date ? formatLongDate(date) : routeReady ? 'Select a date' : 'Pin the site first'}
                   <CalendarDays className="h-4 w-4 opacity-70" aria-hidden="true" />
                 </Button>
               </PopoverTrigger>
@@ -257,10 +342,12 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
             )}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="schedule-ocular-slot">Time Slot</Label>
-            <Select value={slotCode} onValueChange={setSlotCode} disabled={!date || slots.isLoading}>
+            <Label htmlFor="schedule-ocular-slot">3. Time Slot</Label>
+            <Select value={slotCode} onValueChange={setSlotCode} disabled={!routeReady || !date || slots.isLoading}>
               <SelectTrigger id="schedule-ocular-slot" className="h-11">
-                <SelectValue placeholder={slots.isLoading ? 'Checking slots…' : 'Select an available time'} />
+                <SelectValue
+                  placeholder={!routeReady ? 'Pin the site first' : !date ? 'Select a date first' : slots.isLoading ? 'Checking slots…' : 'Select an available time'}
+                />
               </SelectTrigger>
               <SelectContent>
                 {slots.data?.slots.filter((slot) => slot.available).map((slot) => (
@@ -271,100 +358,28 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
             {date && slots.isError && <p className="text-xs text-destructive">{extractErrorMessage(slots.error, 'Unable to load slots for this date.')}</p>}
             {date && !slots.isLoading && slots.data?.slots.every((slot) => !slot.available) && (
               <p className="text-xs text-destructive">
-                No free time on this date for {staffName} and the customer.{' '}
-                {route
-                  ? 'Each time needs them free from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site), so choose another date.'
-                  : 'Until the site is pinned, an ocular visit needs a staff member’s whole day. Pin the site below to see more times, or choose another date.'}
+                No free time on this date for {staffName} and the customer. Choose another date.
               </p>
             )}
           </div>
           {visibleConflict && <ScheduleConflictAlert conflict={visibleConflict} className="sm:col-span-2" />}
 
-          <div className="space-y-2 sm:col-span-2">
-            <Label>Ocular Staff</Label>
-            <div className="flex items-center gap-3 rounded-lg border bg-background p-3">
-              <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="text-sm font-medium">{salesStaffName?.trim() || 'Project sales staff'}</span>
+          {selectedSchedule && (
+            <div className="rounded-lg border bg-background p-3 text-sm sm:col-span-2">
+              <p className="text-xs font-medium">{staffName}&apos;s schedule:</p>
+              <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                <li>Prepare at the shop from {selectedSchedule.prepFrom} ({selectedSchedule.prepMinutes} min)</li>
+                <li>Leave the shop by {selectedSchedule.leaveAt}</li>
+                <li>Measuring {selectedSchedule.onSiteStart}–{selectedSchedule.onSiteEnd} ({formatTravelDuration(selectedSchedule.siteMinutes)})</li>
+                <li>Back at the shop around {selectedSchedule.backAt}</li>
+              </ul>
+              {selectedSchedule.endsAfterWorkday && (
+                <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+                  The staff gets back after 5:00 PM. Choose an earlier time if possible.
+                </p>
+              )}
             </div>
-            <p className="text-xs text-muted-foreground">
-              The sales staff who handled this project takes the ocular visit. Times when they or the customer already have an appointment or ocular visit are not shown.
-              {!route && ' Pin the site below to see more times.'}
-            </p>
-          </div>
-
-          <div className="space-y-3 sm:col-span-2">
-            <div>
-              <Label>Project Site Map Pin</Label>
-              <p className="mt-1 text-xs text-muted-foreground">Search, use the current location, or tap the map to pin the project site. The travel time appears after you pin it.</p>
-            </div>
-            {open && (
-              <Suspense fallback={<div className="flex min-h-56 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div>}>
-                <LazyLocationPicker
-                  value={sitePin}
-                  address={siteAddress}
-                  onChange={(nextLocation, nextAddress) => {
-                    setSitePin(nextLocation);
-                    setSiteAddress(nextAddress || '');
-                  }}
-                />
-              </Suspense>
-            )}
-            {siteAddress && (
-              <div className="rounded-lg border bg-background p-3">
-                <p className="text-xs font-medium text-muted-foreground">Project site address</p>
-                <p className="mt-1 break-words text-sm">{siteAddress}</p>
-              </div>
-            )}
-            {feeLoading && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Calculating travel time and visit fee…</p>
-            )}
-            {feeError && <p className="text-sm text-destructive">{feeError}</p>}
-            {fee && !feeLoading && (
-              <>
-                <div className="rounded-lg border bg-background p-3 text-sm">
-                  <p className="flex items-center gap-2 font-semibold">
-                    <Car className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    Travel time: ~{fee.travelLabel ?? formatTravelDuration(fee.route.durationMinutes)} from the company ({fee.route.distanceKm.toFixed(1)} km)
-                  </p>
-                  {selectedSchedule && (
-                    <>
-                      <p className="mt-2 text-xs font-medium">
-                        {staffName}&apos;s schedule:
-                      </p>
-                      <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                        <li>Prepare at the shop from {selectedSchedule.prepFrom} ({selectedSchedule.prepMinutes} min)</li>
-                        <li>Leave the shop by {selectedSchedule.leaveAt}</li>
-                        <li>Measuring {selectedSchedule.onSiteStart}–{selectedSchedule.onSiteEnd} ({formatTravelDuration(selectedSchedule.siteMinutes)})</li>
-                        <li>Back at the shop around {selectedSchedule.backAt}</li>
-                      </ul>
-                      {selectedSchedule.endsAfterWorkday && (
-                        <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
-                          The staff gets back after 5:00 PM. Choose an earlier time if possible.
-                        </p>
-                      )}
-                    </>
-                  )}
-                  {anySchedule && (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {anySchedule.nearShop
-                        ? 'Near the shop: no traffic allowance added.'
-                        : `Includes ${formatTravelDuration(anySchedule.trafficMinutes)} for traffic each way (the route estimate has no live traffic).`}
-                    </p>
-                  )}
-                </div>
-                <div className="rounded-lg border bg-background p-3 text-sm">
-                  <p className="font-semibold">
-                    Ocular Visit Fee: {fee.fee.isWithinNCR ? 'FREE (within Metro Manila)' : peso.format(fee.fee.total)}
-                  </p>
-                  {!fee.fee.isWithinNCR && (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      The customer pays this fee from their appointment page. ₱{fee.fee.baseFee} covers the first {fee.fee.baseCoveredKm} km, then ₱{fee.fee.perKmRate}/km. {fee.fee.tollNote || 'Toll fees are shouldered by RMV.'}
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+          )}
         </div>
 
         <DialogFooter>
