@@ -16,7 +16,7 @@ import {
   paymentMethodLabel,
   type OnlinePaymentMethod,
 } from '@/lib/payment-options';
-import { GcashReceiptFields } from './GcashReceiptFields';
+import { GcashReceiptFields, GcashReceiptPreview } from './GcashReceiptFields';
 import { RECEIPT_FILE_ERROR, receiptFileError } from './gcash-receipt-form';
 import { useGcashReceiptForm } from './useGcashReceiptForm';
 
@@ -96,40 +96,52 @@ export function GcashPayment({ target, onQrPhCheckout, requireNonRefundableAck =
     }
     finally { setSending(false); }
   };
-  return <div className="space-y-5">
-    <Card className="metal-panel rounded-2xl"><CardHeader><CardTitle>Payment</CardTitle></CardHeader>
-      <CardContent className="space-y-5">
+  return <div className="@container min-w-0 space-y-5 [overflow-wrap:anywhere]">
+    <Card className="metal-panel rounded-2xl"><CardHeader className="p-4 sm:p-6"><CardTitle>Payment</CardTitle></CardHeader>
+      <CardContent className="space-y-5 p-4 pt-0 sm:p-6 sm:pt-0">
         <div className="flex flex-wrap justify-between gap-3"><div><p className="text-sm text-muted-foreground">Booking / Project Reference</p><p className="font-semibold break-all">{data.reference}</p></div><StatusBadge status={data.paymentStatus} /></div>
         {data.bookingStatus && <p>Booking Status: <span className="capitalize">{data.bookingStatus.replaceAll('_', ' ')}</span></p>}
         {waiting && <div role="status" className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 space-y-2"><h3 className="font-semibold">Payment Submitted</h3><p>Your GCash payment has been submitted and is waiting for verification by the cashier.</p><p>GCash Reference Number: {pendingAttempt?.referenceNumber}</p><p>Amount Submitted: {money(pendingAttempt?.amountPaid || 0)}</p><p>Payment Status: Pending Verification</p></div>}
         {paid && <p role="status" className="font-semibold text-emerald-600 dark:text-emerald-300">Payment Approved · Payment Status: Paid{data.bookingStatus === 'confirmed' ? ' · Booking Confirmed' : ''}</p>}
-        {rejected && <div role="status" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 space-y-3"><h3 className="font-semibold">Payment Verification Failed</h3><p>Reason: {latest?.rejectionReason || latest?.declineReason}</p><Button onClick={() => setResubmitting(true)}>Submit Payment Again</Button></div>}
-        {!waiting && !paid && !rejected && <form onSubmit={handleSubmit} className="space-y-5">
-          <p className="text-lg font-semibold">Amount to Pay: {money(data.amountRequired)}</p>
+        {!waiting && !paid && <p className="text-lg font-semibold">Amount to Pay: {money(data.amountRequired)}</p>}
+        {!waiting && !paid && <div className={`grid min-w-0 items-start gap-6 ${method === 'gcash' ? '@3xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]' : ''}`}>
+          <div className="min-w-0 space-y-5">
+          {method === 'gcash' && <div className="space-y-1 text-sm [overflow-wrap:anywhere]"><h3 className="font-bold">Pay RMV with GCash</h3><p>Merchant: {data.merchant}</p>{data.settings.accountName && <p>Account Name: {data.settings.accountName}</p>}{data.settings.accountNumber && <p>GCash Number: {data.settings.accountNumber}</p>}{!configured && <p className="text-amber-600 dark:text-amber-300">RMV GCash information has not been configured. Please contact RMV or pay in person.</p>}</div>}
+          {!rejected && <form onSubmit={handleSubmit} className="space-y-4">
           {methods.length > 1
             ? <fieldset className="flex flex-wrap gap-4"><legend className="mb-2 font-semibold">Pay online now</legend>{methods.map((value) => <label key={value} className="flex items-center gap-2"><input type="radio" name="paymentMethod" value={value} checked={method === value} onChange={() => setMethod(value)} />{ONLINE_METHOD_LABELS[value]}</label>)}</fieldset>
             : <p className="font-semibold">Pay online now: GCash</p>}
-          {method === 'qrph' ? <p className="text-sm text-muted-foreground">Scan the PayMongo QR Ph code with GCash, Maya, or any bank app. After you pay, the cashier verifies your payment.</p> : <>
-            {/* 1. RMV's GCash details and QR code (where to pay) — separate from the customer's own receipt below. */}
-            <div className="rounded-xl border p-4 space-y-2"><h3 className="font-bold">Pay RMV with GCash</h3><p>Merchant: {data.merchant}</p>{data.settings.accountName && <p>Account Name: {data.settings.accountName}</p>}{data.settings.accountNumber && <p>GCash Number: {data.settings.accountNumber}</p>}{qr.url && <figure className="space-y-1"><img src={qr.url} alt="Official RMV GCash payment QR code" className="mx-auto max-h-64 max-w-full rounded-lg bg-white p-3" /><figcaption className="text-center text-xs text-muted-foreground">RMV payment QR code (scan this to pay)</figcaption></figure>}{qr.error && <p className="text-destructive">QR could not load. Please retry or use the configured GCash number.</p>}{!configured && <p className="text-amber-600 dark:text-amber-300">RMV GCash information has not been configured. Please contact RMV or pay in person.</p>}</div>
-            <ol className="list-decimal pl-5 space-y-1 text-sm">
-              <li>Open your GCash app and scan the RMV QR code above, or send {money(data.amountRequired)} to the GCash number above.</li>
-              <li>Complete the payment and take a screenshot of your GCash receipt.</li>
-              <li>Come back to this page and upload the screenshot below (optional). We read the reference number for you.</li>
-              <li>Check that the reference number matches your receipt, or type it yourself.</li>
-              <li>Tap Submit Payment for Verification. The cashier verifies your payment before it counts as paid.</li>
-            </ol>
-            {/* 2–7. Screenshot → preview → OCR status → reference number → reminder → duplicate check. */}
-            <GcashReceiptFields form={receipt} amountLabel={money(data.amountRequired)} />
-          </>}
+          {method === 'qrph' ? <p className="text-sm text-muted-foreground">Scan the PayMongo QR Ph code with GCash, Maya, or any bank app. After you pay, the cashier verifies your payment.</p> : <GcashReceiptFields form={receipt} amountLabel={money(data.amountRequired)} />}
           {requireNonRefundableAck && <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100"><input type="checkbox" className="mt-0.5" checked={nonRefundableAck} onChange={(e) => setNonRefundableAck(e.target.checked)} /><span>{nonRefundableNotice || `I understand the ocular visit fee of ${money(data.amountRequired)} is non-refundable, even if I do not continue with the project. Toll fees are shouldered by RMV.`}</span></label>}
           {submissionError && <p role="alert" className="text-sm text-destructive">{submissionError}</p>}
           {/* 8. The customer always submits; nothing is sent automatically. */}
-          <Button type="submit" disabled={sending || (method === 'gcash' && (!configured || Boolean(receipt.blockReason))) || (requireNonRefundableAck && !nonRefundableAck)} className="w-full sm:w-auto">{sending ? (method === 'qrph' ? 'Opening QR Ph…' : 'Submitting…') : method === 'qrph' ? 'Pay with QR Ph' : 'Submit Payment for Verification'}</Button>
+          <Button type="submit" disabled={sending || (method === 'gcash' && (!configured || Boolean(receipt.blockReason))) || (requireNonRefundableAck && !nonRefundableAck)} className="h-auto min-h-10 w-full whitespace-normal sm:w-auto">{sending ? (method === 'qrph' ? 'Opening QR Ph…' : 'Submitting…') : method === 'qrph' ? 'Pay with QR Ph' : 'Submit Payment for Verification'}</Button>
           <p className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">{inPersonPaymentNote(target)}</p>
-        </form>}
+          </form>}
+          </div>
+          {method === 'gcash' && <aside aria-label="GCash payment image" className={`min-w-0 rounded-xl border bg-muted/20 p-3 sm:p-4 ${!receipt.state.file ? 'row-start-1 @3xl:col-start-2' : ''}`}>
+            {receipt.state.file ? <GcashReceiptPreview form={receipt} /> : <figure className="flex min-h-72 flex-col items-center justify-center gap-4 py-4 @3xl:min-h-[28rem]">
+              <figcaption className="text-center text-sm font-semibold">RMV payment QR code (scan this to pay)</figcaption>
+              {qr.url && <img src={qr.url} alt="Official RMV GCash payment QR code" className="max-h-96 w-full max-w-sm rounded-xl bg-white p-3 object-contain" />}
+              {qr.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading RMV payment QR code.</p>}
+              {qr.error && <p className="text-sm text-destructive">QR could not load. Please retry or use the configured GCash number.</p>}
+              {!data.settings.qrCodeKey && <p className="text-center text-sm text-muted-foreground">Use the GCash number in the payment details to pay RMV.</p>}
+            </figure>}
+          </aside>}
+        </div>}
+        {!waiting && !paid && method === 'gcash' && <details className="rounded-xl border p-4 text-sm">
+          <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">How to pay with GCash</summary>
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-muted-foreground">
+            <li>Open your GCash app and scan the RMV QR code, or send {money(data.amountRequired)} to the GCash number in the payment details.</li>
+            <li>Complete the payment and take a screenshot of your GCash receipt.</li>
+            <li>Come back to this form and upload the screenshot (optional). We read the reference number for you.</li>
+            <li>Check that the reference number matches your receipt, or type it yourself.</li>
+            <li>Tap Submit Payment for Verification. The cashier verifies your payment before it counts as paid.</li>
+          </ol>
+        </details>}
       </CardContent>
     </Card>
+    {rejected && <section aria-labelledby="gcash-rejection-heading" className="space-y-3 rounded-2xl border border-red-500/30 bg-red-500/10 p-5 [overflow-wrap:anywhere]"><div role="status" className="space-y-2"><h3 id="gcash-rejection-heading" className="font-semibold">Payment Verification Failed</h3><p>Reason: {latest?.rejectionReason || latest?.declineReason}</p></div><Button onClick={() => setResubmitting(true)} className="h-auto min-h-10 whitespace-normal">Submit Payment Again</Button></section>}
     {data.attempts.length > 0 && <Card className="metal-panel rounded-2xl"><CardHeader><CardTitle>Payment Verification History</CardTitle></CardHeader><CardContent className="space-y-4">{data.attempts.map((attempt) => <div key={attempt._id} className="rounded-xl border p-4 space-y-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-semibold">{money(attempt.amountPaid)} · {paymentMethodLabel(attempt.method)}</span><StatusBadge status={attempt.paymentStatus || attempt.status} /></div><p>Submitted: {new Date(attempt.createdAt).toLocaleString('en-PH')}</p>{attempt.referenceNumber && <p className="break-all">Reference: {attempt.referenceNumber}</p>}{attempt.verifiedAt && <p>Verified: {new Date(attempt.verifiedAt).toLocaleString('en-PH')} · Cashier: {actorName(attempt.verifiedBy)}</p>}{attempt.rejectedAt && <p>Rejected: {new Date(attempt.rejectedAt).toLocaleString('en-PH')} · Rejected By: {attempt.rejectionSource === 'system' ? 'System validation' : actorName(attempt.rejectedBy)}</p>}{attempt.duplicateReference && <p className="font-semibold text-destructive">Duplicate reference number - flagged</p>}{(attempt.rejectionReason || attempt.declineReason) && <p>Reason: {attempt.rejectionReason || attempt.declineReason}</p>}{(attempt.method === 'gcash' || attempt.proofKey) && <div className="space-y-1"><p className="text-muted-foreground">GCash receipt</p><SavedReceipt fileKey={attempt.proofKey} label="Your GCash receipt" compact /></div>}</div>)}</CardContent></Card>}
   </div>;
 }

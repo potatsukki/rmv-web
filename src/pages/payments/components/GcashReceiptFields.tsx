@@ -35,15 +35,13 @@ const CHECK_TONE = {
  */
 export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptForm; amountLabel: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const previewButton = useRef<HTMLButtonElement>(null);
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const { state, previewUrl, check } = form;
+  const { state, check } = form;
   const offer = detectedNumberToOffer(state);
   const chooseFile = () => fileInput.current?.click();
 
   return (
     <div className="space-y-4">
-      {/* 1. Screenshot upload */}
+      {/* Screenshot controls stay beside the receipt preview. */}
       <section aria-labelledby="gcash-receipt-heading" className="space-y-2">
         <h3 id="gcash-receipt-heading" className="font-semibold">Your GCash receipt screenshot <span className="font-normal text-muted-foreground">(optional, up to 5 MB)</span></h3>
         <p className="text-xs text-muted-foreground">Upload the receipt GCash shows after you pay. We read the reference number from it, and you can still type it yourself.</p>
@@ -60,52 +58,25 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
           }}
         />
         {!state.file && (
-          <Button type="button" variant="outline" onClick={chooseFile}>
+          <Button type="button" variant="outline" onClick={chooseFile} className="h-auto min-h-10 max-w-full whitespace-normal text-left">
             <Upload className="mr-2 h-4 w-4" aria-hidden="true" /> Upload receipt screenshot
           </Button>
         )}
         {state.fileError && <p role="alert" className="text-sm font-medium text-destructive">{state.fileError}</p>}
 
-        {/* 2. Uploaded receipt preview (shown while OCR is still reading) */}
         {state.file && (
-          <figure className="space-y-2">
-            <figcaption className="text-sm font-medium">{RECEIPT_LABEL}<span className="ml-1 break-all font-normal text-muted-foreground">· {state.file.name}</span></figcaption>
-            {state.previewFailed ? (
-              <div role="alert" className="flex max-w-sm items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200">
-                <ImageOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>We couldn&apos;t display this image. Replace it with a PNG, JPEG, or WebP screenshot, or remove it and type the reference number.</span>
-              </div>
-            ) : previewUrl ? (
-              <button
-                ref={previewButton}
-                type="button"
-                onClick={() => setViewerOpen(true)}
-                aria-label={`Enlarge ${RECEIPT_LABEL.toLowerCase()}`}
-                className="group relative block w-full max-w-sm overflow-hidden rounded-xl border border-slate-300 bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:border-slate-700 dark:bg-slate-950"
-              >
-                <img
-                  key={previewUrl}
-                  src={previewUrl}
-                  alt={RECEIPT_LABEL}
-                  onError={form.previewFailed}
-                  className="mx-auto block h-auto max-h-[min(80vh,42rem)] w-auto max-w-full object-contain"
-                />
-                <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-1 text-xs font-medium text-white">
-                  <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" /> Enlarge
-                </span>
-              </button>
-            ) : (
-              <div className="h-48 w-full max-w-sm animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
-            )}
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">Uploaded receipt</p>
+            <p className="break-all text-sm font-medium">{state.file.name}</p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" onClick={chooseFile}>
                 <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Replace
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => { setViewerOpen(false); form.removeFile(); }}>
+              <Button type="button" size="sm" variant="outline" onClick={form.removeFile}>
                 <Trash2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Remove
               </Button>
             </div>
-          </figure>
+          </div>
         )}
       </section>
 
@@ -141,6 +112,7 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
           required
           pattern="[0-9]{13}"
           maxLength={40}
+          className="min-w-0 text-base"
           aria-invalid={check.status === 'duplicate' || undefined}
           aria-describedby="gcash-reference-reminder gcash-reference-check gcash-reference-help"
         />
@@ -169,7 +141,47 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
         </p>
       </div>
 
-      <ReceiptImageViewer open={viewerOpen && Boolean(previewUrl)} onOpenChange={setViewerOpen} src={previewUrl} alt={RECEIPT_LABEL} title={RECEIPT_LABEL} returnFocusRef={previewButton} />
     </div>
+  );
+}
+
+/** The same uploaded image and zoom viewer, placed in the payment layout's right column. */
+export function GcashReceiptPreview({ form }: { form: GcashReceiptForm }) {
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const { state, previewUrl } = form;
+
+  return (
+    <figure className="min-w-0 space-y-2">
+      <figcaption className="text-sm font-semibold">{RECEIPT_LABEL}</figcaption>
+      {state.previewFailed ? (
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200">
+          <ImageOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>We couldn&apos;t display this image. Replace it with a PNG, JPEG, or WebP screenshot, or remove it and type the reference number.</span>
+        </div>
+      ) : previewUrl ? (
+        <button
+          ref={previewButton}
+          type="button"
+          onClick={() => setViewerOpen(true)}
+          aria-label={`Enlarge ${RECEIPT_LABEL.toLowerCase()}`}
+          className="group relative block w-full overflow-hidden rounded-xl border border-slate-300 bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:border-slate-700 dark:bg-slate-950"
+        >
+          <img
+            key={previewUrl}
+            src={previewUrl}
+            alt={RECEIPT_LABEL}
+            onError={form.previewFailed}
+            className="mx-auto block h-auto max-h-[min(70vh,42rem)] w-auto max-w-full object-contain"
+          />
+          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-1 text-xs font-medium text-white">
+            <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" /> Enlarge
+          </span>
+        </button>
+      ) : (
+        <div className="h-48 w-full animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+      )}
+      <ReceiptImageViewer open={viewerOpen && Boolean(previewUrl)} onOpenChange={setViewerOpen} src={previewUrl} alt={RECEIPT_LABEL} title={RECEIPT_LABEL} returnFocusRef={previewButton} />
+    </figure>
   );
 }

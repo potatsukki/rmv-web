@@ -48,10 +48,9 @@ beforeEach(() => {
 });
 
 describe('GcashPayment form (2026-12-01: receipt preview, OCR, live duplicate check)', () => {
-  it('lays out QR + steps → screenshot upload → reference number → reminder → duplicate status → Submit', () => {
+  it('keeps upload, reference, reminder, duplicate status and Submit in task order', () => {
     const html = render();
     const positions = order(html, [
-      'Official RMV GCash payment QR code',
       'Your GCash receipt screenshot',
       'Upload receipt screenshot',
       'GCash Reference Number',
@@ -98,6 +97,11 @@ describe('GcashPayment form (2026-12-01: receipt preview, OCR, live duplicate ch
     });
     const html = render();
     expect(html).toContain('No receipt image attached.');
+    const sections = order(html, ['Official RMV GCash payment QR code', 'Payment Verification Failed', 'Payment Verification History']);
+    expect(sections.every((position) => position >= 0)).toBe(true);
+    expect([...sections].sort((a, b) => a - b)).toEqual(sections);
+    expect(html).toContain('Submit Payment Again');
+    expect(html).not.toContain('id="gcash-reference"');
     expect(html).toContain('src="https://r2.example.test/payment-proofs/111111111111111111111111/receipt.jpg"');
     expect(html).toContain('aria-label="Enlarge Your GCash receipt"');
     expect(html).not.toContain('View Proof of Payment');
