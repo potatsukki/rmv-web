@@ -170,9 +170,8 @@ export function useAvailableSlots(
       return data.data;
     },
     enabled: !!date && !!type,
-    staleTime: 0,
+    ...LIVE_LIST_POLL_OPTIONS,
     refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
   });
 }
 

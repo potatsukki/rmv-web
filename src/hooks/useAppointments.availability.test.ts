@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Query = { queryFn: (context: { signal: AbortSignal }) => Promise<unknown>; queryKey: unknown[]; enabled: boolean; placeholderData?: unknown };
+type Query = { queryFn: (context: { signal: AbortSignal }) => Promise<unknown>; queryKey: unknown[]; enabled: boolean; placeholderData?: unknown; refetchInterval?: () => number | false };
 const { queries, get } = vi.hoisted(() => ({ queries: [] as Query[], get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { get } }));
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
@@ -12,6 +12,10 @@ import { useAvailableDays, useAvailableSlots } from './useAppointments';
 beforeEach(() => { queries.length = 0; vi.clearAllMocks(); });
 
 describe('availability requests', () => {
+  it('refreshes visible booking slots even when another customer does not receive the ocular notification', () => {
+    useAvailableSlots('2026-12-07', 'office');
+    expect(queries[0]!.refetchInterval?.()).toBe(30_000);
+  });
   it.each(['day', 'month'])('passes cancellation through to the %s HTTP request', async (kind) => {
     get.mockResolvedValue({ data: { data: { slots: [], days: [] } } });
     const options = { salesStaffId: 'sales-1', projectId: 'project-1', route: { travelMinutes: 31, distanceKm: 9 } };

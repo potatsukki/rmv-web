@@ -93,7 +93,12 @@ export function AgentBookAppointmentPage() {
   const selectedSlot = watch('slotCode');
   const minDate = format(addDays(new Date(), MIN_BOOKING_LEAD_DAYS), 'yyyy-MM-dd');
 
-  const { data: slotsData, isLoading: slotsLoading, isError: slotsIsError, error: slotsError } = useAvailableSlots(selectedDate, selectedType);
+  const { data: slotsData, isLoading: slotsLoading, isFetching: slotsFetching, isError: slotsIsError, error: slotsError, refetch: refetchSlots } = useAvailableSlots(selectedDate, selectedType);
+  const selectedSlotAvailable = Boolean(slotsData?.date === selectedDate && slotsData.slots.some((slot) => slot.slotCode === selectedSlot && slot.available));
+
+  useEffect(() => {
+    if (selectedSlot && !slotsFetching && !slotsIsError && slotsData?.date === selectedDate && !selectedSlotAvailable) setValue('slotCode', '');
+  }, [selectedSlot, selectedDate, selectedSlotAvailable, slotsData?.date, slotsFetching, slotsIsError, setValue]);
 
   const createMutation = useAgentCreateAppointment();
   // The customer's own appointment at the chosen time; shown until the date or time changes.
@@ -111,10 +116,21 @@ export function AgentBookAppointmentPage() {
       toast.error('Please select a customer first.');
       return;
     }
+    if (slotsFetching || slotsIsError || !selectedSlotAvailable) {
+      toast.error('Select an available appointment time.');
+      return;
+    }
 
     try {
       if (!canCreateOfficeForCustomer) {
         toast.error('Only appointment agents can create the first office consultation for a customer.');
+        return;
+      }
+
+      const latest = await refetchSlots();
+      if (latest.isError || latest.data?.date !== data.date || !latest.data.slots.some((slot) => slot.slotCode === data.slotCode && slot.available)) {
+        setValue('slotCode', '');
+        toast.error('This time is no longer available. Choose another time.');
         return;
       }
 
@@ -137,12 +153,14 @@ export function AgentBookAppointmentPage() {
   };
 
   const submitDisabled = useMemo(() => {
-    if (createMutation.isPending || !selectedSlot || !selectedCustomer) return true;
+    if (createMutation.isPending || slotsFetching || slotsIsError || !selectedSlotAvailable || !selectedCustomer) return true;
     return false;
   }, [
     createMutation.isPending,
     selectedCustomer,
-    selectedSlot,
+    selectedSlotAvailable,
+    slotsFetching,
+    slotsIsError,
   ]);
 
   const inputClasses =

@@ -272,7 +272,7 @@ export function BookAppointmentPage() {
   };
 
   const {
-    data: slotsData, dataUpdatedAt: slotsUpdatedAt, isLoading: slotsLoading,
+    data: slotsData, dataUpdatedAt: slotsUpdatedAt, isLoading: slotsLoading, isFetching: slotsFetching,
     isError: slotsIsError, error: slotsError, refetch: refetchSlots,
   } = useAvailableSlots(
     eligibleDate,
@@ -284,7 +284,9 @@ export function BookAppointmentPage() {
     || conflictForSelection(scheduleConflict, selectedDate, slotCode),
   );
   const selectedSlotBooked = isAlreadyBooked(selectedSlot);
-  const hasValidSchedule = Boolean(eligibleDate && selectedSlot && !slotElapsed && !selectedSlotBooked);
+  const selectedSlotAvailable = Boolean(slotsData?.date === selectedDate && slotsData.slots.some((slot) => slot.slotCode === selectedSlot && slot.available));
+  const selectedSlotUnavailable = Boolean(selectedSlot && slotsData?.date === selectedDate && !selectedSlotAvailable && !slotsFetching && !slotsIsError);
+  const hasValidSchedule = Boolean(eligibleDate && selectedSlotAvailable && !slotsFetching && !slotsIsError && !slotElapsed && !selectedSlotBooked);
 
   useEffect(() => { setScheduleConflict(null); }, [selectedDate, slotsUpdatedAt]);
 
@@ -309,7 +311,7 @@ export function BookAppointmentPage() {
   const [currentStep, setCurrentStep] = useState(0);
 
   useEffect(() => {
-    if (!dateUnavailable && !slotElapsed && !selectedSlotBooked) return;
+    if (!dateUnavailable && !slotElapsed && !selectedSlotBooked && !selectedSlotUnavailable) return;
     if (dateUnavailable) {
       let nextDay = parseISO(bookingWindow.earliestDate);
       while (holidayDates.has(format(nextDay, 'yyyy-MM-dd'))) nextDay = addDays(nextDay, 1);
@@ -320,7 +322,7 @@ export function BookAppointmentPage() {
       setValue('slotCode', '');
       setCurrentStep((step) => Math.min(step, DATE_TIME_STEP));
     }
-  }, [bookingWindow.earliestDate, dateUnavailable, holidayDates, selectedSlot, selectedSlotBooked, setValue, slotElapsed]);
+  }, [bookingWindow.earliestDate, dateUnavailable, holidayDates, selectedSlot, selectedSlotBooked, selectedSlotUnavailable, setValue, slotElapsed]);
   // Not-yet-finished appointments (same statuses the server counts). A customer may hold several,
   // each at its own date and time, up to MAX_ACTIVE_APPOINTMENTS_PER_CUSTOMER.
   const activeAppointments = useMemo(() => {
@@ -373,6 +375,14 @@ export function BookAppointmentPage() {
   const onSubmit = async () => {
     if (!hasValidSchedule) return;
     try {
+      // Another customer may have booked this staff's ocular trip since the form was opened.
+      const latest = await refetchSlots();
+      if (latest.isError || latest.data?.date !== selectedDate || !latest.data.slots.some((slot) => slot.slotCode === selectedSlot && slot.available)) {
+        setValue('slotCode', '');
+        setCurrentStep(DATE_TIME_STEP);
+        toast.error('This time is no longer available. Choose another time.');
+        return;
+      }
       if (appointmentPurpose.length > 500) {
         toast.error('Shorten the additional notes so the appointment request stays within 500 characters.');
         return;
