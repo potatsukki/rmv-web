@@ -127,8 +127,13 @@ jobs:
             chmod +x /opt/rmv/rmv-server/deploy/scripts/blue-green-deploy.sh
             export RMV_WEB_IMAGE='${{ needs.image.outputs.image_repo }}'
             export RMV_IMAGE_TAG='${{ needs.image.outputs.image_tag }}'
+            # The image is public, so a failed login (e.g. an expired GHCR_TOKEN) must not stop
+            # the deploy: log out so a stale saved credential can't block the anonymous pull.
             if [ -n "${{ secrets.GHCR_USERNAME }}" ] && [ -n "${{ secrets.GHCR_TOKEN }}" ]; then
-              echo '${{ secrets.GHCR_TOKEN }}' | docker login ghcr.io -u '${{ secrets.GHCR_USERNAME }}' --password-stdin
+              if ! echo '${{ secrets.GHCR_TOKEN }}' | docker login ghcr.io -u '${{ secrets.GHCR_USERNAME }}' --password-stdin; then
+                echo "WARN: GHCR login failed (check the GHCR_TOKEN secret); pulling the public image anonymously"
+                docker logout ghcr.io || true
+              fi
             fi
 
             # Pre-pull quietly with a time limit and retries, so a stalled
