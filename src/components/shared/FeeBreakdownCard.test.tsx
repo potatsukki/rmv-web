@@ -25,6 +25,19 @@ const baseSummary: ProjectFeeSummary = {
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 describe('FeeBreakdownCard', () => {
+  it('shows the saved costing design fee as included, leaving charges and balance unchanged', () => {
+    const result = text(renderToStaticMarkup(<FeeBreakdownCard summary={{
+      ...baseSummary, designFee: { ...baseSummary.designFee, status: 'not_required', amount: 0 },
+      designFeeCredit: 0, costingDesignFee: { amount: 1000 },
+    }} />));
+    expect(result).toContain('Design Fee (Included in Project Cost)');
+    expect(result).toMatch(/Design Fee \(Included in Project Cost\).*₱1,000\.00/);
+    expect(result.match(/Design Fee/g)).toHaveLength(1);
+    expect(result).toContain('Total Amount Due ₱55,590.00');
+    expect(result).toContain('Remaining Balance ₱54,000.00');
+    expect(result).not.toContain('Unpaid');
+  });
+
   it('shows every fee line, the design fee credit, and the balance', () => {
     const html = text(renderToStaticMarkup(<FeeBreakdownCard summary={baseSummary} />));
 

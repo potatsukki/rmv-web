@@ -83,6 +83,8 @@ export interface FabricationStaffWorkload {
   availabilityNote?: string;
   workloadStatus: FabricationWorkloadStatus;
   activeProjectCount: number;
+  /** Configured Manila calendar-day window for taking the next fabrication project. */
+  nearDeadlineDays?: number;
   activeProjects: Array<{
     _id: string;
     projectNumber?: string;
@@ -94,9 +96,10 @@ export interface FabricationStaffWorkload {
     stageIndex?: number;
     stageCount?: number;
     progressPercent?: number;
-    /** Every part reached Quality Check, so the project no longer keeps its team in the workshop. */
+    /** Deadline within the configured window OR every part reached Quality Check. */
     nearCompletion?: boolean;
     estimatedCompletionDate?: string | null;
+    freeFrom?: string | null;
   }>;
   /** When their lead / assistant projects are expected to finish (null if unknown or none). */
   freeAt?: string | null;
@@ -828,6 +831,8 @@ export interface ProjectFeeSummary {
   projectCost: number | null;
   /** Delivery / mobilization from the approved quotation; already included in projectCost. */
   deliveryFee?: { amount: number; label: string } | null;
+  /** Saved design-fee quotation lines; already included in projectCost, never added again. */
+  costingDesignFee?: { amount: number } | null;
   installmentSurcharge: number;
   designFee: {
     amount: number;

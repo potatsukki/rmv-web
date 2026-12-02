@@ -90,7 +90,7 @@ export function SettingsPage() {
     const trackedKeys = [
       'baseFee', 'baseCoveredKm', 'perKmRate', 'maxDistanceKm', 
       'paymentReminderDays', 'paymentEscalationAfterReminders', 'design_fee_amount',
-      'revision_fee_amount', 'free_revision_limit'
+      'revision_fee_amount', 'free_revision_limit', 'fabricator_near_deadline_days'
     ];
     const ocularPolicy = configs.find((c) => c.key === 'ocular_fee_on_proceed');
     if (ocularPolicy && typeof ocularPolicy.value === 'string') setOcularFeeOnProceed(ocularPolicy.value);
@@ -220,6 +220,10 @@ export function SettingsPage() {
     const draft = simpleValues[key];
     if (draft === undefined) return;
     const parsed = Number(draft);
+    if (key === 'fabricator_near_deadline_days' && (!draft.trim() || !Number.isInteger(parsed) || parsed < 0 || parsed > 30)) {
+      toast.error('Fabricator deadline window must be a whole number from 0 to 30 days');
+      return;
+    }
     if (Number.isNaN(parsed)) {
       toast.error(`Please provide a valid number for ${label}`);
       return;
@@ -544,6 +548,7 @@ export function SettingsPage() {
                       {[
                         { key: 'free_revision_limit', lbl: 'Free revisions', u: '', hint: 'Per item, before the revision fee applies.' },
                         { key: 'revision_fee_amount', lbl: 'Revision fee', u: '₱', hint: 'Each revision after the free ones. Non-refundable.' },
+                        { key: 'fabricator_near_deadline_days', lbl: 'Fabricator near-deadline window', u: 'days', hint: '0–30 Manila calendar days before the deadline. Quality Check also allows the next project.' },
                       ].map((cfg) => (
                         <div key={cfg.key} className="space-y-1.5">
                           <Label className="text-xs text-gray-600 dark:text-slate-400">{cfg.lbl}</Label>

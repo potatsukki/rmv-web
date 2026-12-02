@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Blueprint } from '@/lib/types';
 
 const state = vi.hoisted(() => ({
+  role: 'customer',
   blueprint: undefined as Blueprint | undefined,
   itemBlueprints: [] as Blueprint[],
   items: [] as Array<{ _id: string; title: string; serviceType: string }>,
@@ -20,7 +21,7 @@ vi.mock('@/hooks/useBlueprints', () => ({
   useFinalizeBlueprintDraft: () => ({}),
 }));
 vi.mock('@/hooks/useProjects', () => ({
-  useProject: () => ({ data: { _id: 'p1', title: 'Project', status: 'blueprint', engineerIds: [], items: state.items } }),
+  useProject: () => ({ data: { _id: 'p1', title: 'Project', status: 'blueprint', engineerIds: ['engineer'], items: state.items } }),
   useProjectFeeSummary: () => ({}),
   useSelectProjectPaymentPlan: () => ({}),
 }));
@@ -30,7 +31,7 @@ vi.mock('@/hooks/useUploads', () => ({
   useAuthenticatedUrl: () => ({}), openAuthenticatedFile: vi.fn(), uploadFileToR2: vi.fn(),
 }));
 vi.mock('@/stores/auth.store', () => ({
-  useAuthStore: (selector: (value: unknown) => unknown) => selector({ user: { _id: 'customer', roles: ['customer'] } }),
+  useAuthStore: (selector: (value: unknown) => unknown) => selector({ user: { _id: state.role, roles: [state.role] } }),
 }));
 vi.mock('@/stores/theme.store', () => ({ useThemeStore: () => ({ resolvedTheme: 'dark' }) }));
 
@@ -53,12 +54,26 @@ const page = () => renderToStaticMarkup(
 ).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 beforeEach(() => {
+  state.role = 'customer';
   state.blueprint = blueprint();
   state.items = [];
   state.itemBlueprints = [];
 });
 
 describe('customer Costing tab', () => {
+  it('gives the assigned engineer Qty, Unit Price and Amount with one Total label', () => {
+    state.role = 'engineer';
+    state.blueprint = undefined;
+    const html = renderToStaticMarkup(<MemoryRouter><BlueprintTab projectId="p1" mode="costing" /></MemoryRouter>);
+    const result = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(html).toMatch(/aria-label="Quantity for item 1"[^>]*value="1"/);
+    expect(html).toContain('aria-label="Unit price for item 1"');
+    expect(result).toContain('Qty Unit Price Amount');
+    expect(result).toContain('Total: ₱0.00');
+    expect(result).not.toContain('Quotation total');
+    expect(result).not.toContain('Materials &amp; work');
+  });
+
   it('shows released items and fees next to the unchanged total before billing approval', () => {
     const result = page();
     expect(result).toContain('Stainless railing 1 ₱4,000.00');

@@ -18,7 +18,8 @@ export function withFixedDesignFee(items: BlueprintMaterialCostCache[], amount: 
   const fixedRows = configured > 0 ? [{ material: DESIGN_FEE_COSTING_LABEL, amount: String(configured) }] : [];
   const feeRows = items.filter(isDesignFeeRow);
   const alreadyFixed = feeRows.length === fixedRows.length
-    && feeRows.every((row, index) => row.material === fixedRows[index]!.material && row.amount === fixedRows[index]!.amount)
+    && feeRows.every((row, index) => row.material === fixedRows[index]!.material && row.amount === fixedRows[index]!.amount
+      && (row.quantity === undefined || row.quantity === '1'))
     && (feeRows.length === 0 || isDesignFeeRow(items[items.length - 1]!));
   if (alreadyFixed) return items;
   // Every other row stays as typed (blank new rows too); the fee row always comes last.

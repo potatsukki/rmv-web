@@ -10,6 +10,8 @@ export type BlueprintDraftFileCache = {
 
 export type BlueprintMaterialCostCache = {
   material: string;
+  /** Omitted by older caches; those amounts were for a single unit. */
+  quantity?: string;
   amount: string;
 };
 
@@ -64,6 +66,7 @@ export function resolveBlueprintDraftCache(
       Boolean(item)
       && typeof item.material === 'string'
       && typeof item.amount === 'string'
+      && (item.quantity === undefined || typeof item.quantity === 'string')
     ))
     : [];
 

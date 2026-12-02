@@ -94,6 +94,14 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
               tone="muted"
             />
           )}
+          {summary.costingDesignFee && (
+            <Row
+              label="Design Fee (Included in Project Cost)"
+              value={formatCurrency(summary.costingDesignFee.amount)}
+              hint="Layout and blueprint preparation. Already included in the project cost and paid through the project payment plan."
+              tone="muted"
+            />
+          )}
           {summary.installmentSurcharge > 0 && (
             <Row
               label="Installment Surcharge"
@@ -112,7 +120,7 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
               statusLabel={DESIGN_FEE_STATUS_LABEL[designFee.status]}
             />
           )}
-          {!showDesignFee && (
+          {!showDesignFee && !summary.costingDesignFee && (
             <Row label="Design Fee" value="Included in costing" hint="Layout and blueprint preparation are listed in the engineer's quotation and paid through the project payment plan." tone="muted" />
           )}
           {summary.designFeeCredit > 0 && (

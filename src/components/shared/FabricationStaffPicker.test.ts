@@ -141,11 +141,18 @@ describe('effectiveWorkload', () => {
 });
 
 describe('teamConflict (one project in the workshop per fabricator)', () => {
+  it('uses the server deadline window and leaves date-qualified staff pickable', () => {
+    const project = { ...projectA, estimatedCompletionDate: '2026-03-30T00:00:00+08:00', nearCompletion: false };
+    expect(teamConflict(member({ nearDeadlineDays: 5, activeProjects: [project] }), 'other'))
+      .toBe('On PRJ-2026-00001 (Lead) until 5 days before its deadline (Mar 30) or Quality Check');
+    expect(teamConflict(member({ activeProjects: [{ ...project, nearCompletion: true }] }), 'other')).toBeNull();
+  });
+
   const crewOnly = { _id: 'project-c', projectNumber: 'PRJ-2026-00003', title: 'Fence', status: 'fabrication', roles: ['delivery_crew' as const] };
 
   it('blocks a lead or assistant of another project still in the workshop, naming it', () => {
-    expect(teamConflict(member({ activeProjects: [projectA] }), 'project-x')).toBe('On PRJ-2026-00001 (Lead) until it reaches Quality Check');
-    expect(teamConflict(member({ activeProjects: [projectB] }), 'project-x')).toBe('On PRJ-2026-00002 (Assistant) until it reaches Quality Check');
+    expect(teamConflict(member({ activeProjects: [projectA] }), 'project-x')).toBe('On PRJ-2026-00001 (Lead) until Quality Check (no deadline set)');
+    expect(teamConflict(member({ activeProjects: [projectB] }), 'project-x')).toBe('On PRJ-2026-00002 (Assistant) until Quality Check (no deadline set)');
   });
 
   it('does not block for this project, a project at Quality Check or later, or delivery crew duty elsewhere', () => {
@@ -161,7 +168,7 @@ describe('teamConflict (one project in the workshop per fabricator)', () => {
     expect(teamConflict(member({ activeProjects: [oldAtQc, next] }), 'project-a')).toBeNull();
     // Only delivery crew on this project does not count as being on its team.
     const crewHere = { ...projectA, roles: ['delivery_crew' as const] };
-    expect(teamConflict(member({ activeProjects: [crewHere, next] }), 'project-a')).toBe('On PRJ-2026-00009 (Lead) until it reaches Quality Check');
+    expect(teamConflict(member({ activeProjects: [crewHere, next] }), 'project-a')).toBe('On PRJ-2026-00009 (Lead) until Quality Check (no deadline set)');
   });
 
   it('never recommends a current member who is busy in the workshop elsewhere', () => {
@@ -289,7 +296,7 @@ describe('reserving a busy lead on a project not started yet', () => {
       getBlockedReason: (row) => teamConflict(row, 'project-x'), getInfo: (row) => reservationInfo(row, 'project-x'),
     }));
     expect(locked).toContain('aria-disabled="true" disabled=""');
-    expect(locked).toContain('On PRJ-2026-00001 (Lead) until it reaches Quality Check');
+    expect(locked).toContain('On PRJ-2026-00001 (Lead) until Quality Check (no deadline set)');
     // A lock wins over the note: the row never says both.
     expect(locked).not.toContain('this project waits for them');
   });

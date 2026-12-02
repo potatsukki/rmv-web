@@ -2,7 +2,7 @@ import { ProjectStatus } from '@/lib/constants';
 import type { Project } from '@/lib/types';
 
 // Panel note 2026-11-27: the system assigns the lead (a free fabricator, otherwise the one whose
-// project reached Quality Check), the lead adds assistants, and the engineer / admin can change it.
+// project has the earliest eligible deadline or reached Quality Check), the lead adds assistants, and the engineer / admin can change it.
 
 type TeamProject = Pick<Project, 'status' | 'fabricationLeadId' | 'fabricationAssistantIds' | 'fabricationAutoAssignedAt'>;
 type PersonRef = string | { _id: string; firstName?: string; lastName?: string } | null | undefined;
@@ -44,7 +44,7 @@ export function canChangeFabricationTeam(
 /** The assign card's text while the project has no lead yet (the paid card's title says "Waiting for a fabricator"). */
 export function fabricationTeamWaitingText(paymentVerified: boolean) {
   return paymentVerified
-    ? 'This project is in line for the next fabricator. The system assigns a lead as soon as one is free or their current project reaches Quality Check. You can also choose the team now, even a busy lead: the project then waits for them.'
+    ? 'This project is in line for the next fabricator. The system assigns a lead as soon as one is free or their current project enters the configured deadline window or reaches Quality Check. You can also choose the team now, even a busy lead: the project then waits for them.'
     : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise the one nearest completion. To have a specific fabricator build it, reserve them now, even if they are busy: the project waits for the payment and becomes their next project.';
 }
 
@@ -104,12 +104,12 @@ export function reservationStatusText(queue: {
     : '';
   if (!queue.paid) {
     return `On hold — waiting for the downpayment or full payment.${queue.blocking
-      ? ` Then it waits for ${queue.lead.name}'s ${queueProjectText(queue.blocking)} to reach Quality Check.`
+      ? ` Then it waits for ${queue.lead.name}'s ${queueProjectText(queue.blocking)} to enter the configured deadline window or reach Quality Check.`
       : ''}${away}`;
   }
   if (!queue.blocking) return `Paid — starting with ${queue.lead.name} now.${away}`;
   const place = queue.position ? ` · #${queue.position} of ${queue.lead.name}'s next projects` : '';
-  return `Paid — starts when ${queue.lead.name}'s ${queueProjectText(queue.blocking)} reaches Quality Check${place}.${away}`;
+  return `Paid — starts when ${queue.lead.name}'s ${queueProjectText(queue.blocking)} enters the configured deadline window or reaches Quality Check${place}.${away}`;
 }
 
 /**
@@ -120,10 +120,10 @@ export function fabricationOnHoldNotice(options: { started: boolean; paid: boole
   const { started, paid, leadName, leadBusyOn } = options;
   if (started || !leadName) return null;
   if (!paid && leadBusyOn) {
-    return `On hold until the downpayment or full payment is verified and ${leadName}'s ${leadBusyOn} reaches Quality Check. This project is reserved as their next one.`;
+    return `On hold until the downpayment or full payment is verified and ${leadName}'s ${leadBusyOn} enters the configured deadline window or reaches Quality Check. This project is reserved as their next one.`;
   }
   if (!paid) return `On hold until the downpayment or full payment is verified. Then it starts with ${leadName}.`;
-  if (leadBusyOn) return `${leadName} is on ${leadBusyOn} in the workshop. This project waits for them and starts when ${leadBusyOn} reaches Quality Check.`;
+  if (leadBusyOn) return `${leadName} is on ${leadBusyOn} in the workshop. This project waits for them and starts when ${leadBusyOn} enters the configured deadline window or reaches Quality Check.`;
   return null;
 }
 
@@ -131,7 +131,7 @@ export function fabricationOnHoldNotice(options: { started: boolean; paid: boole
 export function leadReservationText(options: { paid: boolean; busyOn: string | null }) {
   if (!options.paid) return 'Reserved for you. It waits for the customer\'s downpayment or full payment.';
   return options.busyOn
-    ? `Reserved for you and paid: it is your next project and starts automatically when ${options.busyOn} reaches Quality Check.`
+    ? `Reserved for you and paid: it is your next project and starts automatically when ${options.busyOn} enters the configured deadline window or reaches Quality Check.`
     : 'Reserved for you and paid: it starts now.';
 }
 

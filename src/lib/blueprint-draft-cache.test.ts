@@ -20,6 +20,10 @@ const defaults = {
 };
 
 describe('blueprint draft cache isolation', () => {
+  it('keeps entered quantity and unfinished edits across a cache reload', () => {
+    const rows = [{ material: 'Tubes', quantity: '3', amount: '1200' }, { material: 'Work', quantity: '', amount: '500' }];
+    expect(resolveBlueprintDraftCache(JSON.stringify({ quotMaterialCosts: rows }), defaults).quotMaterialCosts).toEqual(rows);
+  });
   it('keeps revision drafts separate from the initial submission and earlier revisions', () => {
     const revisionKey = getBlueprintDraftCacheKey('project-1', 'item-1', 'blueprint', 'bp-1:blueprint');
     expect(revisionKey).not.toBe(getBlueprintDraftCacheKey('project-1', 'item-1', 'blueprint'));

@@ -53,6 +53,7 @@ import {
 } from '@/lib/blueprint-draft-cache';
 import { QUOTATION_COPY } from '@/lib/quotation-copy';
 import { isDesignFeeRow, withDesignFeeCosting, withFixedDesignFee } from '@/lib/design-fee-costing';
+import { costingDraftLineItems, costingRowsFromDraft, costingRowTotal, hasValidCostingQuantity } from '@/lib/costing-quantity';
 import { submitLatestBlueprintDraft } from '@/lib/blueprint-draft-submission';
 import {
   DEFAULT_FREE_REVISIONS, EMPTY_DRAFT_DELIVERY_FEE, getBlueprintDraftChanges, getRevisionAllowance, getRevisionQuotation,
@@ -199,12 +200,7 @@ function normalizeDraftQuotation(
     ...(quotation?.internalCosts || {}),
   };
   const lineItems = quotation?.lineItems?.length
-    ? quotation.lineItems.map((item) => ({
-        label: item.label,
-        quantity: 1,
-        materials: String((asMoney(item.materials) + asMoney(item.labor)) * (item.quantity || 1) || ''),
-        labor: '',
-      }))
+    ? costingDraftLineItems(costingRowsFromDraft(quotation.lineItems))
     : INTERNAL_COST_FIELDS
         .filter((field) => asMoney(internalCosts[field.key]) > 0)
         .map((field) => ({
@@ -213,7 +209,7 @@ function normalizeDraftQuotation(
           materials: String(asMoney(internalCosts[field.key])),
           labor: '',
         }));
-  const subtotal = lineItems.reduce((sum, item) => sum + asMoney(item.materials), 0);
+  const subtotal = lineItems.reduce((sum, item) => sum + asMoney(item.materials) * item.quantity, 0);
   const discount = quotation?.discount || '';
   const total = Math.max(subtotal - asMoney(discount), 0);
   const systemEstimatedDuration = quotation?.systemEstimatedDuration || empty.systemEstimatedDuration;
@@ -776,9 +772,10 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   const [hydratedDraftCacheKey, setHydratedDraftCacheKey] = useState('');
 
   const quotSubtotal = useMemo(
-    () => quotMaterialCosts.reduce((sum, item) => sum + asMoney(item.amount), 0),
+    () => quotMaterialCosts.reduce((sum, item) => sum + costingRowTotal(item), 0),
     [quotMaterialCosts],
   );
+  const hasValidQuantities = quotMaterialCosts.every(hasValidCostingQuantity);
   const quotDeliveryBilled = 0;
   const quotGrandTotal = quotSubtotal + quotDeliveryBilled;
   const quotEstimatedDuration = quotSystemDuration;
@@ -790,12 +787,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
 
   const currentQuotation = useMemo<BlueprintDraft['quotation']>(() => ({
     internalCosts: { ...EMPTY_INTERNAL_COSTS },
-    lineItems: quotMaterialCosts.map((item) => ({
-      label: item.material,
-      quantity: 1,
-      materials: item.amount,
-      labor: '',
-    })),
+    lineItems: costingDraftLineItems(quotMaterialCosts),
     costPreset: {
       serviceType: costingServiceType,
       complexity: 'standard',
@@ -936,10 +928,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       if (savedQuotation) {
         setQuotInternalCosts(nextQuotation.internalCosts);
         const savedCosts = nextQuotation.lineItems.length > 0
-            ? nextQuotation.lineItems.map((item) => ({
-                material: item.label,
-                amount: item.materials,
-              }))
+            ? costingRowsFromDraft(nextQuotation.lineItems)
             : [{ material: '', amount: '' }];
         setQuotMaterialCosts(isCostingMode && firstCostingItem && !isRevisionRequested && !blueprint?.quotation
           && !savedCosts.some((item) => item.material.trim() || item.amount)
@@ -968,7 +957,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
 
   // DB Autosave Form Hook
   useEffect(() => {
-    if (!canEditDraft || !quotInitialized || uploading || uploadInProgressRef.current) return;
+    if (!canEditDraft || !quotInitialized || !hasValidQuantities || uploading || uploadInProgressRef.current) return;
     if (isRevisionRequested && revisionComponent === 'blueprint') return;
     const isDifferent = JSON.stringify(currentQuotation) !== JSON.stringify(lastSavedQuotation.current);
     if (!isDifferent) return;
@@ -998,7 +987,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [canEditDraft, isRevisionRequested, revisionComponent, currentQuotation, quotInitialized, blueprint, projectId, projectItemId, blueprintFileMeta, designFileMeta, costingFileMeta, upsertDraftMutation, uploading]);
+  }, [canEditDraft, isRevisionRequested, revisionComponent, currentQuotation, quotInitialized, blueprint, projectId, projectItemId, blueprintFileMeta, designFileMeta, costingFileMeta, upsertDraftMutation, uploading, hasValidQuantities]);
 
   const handleDraftFileUpload = async (file: File, type: 'blueprint'|'design'|'costing') => {
     if (!canEditDraft || uploadInProgressRef.current) return;
@@ -1193,8 +1182,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   );
 
   const enteredMaterialCosts = quotMaterialCosts.filter((item) => item.material.trim() || item.amount);
-  const hasValidMaterialCosts = enteredMaterialCosts.length > 0 && enteredMaterialCosts.every((item) => (
-    item.material.trim().length > 0 && asMoney(item.amount) > 0
+  const hasValidMaterialCosts = hasValidQuantities && enteredMaterialCosts.length > 0 && enteredMaterialCosts.every((item) => (
+    item.material.trim().length > 0 && asMoney(item.amount) > 0 && hasValidCostingQuantity(item)
   ));
 
   // Shared quotation form used in both first-upload and revision-upload
@@ -1216,13 +1205,13 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
             <div key={index} className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 ${isDark ? 'border-slate-700 bg-slate-900/60' : 'border-[#d2d2d7] bg-white'}`}>
               <div>
                 <p className={`text-sm font-medium ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{item.material}</p>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Fixed design fee (set in Settings)</p>
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Qty: 1 · Fixed design fee (set in Settings)</p>
               </div>
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{formatCurrency(Number(item.amount) || 0)}</p>
             </div>
           ) : (
-            <div key={index} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.45fr)_auto]">
-              <label className="block">
+            <div key={index} className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1fr)_80px_minmax(110px,0.4fr)_minmax(110px,0.4fr)_auto]">
+              <label className="col-span-2 block xl:col-span-1">
                 <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Item / Work / Fee</span>
                 <input
                   type="text"
@@ -1234,7 +1223,21 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                 />
               </label>
               <label className="block">
-                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Amount</span>
+                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Qty</span>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={item.quantity ?? '1'}
+                  disabled={uploading}
+                  onChange={(e) => updateMaterialCost(index, 'quantity', e.target.value)}
+                  aria-label={`Quantity for item ${index + 1}`}
+                  aria-invalid={!hasValidCostingQuantity(item)}
+                  className={inputCls}
+                />
+              </label>
+              <label className="block">
+                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Unit Price</span>
                 <input
                   type="number"
                   min={0}
@@ -1243,9 +1246,14 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                   disabled={uploading}
                   onChange={(e) => updateMaterialCost(index, 'amount', e.target.value)}
                   placeholder="0.00"
+                  aria-label={`Unit price for item ${index + 1}`}
                   className={inputCls}
                 />
               </label>
+              <div>
+                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Amount</span>
+                <output className={`flex h-9 items-center text-sm font-medium tabular-nums ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{formatCurrency(costingRowTotal(item))}</output>
+              </div>
               <button
                 type="button"
                 onClick={() => removeMaterialCost(index)}
@@ -1257,6 +1265,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               </button>
             </div>
           ))}
+          {!hasValidQuantities && <p role="alert" className="text-xs text-red-600 dark:text-red-300">Enter a quantity of at least 1 for each item.</p>}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <button
               type="button"
@@ -1267,14 +1276,11 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               + Add material
             </button>
             <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>
-              Materials & work: {formatCurrency(quotSubtotal)}
+              Total: {formatCurrency(quotSubtotal)}
             </p>
           </div>
         </div>
       </section>
-      <p className={`text-right text-base font-bold ${isDark ? 'text-slate-50' : 'text-[#1d1d1f]'}`}>
-        Quotation total: {formatCurrency(quotGrandTotal)}
-      </p>
       <section className={`rounded-xl border p-4 ${isDark ? 'border-slate-700/70 bg-slate-950/45' : 'border-[#d2d2d7] bg-white/70'}`}>
         <label className="block max-w-xs">
           <span className={`mb-1 block text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Working days (work duration)</span>
@@ -1423,7 +1429,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       return;
     }
     if (isCostingMode && !hasValidMaterialCosts) {
-      toast.error('Enter a material and a valid amount before sending the quotation.');
+      toast.error('Enter an item, a quantity of at least 1 and a valid unit price before sending the quotation.');
       return;
     }
     uploadInProgressRef.current = true;

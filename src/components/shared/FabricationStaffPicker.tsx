@@ -109,7 +109,10 @@ export function teamConflict(member: FabricationStaffWorkload, currentProjectId?
   const project = workshopProjectElsewhere(member, currentProjectId);
   if (!project) return null;
   const role = project.roles.includes('lead') ? 'Lead' : 'Assistant';
-  return `On ${project.projectNumber || project.title} (${role}) until it reaches Quality Check`;
+  const release = project.estimatedCompletionDate && Number.isFinite(Date.parse(project.estimatedCompletionDate))
+    ? `until ${member.nearDeadlineDays ?? 3} days before its deadline (${shortDate(project.estimatedCompletionDate)}) or Quality Check`
+    : 'until Quality Check (no deadline set)';
+  return `On ${project.projectNumber || project.title} (${role}) ${release}`;
 }
 
 /** The project (number or title) a person is still on in the workshop elsewhere, or null. */
@@ -153,7 +156,8 @@ export function projectProgressLabel(project: WorkloadProject) {
 /**
  * Who to suggest for the team, among the rows that can be picked: someone free for workshop work
  * ("Recommended"), otherwise the one nearest completion ("Nearest completion": their project
- * reached Quality Check). The server lists the staff in that order. Nobody pickable → no badge.
+ * has the earliest deadline within the configured window, or reached Quality Check). The server
+ * lists the staff in that order. Nobody pickable → no badge.
  */
 export function fabricatorRecommendation(
   staff: FabricationStaffWorkload[] | undefined,
