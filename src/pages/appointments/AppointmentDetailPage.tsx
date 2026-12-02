@@ -7,7 +7,7 @@ import { extractErrorMessage, cn } from '@/lib/utils';
 import { serverNowMs } from '@/lib/server-clock';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
 import { consultationAttendanceLabel, consultationClosedAtLabel, getAutoNoShowNotice, getNextConsultationAttendanceBoundary, getNoShowAvailability } from '@/lib/consultation-attendance';
-import { resolveAppointmentWorkflowStatus, resolveOcularVisitStatus } from '@/lib/workflow-status';
+import { resolveAppointmentWorkflowStatus } from '@/lib/workflow-status';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -485,10 +485,9 @@ export function AppointmentDetailPage() {
   // A No Show consultation closes as Completed; attendanceStatus keeps the No Show outcome.
   const isNoShowConsultation = isOfficeConsultation && attendanceStatus === AppointmentAttendanceStatus.NO_SHOW;
   const closedAt = consultationClosedAtLabel(attendanceStatus);
-  // An ocular visit's badge follows its steps (For Ocular → On The Way → …), never "Appointed".
-  const appointmentWorkflowStatus = isOcularAppointment
-    ? resolveOcularVisitStatus(appt)
-    : resolveAppointmentWorkflowStatus(appt);
+  // The header badge shows the appointment status (Requested → Appointed → Completed) for an ocular
+  // visit too (user 2026-12-03); the banner below already shows the ocular step.
+  const appointmentWorkflowStatus = resolveAppointmentWorkflowStatus(appt);
   const selectedDesignTemplates = appt.selectedDesignTemplates?.length
     ? appt.selectedDesignTemplates
     : appt.selectedDesignTemplateName
