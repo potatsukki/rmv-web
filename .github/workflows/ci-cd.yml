@@ -76,6 +76,8 @@ jobs:
   deploy:
     name: Blue-Green Deploy (Frontend)
     runs-on: ubuntu-latest
+    permissions:
+      packages: read
     needs: [ci, image]
     concurrency:
       group: vps-deploy
@@ -83,12 +85,16 @@ jobs:
     steps:
       - name: Deploy to VPS
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           command_timeout: 15m
           script_stop: true
+          envs: GHCR_USERNAME,GHCR_TOKEN
           script: |
             echo "========== FRONTEND BLUE-GREEN DEPLOY =========="
 
@@ -127,13 +133,11 @@ jobs:
             chmod +x /opt/rmv/rmv-server/deploy/scripts/blue-green-deploy.sh
             export RMV_WEB_IMAGE='${{ needs.image.outputs.image_repo }}'
             export RMV_IMAGE_TAG='${{ needs.image.outputs.image_tag }}'
-            # The image is public, so a failed login (e.g. an expired GHCR_TOKEN) must not stop
-            # the deploy: log out so a stale saved credential can't block the anonymous pull.
-            if [ -n "${{ secrets.GHCR_USERNAME }}" ] && [ -n "${{ secrets.GHCR_TOKEN }}" ]; then
-              if ! echo '${{ secrets.GHCR_TOKEN }}' | docker login ghcr.io -u '${{ secrets.GHCR_USERNAME }}' --password-stdin; then
-                echo "WARN: GHCR login failed (check the GHCR_TOKEN secret); pulling the public image anonymously"
-                docker logout ghcr.io || true
-              fi
+            # Always authenticate: the package may not allow anonymous pulls.
+            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+            if ! printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin; then
+              echo "FATAL: GHCR login failed; cannot pull the frontend image"
+              exit 1
             fi
 
             # Pre-pull quietly with a time limit and retries, so a stalled
