@@ -28,6 +28,13 @@ describe('resolveOcularVisitStatus (an ocular visit never shows "Appointed")', (
       expect(resolveAppointmentWorkflowStatus(ocular).key).toBe('appointment_confirmed');
     }
   });
+
+  // 2026-12-03 user: the Ocular Visit page "dapat hindi appointed status".
+  it.each(Object.values(AppointmentStatus))('never labels an ocular visit "Appointed" (%s)', (status) => {
+    for (const salesStaffId of ['sales-1', undefined]) {
+      expect(resolveOcularVisitStatus({ status, type: 'ocular', salesStaffId }).label).not.toBe('Appointed');
+    }
+  });
 });
 
 describe('project status', () => {

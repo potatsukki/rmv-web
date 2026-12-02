@@ -13,6 +13,7 @@ import { useScheduleProjectOcular } from '@/hooks/useProjects';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
 import { cn, extractErrorMessage } from '@/lib/utils';
 import { conflictForSelection, getCustomerScheduleConflict, type CustomerScheduleConflict } from '@/lib/schedule-conflict';
+import { staffBusySlotLabel, staffScheduleLine } from '@/lib/staff-busy';
 import { ScheduleConflictAlert } from '@/components/shared/ScheduleConflictAlert';
 import { MIN_BOOKING_LEAD_DAYS, OCULAR_MIN_DAYS_AFTER_CONSULTATION } from '@/lib/constants';
 
@@ -210,7 +211,6 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
         slotCode,
         customerLocation: sitePin,
         formattedAddress: siteAddress || undefined,
-        salesStaffId: salesStaffId || undefined,
       });
       toast.success('Ocular visit scheduled.');
       onOpenChange(false);
@@ -295,6 +295,9 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
             <p className="text-xs text-muted-foreground">
               The sales staff who handled this project takes the ocular visit. They can still take it on a day with other schedules, as long as they are free from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site).
             </p>
+            <p className="text-xs text-muted-foreground">
+              Can't make it? Ask an Appointment Agent to reassign the ocular visit to another sales staff.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -358,16 +361,20 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                   placeholder={!routeReady ? 'Pin the site first' : !date ? 'Select a date first' : slots.isLoading ? 'Checking slots…' : 'Select an available time'}
                 />
               </SelectTrigger>
-              <SelectContent>
+              {/* Taken times carry a reason; keep the list on a phone screen (it wraps). */}
+              <SelectContent className="max-w-[calc(100vw-2rem)]">
                 {slots.data?.slots.map((slot) => (
                   <SelectItem key={slot.slotCode} value={slot.slotCode} disabled={!slot.available}>
-                    {formatSlotTime(slot.slotCode)}{!slot.available && ` — ${slot.customerBooked ? 'Customer already booked' : slot.blocked ? 'Blocked' : 'Staff unavailable'}`}
+                    {formatSlotTime(slot.slotCode)}{!slot.available && ` — ${slot.customerBooked ? 'Customer already booked' : slot.blocked ? 'Blocked' : staffBusySlotLabel(slot.staffBusy)}`}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             {routeReady && date && !slots.isFetching && !slots.isError && slots.data && (
               <p className="text-xs text-muted-foreground">{slots.data.slots.filter((slot) => slot.available).length} of {slots.data.slots.length} times available. Travel and existing schedules are included.</p>
+            )}
+            {routeReady && date && !slots.isFetching && slots.data?.slots.some((slot) => slot.staffBusy) && (
+              <p className="text-xs text-muted-foreground">A taken time shows what this visit needs (prep at the shop until back) and when {staffName} is busy.</p>
             )}
             {date && slots.isError && <p className="text-xs text-destructive">{extractErrorMessage(slots.error, 'Unable to load slots for this date.')}</p>}
             {date && !slots.isLoading && slots.data?.slots.every((slot) => !slot.available) && (
@@ -376,6 +383,16 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
               </p>
             )}
           </div>
+          {routeReady && date && !slots.isFetching && !slots.isError && Boolean(slots.data?.staffSchedule?.length) && (
+            <div className="rounded-lg border bg-background p-3 text-sm sm:col-span-2">
+              <p className="text-xs font-medium">{staffName}&apos;s other schedules on {formatLongDate(date)}:</p>
+              <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                {slots.data?.staffSchedule?.map((entry) => (
+                  <li key={`${entry.appointmentNumber ?? ''}-${entry.slotCode}-${entry.type}`}>{staffScheduleLine(entry)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {visibleConflict && <ScheduleConflictAlert conflict={visibleConflict} className="sm:col-span-2" />}
 
           {selectedSchedule && (

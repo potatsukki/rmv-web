@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  FabricationStaffPicker, busyElsewhereLabel, deliveryConflict, effectiveWorkload, fabricatorRecommendation, latestTargetFinish,
+  FabricationStaffPicker, busyElsewhereLabel, crewBusyReason, deliveryConflict, effectiveWorkload, fabricatorRecommendation, latestTargetFinish,
   projectProgressLabel, reservationInfo, reservedProjectsLabel, sortForSchedule, targetFinishLabel, teamConflict, workloadWarnings,
 } from './FabricationStaffPicker';
 import type { FabricationStaffWorkload } from '@/lib/types';
@@ -36,6 +36,29 @@ describe('installation schedule list', () => {
     expect(html).toContain('Target finish: Nov 28, 2026');
     expect(html).toContain('Target finish: Mar 30, 2026');
     expect(html).not.toContain('finishes ~');
+  });
+
+  // QA 2026-12-03: "not clickable dapat ang mga busy".
+  it('blocks Busy crew in the installation list; Available and Finishing soon stay pickable', () => {
+    const free = member({ _id: 'free', firstName: 'Ana', lastName: 'Reyes' });
+    const finishing = member({ _id: 'finishing', activeProjects: [{ ...projectA, nearCompletion: true }] });
+    expect(crewBusyReason(staff[0])).toBe('Busy on PRJ-2026-00001');
+    expect(crewBusyReason(member({ activeProjects: [projectA, projectB] }))).toBe('Busy on PRJ-2026-00001 +1 more');
+    expect(crewBusyReason(free)).toBeNull();
+    expect(crewBusyReason(finishing)).toBeNull();
+    // Only busy because of THIS project → not busy here.
+    expect(crewBusyReason(staff[0], 'project-a')).toBeNull();
+
+    const html = renderToStaticMarkup(createElement(FabricationStaffPicker, {
+      staff: [staff[0], free], ariaLabel: 'Installation crew', listView: 'schedule', onToggle: () => {},
+      getBlockedReason: (row: FabricationStaffWorkload) => crewBusyReason(row),
+    }));
+    const rows = html.split('<button').slice(1);
+    const busyRow = rows.find((row) => row.includes('Jose Valdez'))!;
+    const freeRow = rows.find((row) => row.includes('Ana Reyes'))!;
+    expect(busyRow).toContain('disabled=""');
+    expect(busyRow).toContain('Busy on PRJ-2026-00001');
+    expect(freeRow).not.toContain('disabled=""');
   });
 
   it('preserves the server order and existing labels in the default team view', () => {
@@ -301,11 +324,11 @@ describe('reserving a busy lead on a project not started yet', () => {
     expect(locked).not.toContain('this project waits for them');
   });
 
-  it('suggests the busy lead finishing soonest when nobody is free, skipping one whose next project is already reserved', () => {
+  it('suggests the busy lead with the nearest deadline when nobody is free, skipping one whose next project is already reserved', () => {
     const spokenFor = member({ ...andrew, _id: 'spoken', hasPaidReservation: true });
     const later = member({ _id: 'later', workloadStatus: 'busy', activeProjects: [{ ...projectA, _id: 'p-l' }] });
     const away = member({ _id: 'away', workloadStatus: 'on_leave' });
-    expect(fabricatorRecommendation([spokenFor, later, away], 'project-x', [], { allowBusy: true })).toEqual({ id: 'later', label: 'Finishes soonest' });
+    expect(fabricatorRecommendation([spokenFor, later, away], 'project-x', [], { allowBusy: true })).toEqual({ id: 'later', label: 'Nearest deadline' });
     // A started project never suggests a busy person.
     expect(fabricatorRecommendation([spokenFor, later], 'project-x')).toBeNull();
     // Someone free still comes first.

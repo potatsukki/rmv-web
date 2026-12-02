@@ -103,6 +103,22 @@ describe('AppointmentsPage consultation status', () => {
     expect(listRequests).toContainEqual(expect.objectContaining({ statusGroup: 'requested' }));
   });
 
+  // 2026-12-02: the Appointment Agent reassigns an ocular visit, so they see project oculars here.
+  it('lists project ocular visits for the Appointment Agent only; others find them under Projects', () => {
+    query.data.items = [];
+    auth.user.roles = [Role.APPOINTMENT_AGENT];
+    renderToStaticMarkup(<MemoryRouter><AppointmentsPage /></MemoryRouter>);
+    expect(listRequests.length).toBeGreaterThan(0);
+    expect(listRequests.every((params) => !('excludeProjectOculars' in (params as Record<string, string>)))).toBe(true);
+
+    for (const role of [Role.SALES_STAFF, Role.ADMIN, Role.CUSTOMER]) {
+      listRequests.length = 0;
+      auth.user.roles = [role];
+      renderToStaticMarkup(<MemoryRouter><AppointmentsPage /></MemoryRouter>);
+      expect(listRequests).toContainEqual(expect.objectContaining({ excludeProjectOculars: 'true' }));
+    }
+  });
+
   it.each(['requested', 'assigned'])('opens an old %s link as All for Sales Staff', (status) => {
     auth.user.roles = [Role.SALES_STAFF];
     query.data.items = [];

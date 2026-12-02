@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { ApiResponse, SalesStaffLookupUser, User, UserAddress } from '@/lib/types';
+import type { ApiResponse, User, UserAddress } from '@/lib/types';
 import type { StaffAvailabilityStatus } from '@/lib/constants';
 import { useAuthStore } from '@/stores/auth.store';
 import toast from 'react-hot-toast';
@@ -156,23 +156,6 @@ export function useUpdateProfile() {
       toast.error(extractErrorMessage(err, 'Failed to update profile'));
     },
   });
-}
-
-export async function fetchSalesStaffLookup(params?: {
-  date?: string;
-  slotCode?: string;
-  appointmentId?: string;
-  /** What is being scheduled when there is no appointment yet. */
-  appointmentType?: 'office' | 'ocular';
-  /** A new ocular visit's pinned site: one-way drive and route km. Without them it takes the whole day. */
-  travelMinutes?: number;
-  distanceKm?: number;
-  search?: string;
-}) {
-  const { data } = await api.get<ApiResponse<SalesStaffLookupUser[]>>('/users/sales-staff', {
-    params,
-  });
-  return extractItems<SalesStaffLookupUser>(data.data);
 }
 
 // ── E-Signature ──

@@ -233,8 +233,10 @@ export function AppointmentsPage() {
     return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
   };
 
-  // Ocular visits a project scheduled are listed under Projects, not here.
-  const params: Record<string, string> = { excludeProjectOculars: 'true' };
+  // Ocular visits a project scheduled are listed under Projects, not here. The Appointment Agent has
+  // no Projects page and reassigns an ocular visit when its staff can't go (2026-12-02), so they see them here.
+  const isAgentOnly = Boolean(user?.roles.includes(Role.APPOINTMENT_AGENT) && !user.roles.includes(Role.ADMIN));
+  const params: Record<string, string> = isAgentOnly ? {} : { excludeProjectOculars: 'true' };
   if (statusFilter) params.statusGroup = statusFilter;
   if (debouncedSearch) params.search = debouncedSearch;
 

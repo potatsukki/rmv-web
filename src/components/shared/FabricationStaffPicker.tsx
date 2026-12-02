@@ -174,9 +174,9 @@ export function fabricatorRecommendation(
   const nearest = candidates[0];
   if (nearest) return { id: nearest._id, label: 'Nearest completion' };
   // Lead of a project not started yet (a reservation): everyone is busy, so suggest the one the
-  // server lists as finishing soonest who has no project reserved next already.
+  // server lists first: nearest deadline, with no project reserved next already (same as auto-assign).
   const soonest = options.allowBusy ? present.find((member) => !member.hasPaidReservation) : undefined;
-  return soonest ? { id: soonest._id, label: 'Finishes soonest' } : null;
+  return soonest ? { id: soonest._id, label: 'Nearest deadline' } : null;
 }
 
 /** Already out on another project's delivery / installation that day (a delivery takes the whole day). */
@@ -184,6 +184,17 @@ export function deliveryConflict(member: FabricationStaffWorkload, date: string,
   if (!date) return null;
   const other = (member.deliveryDates || []).find((item) => item.date === date && item.projectId !== currentProjectId);
   return other ? `Delivery that day (${other.projectNumber || 'another project'})` : null;
+}
+
+/**
+ * Installation crew (QA 2026-12-03, "not clickable dapat ang mga busy"): someone shown Busy
+ * (still on another active project) can't be picked. Finishing soon / Available stay pickable.
+ */
+export function crewBusyReason(member: FabricationStaffWorkload, currentProjectId?: string): string | null {
+  const { status, projects } = effectiveWorkload(member, currentProjectId);
+  const [project] = projects;
+  if (status !== 'busy' || !project) return null;
+  return `Busy on ${project.projectNumber || project.title}${projects.length > 1 ? ` +${projects.length - 1} more` : ''}`;
 }
 
 /**

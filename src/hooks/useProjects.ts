@@ -461,8 +461,6 @@ export interface ProjectOcularVisitInput {
   slotCode: string;
   customerLocation: { lat: number; lng: number };
   formattedAddress?: string;
-  /** The sales staff who takes the visit; left out, the project's own sales staff does. */
-  salesStaffId?: string;
 }
 
 /** Sales staff schedules the ocular visit after the signed contract is uploaded. */

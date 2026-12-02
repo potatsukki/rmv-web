@@ -5,7 +5,15 @@ import { Button } from '@/components/ui/button';
 
 const mock = vi.hoisted(() => ({
   states: [] as unknown[],
-  slots: { data: { slots: [] as { slotCode: string; available: boolean; blocked?: boolean; customerBooked?: boolean }[] }, isFetching: false, isError: false, isLoading: false },
+  slots: {
+    data: {
+      slots: [] as { slotCode: string; available: boolean; blocked?: boolean; customerBooked?: boolean; staffBusy?: Record<string, unknown> }[],
+      staffSchedule: undefined as Record<string, unknown>[] | undefined,
+    },
+    isFetching: false,
+    isError: false,
+    isLoading: false,
+  },
   mutateAsync: vi.fn(),
   useSlots: vi.fn(),
   useDays: vi.fn(),
@@ -47,6 +55,7 @@ beforeEach(() => {
   mock.slots.data.slots = ['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'].map((slotCode) => ({
     slotCode, available: slotCode === '16:00', blocked: slotCode === '09:00', customerBooked: slotCode === '10:00',
   }));
+  mock.slots.data.staffSchedule = undefined;
   mock.useSlots.mockReturnValue(mock.slots);
   mock.useDays.mockReturnValue({ data: undefined, isFetching: false, isError: false });
 });
@@ -61,6 +70,30 @@ describe('ocular availability render states', () => {
     expect(JSON.stringify(slots[1]!.props.children)).toContain('Customer already booked');
     expect(JSON.stringify(slots[2]!.props.children)).toContain('Staff unavailable');
     expect(submit.props.disabled).toBe(false);
+  });
+
+  // 2026-12-03 (Kendl, Dec 7): a taken time says why, and the staff's other schedules are listed.
+  it('names why the staff is taken and lists their other schedules that day', () => {
+    mock.slots.data.slots[3] = {
+      slotCode: '13:00', available: false,
+      staffBusy: { appointmentNumber: 'APT-20261207-0001', type: 'ocular', slotCode: '10:00', busyFrom: '8:15 AM', busyUntil: '1:00 PM', needsFrom: '10:45 AM', needsUntil: '4:30 PM', busyFirst: true },
+    };
+    mock.slots.data.staffSchedule = [{ appointmentNumber: 'APT-20261207-0001', type: 'ocular', slotCode: '10:00', busyFrom: '8:15 AM', busyUntil: '1:00 PM' }];
+    const { tree } = dialog();
+    const slots = tree.filter((node) => node.type === SelectItem);
+    expect(JSON.stringify(slots[3]!.props.children)).toContain('Needs 10:45 AM–4:30 PM; busy until 1:00 PM');
+    // A slot without a reason (older server) still says "Staff unavailable".
+    expect(JSON.stringify(slots[4]!.props.children)).toContain('Staff unavailable');
+    const text = JSON.stringify(tree.map((node) => node.props.children));
+    expect(text).toContain('other schedules on');
+    expect(text).toContain('Ocular visit APT-20261207-0001 at 10:00 AM: busy 8:15 AM–1:00 PM (prep and travel included)');
+    expect(text).toContain('A taken time shows what this visit needs');
+  });
+
+  it('shows no schedule box when the staff has nothing else that day', () => {
+    const text = JSON.stringify(dialog().tree.map((node) => node.props.children));
+    expect(text).not.toContain('other schedules on');
+    expect(text).not.toContain('A taken time shows what this visit needs');
   });
 
   it('does not scan the month until the date picker is opened', () => {
@@ -89,6 +122,8 @@ describe('ocular availability render states', () => {
   it('submits a current available slot with the project staff and current pin', async () => {
     const { submit } = dialog();
     await (submit.props.onClick as () => Promise<void>)();
-    expect(mock.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'project-1', salesStaffId: 'sales-1', date: '2027-01-15', slotCode: '16:00', customerLocation: { lat: 14, lng: 121 } }));
+    expect(mock.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'project-1', date: '2027-01-15', slotCode: '16:00', customerLocation: { lat: 14, lng: 121 } }));
+    // No staff choice: the server always uses the project's own sales staff.
+    expect(mock.mutateAsync.mock.calls[0]![0]).not.toHaveProperty('salesStaffId');
   });
 });

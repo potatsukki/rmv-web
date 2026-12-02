@@ -44,8 +44,8 @@ export function canChangeFabricationTeam(
 /** The assign card's text while the project has no lead yet (the paid card's title says "Waiting for a fabricator"). */
 export function fabricationTeamWaitingText(paymentVerified: boolean) {
   return paymentVerified
-    ? 'This project is in line for the next fabricator. The system assigns a lead as soon as one is free or their current project reaches its target completion date or reaches Quality Check. You can also choose the team now, even a busy lead: the project then waits for them.'
-    : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise the one nearest completion. To have a specific fabricator build it, reserve them now, even if they are busy: the project waits for the payment and becomes their next project.';
+    ? 'This project is in line for the next fabricator. Every fabricator is away or already has a paid project next, so the system assigns a lead as soon as one is free or has no next project: a free fabricator first, otherwise the busy one whose current project has the nearest deadline. You can also choose the team now, even a busy lead: the project then waits for them.'
+    : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise it is reserved for the busy fabricator whose current project has the nearest deadline (it starts on that deadline or at Quality Check). To have a specific fabricator build it, reserve them now, even if they are busy: the project waits for the payment and becomes their next project.';
 }
 
 // QA 2026-11-30 (Gene): "pila + ipakita ang posisyon", and a team chosen before the start is a

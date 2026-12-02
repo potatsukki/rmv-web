@@ -48,6 +48,7 @@ import { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { api } from '@/lib/api';
 import type { ApiResponse } from '@/lib/types';
 import { ConsultationAttendanceReminder } from './ConsultationAttendanceReminder';
+import { OcularVisitInfoCard } from '@/components/shared/OcularVisitInfoCard';
 
 const LazyLocationView = lazy(() =>
   import('@/components/maps/LocationView').then((module) => ({ default: module.LocationView })),
@@ -685,6 +686,104 @@ export function AppointmentDetailPage() {
   );
   const sourcePath = `${location.pathname}${location.search}${location.hash}`;
 
+  // Shared by the office "Appointment Info" card and the ocular "Ocular Visit Info" card.
+  // Customer pin location map — visible to staff/admin.
+  const sitePinBlock = !isCustomer && appt.customerLocation ? (
+    <div>
+      <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400 mb-2">{isOcularAppointment ? 'Site Pin Location' : 'Customer Pin Location'}</p>
+      <Suspense fallback={<MapPanelFallback message="Loading the saved site pin preview for staff review." />}>
+        <LazyLocationView lat={appt.customerLocation.lat} lng={appt.customerLocation.lng} />
+      </Suspense>
+      <a
+        href={`https://www.google.com/maps?q=${appt.customerLocation.lat},${appt.customerLocation.lng}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-2 inline-flex flex-wrap items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-300"
+      >
+        <MapPin className="h-3 w-3" /> Open in Google Maps
+      </a>
+    </div>
+  ) : null;
+  const ocularFeeBlock = appt.ocularFee != null && appt.ocularFee > 0 ? (
+    <div>
+      {appt.ocularFeePaid ? (
+        <>
+          <div className="flex items-center justify-between">
+            <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Ocular Fee</p>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5">
+              <CheckCircle2 className="h-3 w-3" /> Paid
+            </span>
+          </div>
+          <p className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100 mt-1">
+            {formatCurrency(appt.ocularFee)}
+          </p>
+        </>
+      ) : isCustomer && isUnpaidOcularFeeStatus(appt.ocularFeeStatus) ? (
+        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[linear-gradient(135deg,rgba(18,24,34,0.96)_0%,rgba(10,17,26,0.98)_100%)] p-4 space-y-3 shadow-md shadow-black/5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-[#1d1d1f] dark:text-slate-100">Ocular Fee Required</p>
+            <p className="text-lg font-bold text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFee)}</p>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Pay online now, or in cash or GCash to your sales staff during the ocular visit. This fee is non-refundable; toll fees are shouldered by RMV.</p>
+          <div className="grid grid-cols-1 gap-2 rounded-lg border border-blue-200/70 bg-blue-50/70 p-3 sm:grid-cols-2 dark:border-blue-400/20 dark:bg-blue-500/10">
+            <div>
+              <p className="text-xs font-semibold text-blue-700 dark:text-[#8dbcf2]">Ocular Visit Date</p>
+              <p className="mt-0.5 text-sm font-semibold text-[#1d1d1f] dark:text-slate-100">
+                {formattedOcularVisitDate}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-blue-700 dark:text-[#8dbcf2]">Ocular Visit Time</p>
+              <p className="mt-0.5 text-sm font-semibold text-[#1d1d1f] dark:text-slate-100">
+                {formattedOcularVisitTime}
+              </p>
+            </div>
+          </div>
+          <Button
+            asChild
+            variant="prominent"
+            className="w-full h-11 rounded-xl shadow-lg transition-all active:scale-[0.98]"
+          >
+            <Link to={`/appointments/${appt._id}/pay-ocular-fee`} className="text-inherit no-underline">
+              <CreditCard className="mr-2 h-4 w-4" />
+              {appt.ocularFeeStatus === 'declined' ? 'Pay again' : 'Pay'} {formatCurrency(appt.ocularFee)} online
+            </Link>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Ocular Fee</p>
+          <p className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100 mt-1">
+            {formatCurrency(appt.ocularFee)}
+          </p>
+        </>
+      )}
+      {appt.ocularFeeMethod && (
+        <p className="text-xs text-[#6e6e73] dark:text-slate-400 capitalize mt-1">
+          via {appt.ocularFeeMethod.replace('_', ' ')}
+        </p>
+      )}
+    </div>
+  ) : null;
+  const cancelReasonBlock = appt.status === AppointmentStatus.CANCELLED && (appt.cancelReason || appt.internalNotes) ? (
+    <div className="mt-4">
+      <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">
+        Customer reason for cancellation
+      </p>
+      <p className="text-sm text-[#6e6e73] dark:text-slate-300">
+        {appt.cancelReason || appt.internalNotes}
+      </p>
+    </div>
+  ) : null;
+  const internalNotesBlock = appt.internalNotes && isStaff && appt.status !== AppointmentStatus.CANCELLED ? (
+    <div className="mt-4">
+      <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Internal Notes</p>
+      <p className="text-sm text-[#6e6e73] dark:text-slate-300">{appt.internalNotes}</p>
+    </div>
+  ) : null;
+  // An ocular visit belongs to its project: it is referred to by the project, not an appointment number.
+  const ocularReference = appt.linkedProject?.projectNumber || appt.appointmentNumber;
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -700,11 +799,18 @@ export function AppointmentDetailPage() {
         </Button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f] dark:text-slate-100">
-            {onProjectRoute ? 'Ocular Visit' : 'Appointment Details'}
+            {/* Appointment Details is for appointments (consultations) only; an ocular visit is its own page. */}
+            {isOcularAppointment ? 'Ocular Visit' : 'Appointment Details'}
           </h1>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-[#69737d] dark:text-slate-400">
-            {onProjectRoute && appt.linkedProject?.projectNumber && <span>{appt.linkedProject.projectNumber}</span>}
-            {appt.appointmentNumber && <span>{appt.appointmentNumber}</span>}
+            {isOcularAppointment ? (
+              <>
+                {ocularReference && <span>{ocularReference}</span>}
+                {!isCustomer && appt.customerName && <span className="font-sans">{appt.customerName}</span>}
+              </>
+            ) : (
+              appt.appointmentNumber && <span>{appt.appointmentNumber}</span>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -838,14 +944,15 @@ export function AppointmentDetailPage() {
             <Info className="h-5 w-5 text-blue-600 dark:text-blue-300 mt-0.5 shrink-0" />
             <div>
               <p className="text-sm font-semibold text-blue-900 dark:text-blue-100">
-                {isOcularAppointment ? 'Appointed - Ready for Ocular Visit' : 'Appointed - Office Consultation Scheduled'}
+                {/* An ocular visit is never "Appointed" (user 2026-12-03); it is For Ocular until the staff leaves. */}
+                {isOcularAppointment ? 'For Ocular - Ready for the Site Visit' : 'Appointed - Office Consultation Scheduled'}
               </p>
               <p className="text-xs text-blue-700 dark:text-blue-200 mt-0.5">
                 {isCustomer
                   ? isOcularAppointment
                     ? hasCustomerSiteLocation
-                      ? 'Your ocular appointment is confirmed. The assigned sales staff will visit your site on the scheduled date.'
-                      : 'Your ocular appointment is confirmed. Submit your site location below so we can calculate any required ocular fee before the visit starts.'
+                      ? 'Your ocular visit is confirmed. The assigned sales staff will visit your site on the scheduled date.'
+                      : 'Your ocular visit is confirmed. Submit your site location below so we can calculate any required ocular fee before the visit starts.'
                     : apptSalesStaffName
                       ? `Your consultation is confirmed with ${apptSalesStaffName}. Please visit the RMV office on the scheduled date.`
                       : 'Your consultation is confirmed. Please visit the RMV office on the scheduled date.'
@@ -884,7 +991,7 @@ export function AppointmentDetailPage() {
               <p className="text-xs text-indigo-700 dark:text-indigo-200 mt-0.5">
                 {isCustomer
                   ? 'The sales staff is on their way to your location. Please be available at the site.'
-                  : 'You are on the way. Mark this appointment as "Arrived at Site" once you reach the location.'}
+                  : 'You are on the way. Mark the visit as "Arrived at Site" once you reach the location.'}
               </p>
             </div>
           </CardContent>
@@ -1160,7 +1267,27 @@ export function AppointmentDetailPage() {
         )}
 
       <div className="grid gap-6">
-        {/* Info */}
+        {/* Info: an ocular visit has its own card (user 2026-12-03: not the Appointment Details card). */}
+        {isOcularAppointment ? (
+          <OcularVisitInfoCard
+            projectNumber={appt.linkedProject?.projectNumber}
+            projectTitle={appt.linkedProject?.title}
+            customerName={appt.customerName}
+            customerNumber={appt.customerNumber}
+            staffName={apptSalesStaffName || appt.salesStaffName}
+            when={`${format(new Date(appt.date), 'EEEE, MMMM d, yyyy')} at ${formatSlotTime(appt.slotCode)}`}
+            itemsLabel={getServiceItemLabel(appt.serviceTypes, appt.serviceType, appt.serviceTypeCustom)}
+            items={formatServiceTypeList(appt.serviceTypes, appt.serviceType, appt.serviceTypeCustom)}
+            siteAddress={appt.formattedAddress || appt.address || appt.customerAddress}
+            distanceKm={appt.distanceKm}
+            schedule={appt.ocularSchedule}
+            isCustomer={isCustomer}
+            sitePin={sitePinBlock}
+            footer={ocularFeeBlock || cancelReasonBlock || internalNotesBlock ? (
+              <>{ocularFeeBlock}{cancelReasonBlock}{internalNotesBlock}</>
+            ) : null}
+          />
+        ) : (
         <Card className="rounded-xl border-[#c8c8cd]/50 shadow-sm lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-lg text-[#1d1d1f] dark:text-slate-100">Appointment Info</CardTitle>
@@ -1284,104 +1411,12 @@ export function AppointmentDetailPage() {
               </div>
             )}
 
-            {/* Customer pin location map — visible to staff/admin */}
-            {!isCustomer && appt.customerLocation && (
-              <div>
-                <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400 mb-2">Customer Pin Location</p>
-                <Suspense fallback={<MapPanelFallback message="Loading the saved site pin preview for staff review." />}>
-                  <LazyLocationView lat={appt.customerLocation.lat} lng={appt.customerLocation.lng} />
-                </Suspense>
-                <a
-                  href={`https://www.google.com/maps?q=${appt.customerLocation.lat},${appt.customerLocation.lng}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex flex-wrap items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-300"
-                >
-                  <MapPin className="h-3 w-3" /> Open in Google Maps
-                </a>
-              </div>
-            )}
+            {sitePinBlock}
 
             <div className="border-t border-[#e5e5ea] pt-4 dark:border-white/10">
-              {appt.ocularFee != null && appt.ocularFee > 0 && (
-                <div>
-                  {appt.ocularFeePaid ? (
-                    <>
-                      <div className="flex items-center justify-between">
-                        <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Ocular Fee</p>
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5">
-                          <CheckCircle2 className="h-3 w-3" /> Paid
-                        </span>
-                      </div>
-                      <p className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100 mt-1">
-                        {formatCurrency(appt.ocularFee)}
-                      </p>
-                    </>
-                  ) : isCustomer && isUnpaidOcularFeeStatus(appt.ocularFeeStatus) ? (
-                    <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[linear-gradient(135deg,rgba(18,24,34,0.96)_0%,rgba(10,17,26,0.98)_100%)] p-4 space-y-3 shadow-md shadow-black/5">
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-semibold text-[#1d1d1f] dark:text-slate-100">Ocular Fee Required</p>
-                        <p className="text-lg font-bold text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFee)}</p>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">Pay online now, or in cash or GCash to your sales staff during the ocular visit. This fee is non-refundable; toll fees are shouldered by RMV.</p>
-                      <div className="grid grid-cols-1 gap-2 rounded-lg border border-blue-200/70 bg-blue-50/70 p-3 sm:grid-cols-2 dark:border-blue-400/20 dark:bg-blue-500/10">
-                        <div>
-                          <p className="text-xs font-semibold text-blue-700 dark:text-[#8dbcf2]">Ocular Visit Date</p>
-                          <p className="mt-0.5 text-sm font-semibold text-[#1d1d1f] dark:text-slate-100">
-                            {formattedOcularVisitDate}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold text-blue-700 dark:text-[#8dbcf2]">Ocular Visit Time</p>
-                          <p className="mt-0.5 text-sm font-semibold text-[#1d1d1f] dark:text-slate-100">
-                            {formattedOcularVisitTime}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        asChild
-                        variant="prominent"
-                        className="w-full h-11 rounded-xl shadow-lg transition-all active:scale-[0.98]"
-                      >
-                        <Link to={`/appointments/${appt._id}/pay-ocular-fee`} className="text-inherit no-underline">
-                          <CreditCard className="mr-2 h-4 w-4" />
-                          {appt.ocularFeeStatus === 'declined' ? 'Pay again' : 'Pay'} {formatCurrency(appt.ocularFee)} online
-                        </Link>
-                      </Button>
-                    </div>
-                  ) : (
-                    <>
-                      <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Ocular Fee</p>
-                      <p className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100 mt-1">
-                        {formatCurrency(appt.ocularFee)}
-                      </p>
-                    </>
-                  )}
-                  {appt.ocularFeeMethod && (
-                    <p className="text-xs text-[#6e6e73] dark:text-slate-400 capitalize mt-1">
-                      via {appt.ocularFeeMethod.replace('_', ' ')}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {appt.status === AppointmentStatus.CANCELLED && (appt.cancelReason || appt.internalNotes) && (
-                <div className="mt-4">
-                  <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">
-                    Customer reason for cancellation
-                  </p>
-                  <p className="text-sm text-[#6e6e73] dark:text-slate-300">
-                    {appt.cancelReason || appt.internalNotes}
-                  </p>
-                </div>
-              )}
-
-              {appt.internalNotes && isStaff && appt.status !== AppointmentStatus.CANCELLED && (
-                <div className="mt-4">
-                  <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Internal Notes</p>
-                  <p className="text-sm text-[#6e6e73] dark:text-slate-300">{appt.internalNotes}</p>
-                </div>
-              )}
+              {ocularFeeBlock}
+              {cancelReasonBlock}
+              {internalNotesBlock}
 
               <div className="mt-4">
                 <p className="text-[13px] font-medium text-[#3a3a3e] dark:text-slate-400">Created</p>
@@ -1392,6 +1427,7 @@ export function AppointmentDetailPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
       {/* Customer: Submit Location for Ocular Visit */}
       {canCustomerSubmitOcularLocation && (
@@ -1735,7 +1771,9 @@ export function AppointmentDetailPage() {
         <Card className="rounded-xl border-[#c8c8cd]/50 shadow-sm dark:border-white/10 dark:bg-[linear-gradient(135deg,rgba(17,24,34,0.96)_0%,rgba(10,17,26,0.98)_100%)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_18px_36px_rgba(0,0,0,0.26)] lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-lg text-[#1d1d1f] dark:text-slate-100">
-              {assignedSalesStaffId ? 'Transfer Customer to Another Sales Staff' : 'Assign Sales Staff'}
+              {assignedSalesStaffId
+                ? isOcularAppointment ? 'Transfer Ocular Visit to Another Sales Staff' : 'Transfer Customer to Another Sales Staff'
+                : 'Assign Sales Staff'}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -1846,7 +1884,7 @@ export function AppointmentDetailPage() {
               {reassignSalesMutation.isPending
                 ? (assignedSalesStaffId ? 'Transferring...' : 'Assigning...')
                 : assignedSalesStaffId
-                  ? 'Transfer Customer Appointment'
+                  ? isOcularAppointment ? 'Transfer Ocular Visit' : 'Transfer Customer Appointment'
                   : 'Assign & Confirm'}
             </Button>
           </CardContent>

@@ -154,19 +154,6 @@ export interface DeliverySchedule {
   travelDurationMinutes?: number | null;
 }
 
-export interface SalesStaffLookupUser {
-  _id: string;
-  firstName: string;
-  lastName: string;
-  email?: string;
-  phone?: string;
-  availabilityStatus?: StaffAvailabilityStatus;
-  availabilityNote?: string;
-  availabilityUpdatedAt?: string;
-  assignmentEligible?: boolean;
-  assignmentBlockedReason?: string;
-}
-
 export interface Session {
   _id: string;
   browser: string;

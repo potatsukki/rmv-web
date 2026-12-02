@@ -43,7 +43,7 @@ function ocularStaffIdOf(appointment: { salesStaffId?: string | { _id: string } 
   return typeof staff === 'string' ? staff : staff?._id;
 }
 import {
-  FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, deliveryConflict, fabricatorRecommendation,
+  FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, crewBusyReason, deliveryConflict, fabricatorRecommendation,
   reservationInfo, teamConflict, workloadWarnings,
 } from '@/components/shared/FabricationStaffPicker';
 import { deliveryDateError, describeDeliverySchedule, formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
@@ -1309,6 +1309,10 @@ export function ProjectDetailPage() {
     setAssistantsNotice(ASSISTANTS_CHANGED_NOTICE);
   }, [project, showAssistantsForm, assistantsBase, user?._id]);
 
+  // Selected installation crew shown Busy (e.g. kept from an older schedule): must be removed to save.
+  const busyCrew = (fabWorkload.data || []).filter((member) => crewIds.includes(member._id)
+    && crewBusyReason(member, project?._id));
+
   const toggleCrewMember = (staffId: string) => {
     setCrewIds((prev) =>
       prev.includes(staffId) ? prev.filter((crewId) => crewId !== staffId) : [...prev, staffId],
@@ -1319,6 +1323,10 @@ export function ProjectDetailPage() {
     const needsCrew = project?.deliveryType === DeliveryType.ON_SITE_INSTALLATION;
     if (needsCrew && crewIds.length === 0) {
       toast.error('Select at least one installation crew member');
+      return;
+    }
+    if (needsCrew && busyCrew.length > 0) {
+      toast.error('Remove the busy crew members first');
       return;
     }
     // An unchanged date may already be in the past; only a new date is checked here.
@@ -3593,16 +3601,23 @@ export function ProjectDetailPage() {
                           selectedIds={crewIds}
                           onToggle={toggleCrewMember}
                           currentProjectId={project._id}
-                          getBlockedReason={(member) => deliveryConflict(member, crewDate, project._id)}
+                          getBlockedReason={(member) => deliveryConflict(member, crewDate, project._id) ?? crewBusyReason(member, project._id)}
                         />
-                        <FabricationWorkloadWarning warnings={workloadWarnings(fabWorkload.data, crewIds, project._id)} />
+                        {busyCrew.length > 0 && (
+                          <p className="flex items-start gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+                            <LockKeyhole className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            {busyCrew.map((member) => `${member.firstName} ${member.lastName}`.trim()).join(', ')}
+                            {busyCrew.length === 1 ? ' is' : ' are'} busy on another project. Remove them to save.
+                          </p>
+                        )}
+                        <FabricationWorkloadWarning warnings={workloadWarnings(fabWorkload.data, crewIds, project._id, busyCrew.map((member) => member._id))} />
                       </>
                     )}
                     <div className="flex gap-2">
                       <Button
                         size="sm"
                         onClick={handleAssignDeliveryCrew}
-                        disabled={assignDeliveryCrew.isPending || (isOnSiteInstallation && crewIds.length === 0) || !crewDate}
+                        disabled={assignDeliveryCrew.isPending || (isOnSiteInstallation && (crewIds.length === 0 || busyCrew.length > 0)) || !crewDate}
                       >
                         {assignDeliveryCrew.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                         {isOnSiteInstallation ? 'Save Schedule' : 'Save Date'}

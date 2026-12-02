@@ -41,7 +41,8 @@ describe('fabrication team (auto-assigned lead, panel note 2026-11-27)', () => {
     // The card title already says "Waiting for a fabricator", so the text does not repeat it.
     expect(fabricationTeamWaitingText(true)).toMatch(/^This project is in line for the next fabricator\./);
     expect(fabricationTeamWaitingText(true)).not.toContain('Waiting for a fabricator');
-    expect(fabricationTeamWaitingText(true)).toContain('reaches its target completion date or reaches Quality Check');
+    expect(fabricationTeamWaitingText(true)).toContain('the busy one whose current project has the nearest deadline');
+    expect(fabricationTeamWaitingText(false)).toContain('reserved for the busy fabricator whose current project has the nearest deadline');
     expect(fabricationTeamWaitingText(false)).toContain('assigned automatically once the required downpayment');
     // QA 2026-11-30: a specific fabricator can be reserved before the start, even a busy one.
     expect(fabricationTeamWaitingText(false)).toContain('reserve them now, even if they are busy');
