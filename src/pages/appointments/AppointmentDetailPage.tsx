@@ -275,6 +275,17 @@ export function AppointmentDetailPage() {
     };
   }, [apptDate, apptSlotCode, refetch]);
 
+  // A project's ocular visit belongs to the project: sales staff and admins see it under Projects.
+  // Appointment agents (who reassign it), cashiers and customers keep the appointment page.
+  const onProjectRoute = location.pathname.startsWith('/projects/');
+  const ocularProjectId = appt?.type === 'ocular' ? appt.linkedProject?._id : undefined;
+  const projectOcularPath = ocularProjectId && id ? `/projects/${ocularProjectId}/ocular/${id}` : '';
+  useEffect(() => {
+    if (!onProjectRoute && projectOcularPath && (isSalesStaff || isAdmin)) {
+      navigate(projectOcularPath, { replace: true });
+    }
+  }, [onProjectRoute, projectOcularPath, isSalesStaff, isAdmin, navigate]);
+
   if (isLoading) return <PageLoader />;
   if (isError || !appt) return <PageError onRetry={refetch} />;
 
@@ -679,9 +690,10 @@ export function AppointmentDetailPage() {
         </Button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f] dark:text-slate-100">
-            Appointment Details
+            {onProjectRoute ? 'Ocular Visit' : 'Appointment Details'}
           </h1>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-[#69737d] dark:text-slate-400">
+            {onProjectRoute && appt.linkedProject?.projectNumber && <span>{appt.linkedProject.projectNumber}</span>}
             {appt.appointmentNumber && <span>{appt.appointmentNumber}</span>}
           </div>
         </div>

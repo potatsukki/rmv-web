@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router';
 import { Suspense, lazy, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
 import { api, fetchCsrfToken } from '@/lib/api';
@@ -115,6 +115,12 @@ const AppointmentDetailPage = lazy(() =>
     default: module.AppointmentDetailPage,
   })),
 );
+
+/** "Projects › <project> › Ocular" breadcrumb link: back to the project itself. */
+function ProjectOcularIndexRedirect() {
+  const { projectId } = useParams<{ projectId: string }>();
+  return <Navigate to={`/projects/${projectId}`} replace />;
+}
 const BookAppointmentPage = lazy(() =>
   import('@/pages/appointments/BookAppointmentPage').then((module) => ({
     default: module.BookAppointmentPage,
@@ -379,6 +385,9 @@ export default function App() {
                 <Route path="/projects/:id/costing" element={<ProjectDetailPage />} />
                 <Route path="/projects/:id/payments" element={<ProjectDetailPage />} />
                 <Route path="/projects/:id/fabrication" element={<ProjectDetailPage />} />
+                {/* A project's ocular visit: the appointment page, shown under Projects. */}
+                <Route path="/projects/:projectId/ocular/:id" element={<AppointmentDetailPage />} />
+                <Route path="/projects/:projectId/ocular" element={<ProjectOcularIndexRedirect />} />
               </Route>
 
               <Route

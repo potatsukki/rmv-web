@@ -1655,7 +1655,7 @@ export function ProjectDetailPage() {
           canManage={Boolean(isAssignedSales || isAdmin)}
           isCustomer={Boolean(isCustomer)}
           onSignContract={() => navigate(`/projects/${project._id}/contract`)}
-          onViewOcular={() => navigate(`/appointments/${project.ocularAppointmentId}`)}
+          onViewOcular={() => navigate(`/projects/${project._id}/ocular/${project.ocularAppointmentId}`)}
           consultationDate={consultationAppointment.data?.date}
           salesStaffId={currentSalesStaffId || undefined}
           salesStaffName={project.salesStaffName || currentSalesStaffName || undefined}
