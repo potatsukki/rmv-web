@@ -83,8 +83,6 @@ export interface FabricationStaffWorkload {
   availabilityNote?: string;
   workloadStatus: FabricationWorkloadStatus;
   activeProjectCount: number;
-  /** Configured Manila calendar-day window for taking the next fabrication project. */
-  nearDeadlineDays?: number;
   activeProjects: Array<{
     _id: string;
     projectNumber?: string;
@@ -96,7 +94,7 @@ export interface FabricationStaffWorkload {
     stageIndex?: number;
     stageCount?: number;
     progressPercent?: number;
-    /** Deadline within the configured window OR every part reached Quality Check. */
+    /** Engineer's target completion date reached OR every part reached Quality Check. */
     nearCompletion?: boolean;
     estimatedCompletionDate?: string | null;
     freeFrom?: string | null;

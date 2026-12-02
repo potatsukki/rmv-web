@@ -5,7 +5,7 @@ import type { FabricationStaffWorkload, FabricationWorkloadStatus } from '@/lib/
 import { formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
 import { serverNow } from '@/lib/server-clock';
 
-/** What a row shows: the server's status, or Finishing soon when every team project reached Quality Check. */
+/** Finishing soon when every team project reached its engineer target date or Quality Check. */
 export type FabricationDisplayStatus = FabricationWorkloadStatus | 'finishing';
 
 const STATUS_LABEL: Record<FabricationDisplayStatus, string> = {
@@ -37,7 +37,7 @@ function projectCountLabel(count: number) {
 /**
  * A person's load without the project being assigned, so re-opening this project's own team
  * never shows its members as busy because of it. On Leave / Unavailable always stays. Someone
- * whose every team project reached Quality Check is "Finishing soon" and can take this project.
+ * whose every team project reached its target date or Quality Check can take this project.
  */
 export function effectiveWorkload(member: FabricationStaffWorkload, currentProjectId?: string): {
   status: FabricationDisplayStatus;
@@ -110,7 +110,7 @@ export function teamConflict(member: FabricationStaffWorkload, currentProjectId?
   if (!project) return null;
   const role = project.roles.includes('lead') ? 'Lead' : 'Assistant';
   const release = project.estimatedCompletionDate && Number.isFinite(Date.parse(project.estimatedCompletionDate))
-    ? `until ${member.nearDeadlineDays ?? 3} days before its deadline (${shortDate(project.estimatedCompletionDate)}) or Quality Check`
+    ? `until its target completion date (${shortDate(project.estimatedCompletionDate)}) or Quality Check`
     : 'until Quality Check (no deadline set)';
   return `On ${project.projectNumber || project.title} (${role}) ${release}`;
 }
@@ -156,7 +156,7 @@ export function projectProgressLabel(project: WorkloadProject) {
 /**
  * Who to suggest for the team, among the rows that can be picked: someone free for workshop work
  * ("Recommended"), otherwise the one nearest completion ("Nearest completion": their project
- * has the earliest deadline within the configured window, or reached Quality Check). The server
+ * has the earliest target completion date, or reached Quality Check). The server
  * lists the staff in that order. Nobody pickable → no badge.
  */
 export function fabricatorRecommendation(

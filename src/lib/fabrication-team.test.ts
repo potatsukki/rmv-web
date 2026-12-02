@@ -41,7 +41,7 @@ describe('fabrication team (auto-assigned lead, panel note 2026-11-27)', () => {
     // The card title already says "Waiting for a fabricator", so the text does not repeat it.
     expect(fabricationTeamWaitingText(true)).toMatch(/^This project is in line for the next fabricator\./);
     expect(fabricationTeamWaitingText(true)).not.toContain('Waiting for a fabricator');
-    expect(fabricationTeamWaitingText(true)).toContain('enters the configured deadline window or reaches Quality Check');
+    expect(fabricationTeamWaitingText(true)).toContain('reaches its target completion date or reaches Quality Check');
     expect(fabricationTeamWaitingText(false)).toContain('assigned automatically once the required downpayment');
     // QA 2026-11-30: a specific fabricator can be reserved before the start, even a busy one.
     expect(fabricationTeamWaitingText(false)).toContain('reserve them now, even if they are busy');
@@ -113,9 +113,9 @@ describe('fabrication queue and reserved teams', () => {
     expect(reservationStatusText({ paid: false, lead, position: null, total: 0, blocking: null }))
       .toBe('On hold — waiting for the downpayment or full payment.');
     expect(reservationStatusText({ paid: false, lead, position: null, total: 0, blocking: finishing }))
-      .toBe("On hold — waiting for the downpayment or full payment. Then it waits for Andrew Cruz's PRJ-2026-00001, Finishing 5/8, target Dec 3 to enter the configured deadline window or reach Quality Check.");
+      .toBe("On hold — waiting for the downpayment or full payment. Then it waits for Andrew Cruz's PRJ-2026-00001, Finishing 5/8, target Dec 3 to reach its target completion date or reach Quality Check.");
     expect(reservationStatusText({ paid: true, lead, position: 1, total: 2, blocking: finishing }))
-      .toBe("Paid — starts when Andrew Cruz's PRJ-2026-00001, Finishing 5/8, target Dec 3 enters the configured deadline window or reaches Quality Check · #1 of Andrew Cruz's next projects.");
+      .toBe("Paid — starts when Andrew Cruz's PRJ-2026-00001, Finishing 5/8, target Dec 3 reaches its target completion date or reaches Quality Check · #1 of Andrew Cruz's next projects.");
     expect(reservationStatusText({ paid: true, lead, position: 1, total: 1, blocking: null })).toBe('Paid — starting with Andrew Cruz now.');
     expect(reservationStatusText({ paid: true, lead: { ...lead, availability: 'on_leave' }, position: 1, total: 1, blocking: null }))
       .toBe('Paid — starting with Andrew Cruz now. Andrew Cruz is on leave: change the team if it should start sooner.');
@@ -125,11 +125,11 @@ describe('fabrication queue and reserved teams', () => {
     const base = { started: false, paid: true, leadName: 'Andrew Cruz', leadBusyOn: null };
     expect(fabricationOnHoldNotice(base)).toBeNull(); // paid + free lead: starts at once
     expect(fabricationOnHoldNotice({ ...base, leadBusyOn: 'PRJ-2026-00001' }))
-      .toBe('Andrew Cruz is on PRJ-2026-00001 in the workshop. This project waits for them and starts when PRJ-2026-00001 enters the configured deadline window or reaches Quality Check.');
+      .toBe('Andrew Cruz is on PRJ-2026-00001 in the workshop. This project waits for them and starts when PRJ-2026-00001 reaches its target completion date or reaches Quality Check.');
     expect(fabricationOnHoldNotice({ ...base, paid: false }))
       .toBe('On hold until the downpayment or full payment is verified. Then it starts with Andrew Cruz.');
     expect(fabricationOnHoldNotice({ ...base, paid: false, leadBusyOn: 'PRJ-2026-00001' }))
-      .toBe("On hold until the downpayment or full payment is verified and Andrew Cruz's PRJ-2026-00001 enters the configured deadline window or reaches Quality Check. This project is reserved as their next one.");
+      .toBe("On hold until the downpayment or full payment is verified and Andrew Cruz's PRJ-2026-00001 reaches its target completion date or reaches Quality Check. This project is reserved as their next one.");
     // A project already in the workshop never takes a busy lead, so there is nothing to hold.
     expect(fabricationOnHoldNotice({ ...base, started: true, leadBusyOn: 'PRJ-2026-00001' })).toBeNull();
   });
@@ -137,6 +137,6 @@ describe('fabrication queue and reserved teams', () => {
   it("tells the reserved lead it is their next project", () => {
     expect(leadReservationText({ paid: false, busyOn: 'PRJ-2026-00001' })).toBe("Reserved for you. It waits for the customer's downpayment or full payment.");
     expect(leadReservationText({ paid: true, busyOn: 'PRJ-2026-00001' }))
-      .toBe('Reserved for you and paid: it is your next project and starts automatically when PRJ-2026-00001 enters the configured deadline window or reaches Quality Check.');
+      .toBe('Reserved for you and paid: it is your next project and starts automatically when PRJ-2026-00001 reaches its target completion date or reaches Quality Check.');
   });
 });

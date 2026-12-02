@@ -141,10 +141,10 @@ describe('effectiveWorkload', () => {
 });
 
 describe('teamConflict (one project in the workshop per fabricator)', () => {
-  it('uses the server deadline window and leaves date-qualified staff pickable', () => {
+  it('uses the engineer target completion date and leaves date-qualified staff pickable', () => {
     const project = { ...projectA, estimatedCompletionDate: '2026-03-30T00:00:00+08:00', nearCompletion: false };
-    expect(teamConflict(member({ nearDeadlineDays: 5, activeProjects: [project] }), 'other'))
-      .toBe('On PRJ-2026-00001 (Lead) until 5 days before its deadline (Mar 30) or Quality Check');
+    expect(teamConflict(member({ activeProjects: [project] }), 'other'))
+      .toBe('On PRJ-2026-00001 (Lead) until its target completion date (Mar 30) or Quality Check');
     expect(teamConflict(member({ activeProjects: [{ ...project, nearCompletion: true }] }), 'other')).toBeNull();
   });
 
