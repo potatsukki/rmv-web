@@ -109,7 +109,10 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
   const [slotCode, setSlotCode] = useState('');
   const [sitePin, setSitePin] = useState<MapPoint | null>(null);
   const [siteAddress, setSiteAddress] = useState('');
-  const [fee, setFee] = useState<OcularFeePreview | null>(null);
+  const [feePreview, setFee] = useState<OcularFeePreview | null>(null);
+  const [feePinKey, setFeePinKey] = useState('');
+  const pinKey = sitePin ? `${sitePin.lat},${sitePin.lng}` : '';
+  const fee = pinKey === feePinKey ? feePreview : null;
   const [feeLoading, setFeeLoading] = useState(false);
   const [feeError, setFeeError] = useState<string | null>(null);
   // The customer's own appointment at the chosen time; shown until the date or time changes.
@@ -125,7 +128,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
   // Calendar colors for the shown month, from the same availability: red = no free time, yellow = others taken.
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => minDate.slice(0, 7));
-  const days = useAvailableDays(calendarMonth, 'ocular', { route, salesStaffId, projectId, enabled: open && routeReady });
+  const days = useAvailableDays(calendarMonth, 'ocular', { route, salesStaffId, projectId, enabled: open && routeReady && calendarOpen });
   const monthDays = days.data?.month === calendarMonth ? days.data.days : [];
   const dayStatus = new Map(monthDays.map((day) => [day.date, day.status]));
   const fullDays = monthDays.filter((day) => day.status === 'full').map((day) => ymdToDate(day.date));
@@ -135,9 +138,10 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
   const anySchedule = fee?.ocularSchedules ? Object.values(fee.ocularSchedules)[0] : undefined;
 
   useEffect(() => {
+    setFee(null);
+    setFeeError(null);
+    setFeeLoading(Boolean(sitePin));
     if (!sitePin) {
-      setFee(null);
-      setFeeError(null);
       return;
     }
     let cancelled = false;
@@ -146,7 +150,10 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
       setFeeError(null);
       try {
         const preview = await fetchOcularFeePreview(sitePin);
-        if (!cancelled) setFee(preview);
+        if (!cancelled) {
+          setFee(preview);
+          setFeePinKey(pinKey);
+        }
       } catch (error) {
         if (!cancelled) {
           setFee(null);
@@ -155,12 +162,12 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
       } finally {
         if (!cancelled) setFeeLoading(false);
       }
-    }, 500);
+    }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [sitePin]);
+  }, [sitePin?.lat, sitePin?.lng]);
 
   // A new pin changes the visit's busy time: drop a date or time that no longer fits.
   const slotList = slots.data?.slots;
@@ -192,7 +199,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
         : `Choose ${formatLongDate(minDate)} or later.`);
       return;
     }
-    if (!slots.data?.slots.find((slot) => slot.slotCode === slotCode)?.available) {
+    if (!routeReady || slots.isFetching || slots.isError || !slots.data?.slots.find((slot) => slot.slotCode === slotCode)?.available) {
       toast.error('Select an available ocular visit time.');
       return;
     }
@@ -233,6 +240,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                   value={sitePin}
                   address={siteAddress}
                   onChange={(nextLocation, nextAddress) => {
+                    if (nextLocation?.lat !== sitePin?.lat || nextLocation?.lng !== sitePin?.lng) setSlotCode('');
                     setSitePin(nextLocation);
                     setSiteAddress(nextAddress || '');
                   }}
@@ -245,7 +253,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                 <p className="mt-1 break-words text-sm">{siteAddress}</p>
               </div>
             )}
-            {feeLoading && (
+            {(feeLoading || (sitePin && !fee && !feeError)) && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Calculating travel time and visit fee…</p>
             )}
             {feeError && <p className="text-sm text-destructive">{feeError}</p>}
@@ -333,6 +341,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                   <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Has other schedules</span>
                   {days.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="Checking days" />}
                 </div>
+                {days.isError && <p className="px-3 pb-2 text-xs text-destructive">Unable to check calendar days. Select a date to check its times.</p>}
               </PopoverContent>
             </Popover>
             {consultationMinDate && (
@@ -343,18 +352,23 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
           </div>
           <div className="space-y-2">
             <Label htmlFor="schedule-ocular-slot">3. Time Slot</Label>
-            <Select value={slotCode} onValueChange={setSlotCode} disabled={!routeReady || !date || slots.isLoading}>
+            <Select value={slotCode} onValueChange={setSlotCode} disabled={!routeReady || !date || slots.isFetching || slots.isError}>
               <SelectTrigger id="schedule-ocular-slot" className="h-11">
                 <SelectValue
                   placeholder={!routeReady ? 'Pin the site first' : !date ? 'Select a date first' : slots.isLoading ? 'Checking slots…' : 'Select an available time'}
                 />
               </SelectTrigger>
               <SelectContent>
-                {slots.data?.slots.filter((slot) => slot.available).map((slot) => (
-                  <SelectItem key={slot.slotCode} value={slot.slotCode}>{formatSlotTime(slot.slotCode)}</SelectItem>
+                {slots.data?.slots.map((slot) => (
+                  <SelectItem key={slot.slotCode} value={slot.slotCode} disabled={!slot.available}>
+                    {formatSlotTime(slot.slotCode)}{!slot.available && ` — ${slot.customerBooked ? 'Customer already booked' : slot.blocked ? 'Blocked' : 'Staff unavailable'}`}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {routeReady && date && !slots.isFetching && !slots.isError && slots.data && (
+              <p className="text-xs text-muted-foreground">{slots.data.slots.filter((slot) => slot.available).length} of {slots.data.slots.length} times available. Travel and existing schedules are included.</p>
+            )}
             {date && slots.isError && <p className="text-xs text-destructive">{extractErrorMessage(slots.error, 'Unable to load slots for this date.')}</p>}
             {date && !slots.isLoading && slots.data?.slots.every((slot) => !slot.available) && (
               <p className="text-xs text-destructive">
@@ -384,7 +398,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={scheduleOcular.isPending}>Cancel</Button>
-          <Button type="button" onClick={handleSchedule} disabled={scheduleOcular.isPending}>
+          <Button type="button" onClick={handleSchedule} disabled={scheduleOcular.isPending || !routeReady || !date || !slotCode || slots.isFetching || slots.isError || !slots.data?.slots.some((slot) => slot.slotCode === slotCode && slot.available)}>
             {scheduleOcular.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Schedule Ocular Visit
           </Button>

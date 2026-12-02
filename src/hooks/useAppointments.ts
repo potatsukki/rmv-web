@@ -153,10 +153,11 @@ export function useAvailableSlots(
   const distanceKm = route?.distanceKm ?? undefined;
   return useQuery({
     queryKey: [...KEYS.slots(date, type), salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', flow ?? '', projectId ?? ''],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data } = await api.get<
         ApiResponse<{ date: string; slots: { slotCode: SlotCode; time: string; available: boolean; remaining: number; blocked: boolean; customerBooked?: boolean; customerBooking?: CustomerSlotBooking }[] }>
       >('/appointments/slots', {
+        signal,
         params: {
           date,
           type,
@@ -188,8 +189,9 @@ export function useAvailableDays(
   const distanceKm = route?.distanceKm ?? undefined;
   return useQuery({
     queryKey: ['appointments', 'slot-days', month, type, salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', projectId ?? ''],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data } = await api.get<ApiResponse<{ month: string; days: AvailableDay[] }>>('/appointments/slots/days', {
+        signal,
         params: {
           month,
           type,
@@ -201,8 +203,7 @@ export function useAvailableDays(
       return data.data;
     },
     enabled: enabled && !!month && !!type,
-    staleTime: 0,
-    placeholderData: (previous) => previous,
+    staleTime: 15_000,
   });
 }
 
