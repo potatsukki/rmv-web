@@ -4,6 +4,7 @@ import { CalendarClock, CheckCircle2, FileSignature, Info, MapPin } from 'lucide
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatSlotTime, ScheduleOcularDialog } from '@/components/shared/ScheduleOcularDialog';
+import { cn } from '@/lib/utils';
 
 /** Who takes the scheduled ocular visit, when, and how far the site is from the shop. */
 export interface OcularVisitSummary {
@@ -13,6 +14,8 @@ export interface OcularVisitSummary {
   /** The rounded drive time from the server's ocular schedule: "1 hr". */
   travelLabel?: string;
   distanceKm?: number;
+  /** The visit's step: For Ocular, On The Way, Arrived at Site, Site Visit in Progress, Completed. */
+  statusLabel?: string;
 }
 
 function formatVisitDate(dateStr: string) {
@@ -90,7 +93,16 @@ export function ProjectOcularSteps({
         </div>
 
         {showVisitSummary && ocularVisit && (
-          <dl className="grid gap-x-6 gap-y-2 rounded-lg border bg-background p-3 text-sm sm:grid-cols-3">
+          <dl className={cn(
+            'grid gap-x-6 gap-y-2 rounded-lg border bg-background p-3 text-sm sm:grid-cols-3',
+            ocularVisit.statusLabel && 'lg:grid-cols-4',
+          )}>
+            {ocularVisit.statusLabel && (
+              <div>
+                <dt className="text-xs text-muted-foreground">Status</dt>
+                <dd className="font-medium">{ocularVisit.statusLabel}</dd>
+              </div>
+            )}
             <div>
               <dt className="text-xs text-muted-foreground">Ocular staff</dt>
               <dd className="font-medium">{ocularVisit.staffName || 'Not assigned'}</dd>

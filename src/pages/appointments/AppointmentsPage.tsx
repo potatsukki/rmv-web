@@ -562,8 +562,7 @@ export function AppointmentsPage() {
 
                         {/* Row 2: Meta — type · date · time */}
                         <div className="mt-2 ml-[18px] flex items-center gap-1.5 text-xs text-[#68727d] dark:text-slate-400">
-                          <span className="capitalize">{APPOINTMENT_TYPE_LABELS[appt.type] || appt.type}</span>
-                          <span className="text-[#b8c0c9] dark:text-slate-500">·</span>
+                          {!isSalesOnly && <><span className="capitalize">{APPOINTMENT_TYPE_LABELS[appt.type] || appt.type}</span><span className="text-[#b8c0c9] dark:text-slate-500">·</span></>}
                           <span>
                             {appt.date ? format(new Date(appt.date), 'MMM d, yyyy') : '—'}
                           </span>
@@ -629,7 +628,7 @@ export function AppointmentsPage() {
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-[18%] pl-5 text-xs font-semibold uppercase tracking-wider text-[#68727d]">{isCustomer ? 'Appointment' : 'Customer'}</TableHead>
                   <TableHead className="w-[17%] text-xs font-semibold uppercase tracking-wider text-[#68727d]">Appointment ID</TableHead>
-                  <TableHead className="w-[11%] text-xs font-semibold uppercase tracking-wider text-[#68727d]">Type</TableHead>
+                  {!isSalesOnly && <TableHead className="w-[11%] text-xs font-semibold uppercase tracking-wider text-[#68727d]">Type</TableHead>}
                   <TableHead className="w-[22%] whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-[#68727d]">Date & Time</TableHead>
                   <TableHead className="hidden w-[12%] text-xs font-semibold uppercase tracking-wider text-[#68727d] xl:table-cell">Location</TableHead>
                   <TableHead className="w-[12%] text-xs font-semibold uppercase tracking-wider text-[#68727d]">Status</TableHead>
@@ -736,11 +735,11 @@ export function AppointmentsPage() {
                           </TableCell>
 
                           {/* Type */}
-                          <TableCell className="py-5">
+                          {!isSalesOnly && <TableCell className="py-5">
                             <span className="inline-flex items-center text-sm font-medium capitalize text-[#616a74] dark:text-slate-400">
                               {APPOINTMENT_TYPE_LABELS[appt.type] || appt.type}
                             </span>
-                          </TableCell>
+                          </TableCell>}
 
                           {/* Date & Time */}
                           <TableCell className="py-5">

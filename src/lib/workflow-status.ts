@@ -192,6 +192,28 @@ export function resolveAppointmentWorkflowStatus(
 }
 
 /**
+ * The badge of an ocular visit. At the ocular stage it never says "Appointed": it is "For Ocular"
+ * until the staff leaves, then On The Way, Arrived at Site and Site Visit in Progress. Finished
+ * visits keep the base result (Completed, No Show). Display only: filters keep using
+ * resolveAppointmentWorkflowStatus, whose key stays `appointment_confirmed` for these steps.
+ */
+export function resolveOcularVisitStatus(appointment: AppointmentWorkflowInput): WorkflowStatus {
+  const base = resolveAppointmentWorkflowStatus(appointment);
+  if (base.isTerminal) return base;
+  const step = { stage: base.stage, isTerminal: false } as const;
+  switch (String(appointment.status || '')) {
+    case AppointmentStatus.ON_THE_WAY:
+      return { key: 'on_the_way', label: 'On The Way', tone: 'cyan', ...step };
+    case AppointmentStatus.ARRIVED_AT_SITE:
+      return { key: 'arrived_at_site', label: 'Arrived at Site', tone: 'cyan', ...step };
+    case AppointmentStatus.IN_PROGRESS:
+      return { key: 'in_progress', label: 'Site Visit in Progress', tone: 'indigo', ...step };
+    default:
+      return { key: 'for_ocular', label: 'For Ocular', tone: 'green', ...step };
+  }
+}
+
+/**
  * Project progress from the project status alone; payment progress is shown separately by
  * resolvePaymentWorkflowStatus. For Ocular, For Review, For Blueprint & Costing, For Down Payment,
  * For Fabrication (down payment verified and a team assigned), then Completed.

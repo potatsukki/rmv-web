@@ -52,6 +52,7 @@ import {
   type BlueprintTabDraftCache,
 } from '@/lib/blueprint-draft-cache';
 import { QUOTATION_COPY } from '@/lib/quotation-copy';
+import { withDesignFeeCosting } from '@/lib/design-fee-costing';
 import { submitLatestBlueprintDraft } from '@/lib/blueprint-draft-submission';
 import {
   DEFAULT_FREE_REVISIONS, EMPTY_DRAFT_DELIVERY_FEE, getBlueprintDraftChanges, getRevisionAllowance, getRevisionQuotation,
@@ -640,6 +641,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   const [approvingComponent, setApprovingComponent] = useState<'blueprint' | 'costing' | null>(null);
 
   const { data: configs } = useConfigs();
+  const suggestedDesignFee = Number(configs?.find((config) => config.key === 'design_fee_amount')?.value ?? 1000);
+  const firstCostingItem = !projectItemId || project?.items?.[0]?._id === projectItemId;
   const surchargePercent = (() => {
     const cfg = configs?.find((c) => c.key === 'installment_surcharge_percent');
     return typeof cfg?.value === 'number' ? cfg.value : 10;
@@ -702,8 +705,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     canReviewBlueprint
     && bp._id === blueprint?._id
     && bp.status === 'uploaded'
-    // Billing is auto-approved on send, but the customer can still flag a pricing
-    // issue, so costing mode stays open regardless of bp.costingApproved.
+    // Costing mode: the customer either approves the billing or requests a revision
+    // (billing is no longer auto-approved on send, user decision 2026-12-02).
     && !(isBlueprintMode ? bp.blueprintApproved : false),
   );
   const isRevisionRequested = blueprint?.status === 'revision_requested';
@@ -908,7 +911,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
 
   // Hydrate from DB Draft
   useEffect(() => {
-    if (quotInitialized || isBlueprintPending) return;
+    if (quotInitialized || isBlueprintPending || !project) return;
 
     const matchingDraft = dbDraft && (!isRevisionRequested || (
       dbDraft.mode === 'revision' && dbDraft.sourceBlueprintId === blueprint?._id
@@ -929,23 +932,29 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       const nextQuotation = normalizeDraftQuotation(savedQuotation, costingServiceType, 'standard');
       if (savedQuotation) {
         setQuotInternalCosts(nextQuotation.internalCosts);
-        setQuotMaterialCosts(
-          nextQuotation.lineItems.length > 0
+        const savedCosts = nextQuotation.lineItems.length > 0
             ? nextQuotation.lineItems.map((item) => ({
                 material: item.label,
                 amount: item.materials,
               }))
-            : [{ material: '', amount: '' }],
-        );
+            : [{ material: '', amount: '' }];
+        setQuotMaterialCosts(isCostingMode && firstCostingItem && !isRevisionRequested && !blueprint?.quotation
+          && !savedCosts.some((item) => item.material.trim() || item.amount)
+          ? withDesignFeeCosting(savedCosts, suggestedDesignFee)
+          : savedCosts);
         setQuotValidityDays(nextQuotation.validityDays || '30');
         setQuotSystemDuration(nextQuotation.systemEstimatedDuration);
         setQuotWorkingDays(nextQuotation.workingDays);
         setQuotDeliveryFee(savedQuotation.deliveryFee ?? { ...EMPTY_DRAFT_DELIVERY_FEE });
+      } else if (isCostingMode && firstCostingItem && !isRevisionRequested && !blueprint?.quotation) {
+        setQuotMaterialCosts((items) => items.some((item) => item.material.trim() || item.amount)
+          ? items
+          : withDesignFeeCosting(items, suggestedDesignFee));
       }
       lastSavedQuotation.current = nextQuotation;
       setQuotInitialized(true);
     }
-  }, [blueprint, costingServiceType, dbDraft, isBlueprintPending, isRevisionRequested, projectItemId, quotInitialized]);
+  }, [blueprint, costingServiceType, dbDraft, isBlueprintPending, isRevisionRequested, projectItemId, quotInitialized, project?._id, isCostingMode, firstCostingItem, suggestedDesignFee]);
 
   // DB Autosave Form Hook
   useEffect(() => {
@@ -1186,24 +1195,24 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
           <div>
             <div className="flex items-center gap-2">
               <ShieldCheck className={`h-4 w-4 ${isDark ? 'text-sky-300' : 'text-blue-700'}`} />
-              <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Material Costing</p>
+              <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Project Costing</p>
               <Badge variant="outline" className={isDark ? 'border-amber-300/40 text-amber-200' : 'border-amber-300 text-amber-700'}>Internal Use Only</Badge>
             </div>
-            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Enter the material and its amount. The total is calculated automatically.</p>
+            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List materials, work and the design fee here. These amounts are included in the quotation and project payment plan. The design fee is not collected before the blueprint.</p>
           </div>
-          <div />
+          <Button type="button" variant="outline" size="sm" disabled={uploading || quotMaterialCosts.some((item) => /^design\s+fee\b/i.test(item.material.trim()))} onClick={() => setQuotMaterialCosts((items) => withDesignFeeCosting(items, suggestedDesignFee))}>Add Design Fee</Button>
         </div>
         <div className="mt-4 space-y-3">
           {quotMaterialCosts.map((item, index) => (
             <div key={index} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.45fr)_auto]">
               <label className="block">
-                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Material</span>
+                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Item / Work / Fee</span>
                 <input
                   type="text"
                   value={item.material}
                   disabled={uploading}
                   onChange={(e) => updateMaterialCost(index, 'material', e.target.value)}
-                  placeholder="Enter material"
+                  placeholder="Enter material, work or fee"
                   className={inputCls}
                 />
               </label>

@@ -8,7 +8,6 @@ const formatCurrency = (value: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(value);
 
 const DESIGN_FEE_STATUS_LABEL: Record<string, string> = {
-  pending: 'Due before blueprint',
   verified: 'Paid',
   not_charged: 'Not charged',
 };
@@ -67,7 +66,7 @@ function Row({
  */
 export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSummary; className?: string }) {
   const { designFee, ocularFee } = summary;
-  const showDesignFee = designFee.status !== 'not_required';
+  const showDesignFee = designFee.status === 'verified';
   const ocularIsCredited = ocularFee.treatment === 'credit';
 
   return (
@@ -108,10 +107,13 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
               value={designFee.status === 'not_charged' ? formatCurrency(0) : formatCurrency(designFee.amount)}
               hint={designFee.status === 'not_charged'
                 ? 'Not charged because the project did not continue.'
-                : `Layout and blueprint preparation. Paid before the blueprint starts. Non-refundable.${designFee.receiptNumber ? ` Receipt ${designFee.receiptNumber}.` : ''}`}
+                : `Previously paid separately; retained as a project credit.${designFee.receiptNumber ? ` Receipt ${designFee.receiptNumber}.` : ''}`}
               status={designFee.status}
               statusLabel={DESIGN_FEE_STATUS_LABEL[designFee.status]}
             />
+          )}
+          {!showDesignFee && (
+            <Row label="Design Fee" value="Included in costing" hint="Layout and blueprint preparation are listed in the engineer's quotation and paid through the project payment plan." tone="muted" />
           )}
           {summary.designFeeCredit > 0 && (
             <Row

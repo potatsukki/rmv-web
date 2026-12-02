@@ -48,7 +48,8 @@ describe('FeeBreakdownCard', () => {
     }} />));
 
     expect(html).toContain('Pending costing');
-    expect(html).toContain('Due before blueprint');
+    expect(html).toContain('Included in costing');
+    expect(html).not.toContain('Due before blueprint');
     expect(html).toContain('Free');
     expect(html).not.toContain('Design Fee Credit');
   });

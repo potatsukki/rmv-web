@@ -1,13 +1,13 @@
 import { useParams, useNavigate, Link, useLocation } from 'react-router';
 import { format } from 'date-fns';
-import { ArrowLeft, MapPin, Clock, User, Phone, CreditCard, CheckCircle2, Users, FileText, Camera, Image, Loader2, Banknote, Info, CalendarX, Hash, Ticket, Ruler } from 'lucide-react';
+import { ArrowLeft, MapPin, Clock, User, Phone, CreditCard, CheckCircle2, Users, FileText, Camera, Image, Loader2, Banknote, Info, CalendarX, Hash, Ticket } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import { extractErrorMessage, cn } from '@/lib/utils';
 import { serverNowMs } from '@/lib/server-clock';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
 import { consultationAttendanceLabel, consultationClosedAtLabel, getAutoNoShowNotice, getNextConsultationAttendanceBoundary, getNoShowAvailability } from '@/lib/consultation-attendance';
-import { resolveAppointmentWorkflowStatus } from '@/lib/workflow-status';
+import { resolveAppointmentWorkflowStatus, resolveOcularVisitStatus } from '@/lib/workflow-status';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -34,11 +34,11 @@ import {
   useCustomerSubmitLocation,
 } from '@/hooks/useAppointments';
 import { useSubmitVisitReport, useVisitReportsByAppointment } from '@/hooks/useVisitReports';
+import { readyOcularReports } from '@/lib/ocular-report-readiness';
 import { useActivityHistory } from '@/hooks/useReports';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { OnsiteCashDialog, type OnsiteCashTarget } from '@/components/shared/OnsiteCashDialog';
 import { canRecordOcularCashNow, isUnpaidOcularFeeStatus, ocularFeeAmount } from '@/lib/onsite-cash';
-import { LineItemsEditor } from '@/components/shared/LineItemsEditor';
 import { getVisitReportReferenceId } from '@/lib/visit-report-cache';
 
 import { useAuthStore } from '@/stores/auth.store';
@@ -106,7 +106,8 @@ export function AppointmentDetailPage() {
 
   // Fetch visit reports — only for roles that have access (not customers)
   const canSeeVisitReports = isSalesStaff || isAdmin || hasRole(user?.roles, Role.ENGINEER) || isAgent;
-  const { data: visitReports } = useVisitReportsByAppointment(canSeeVisitReports ? id! : '');
+  const { data: visitReports, isFetching: reportsFetching, isError: reportsError } = useVisitReportsByAppointment(canSeeVisitReports ? id! : '');
+  const canCompleteOcularReport = !reportsFetching && !reportsError && readyOcularReports(visitReports, id || '').length > 0;
 
   // Sales staff assignment state (for agents/admins)
   const [salesStaffList, setSalesStaffList] = useState<{ 
@@ -483,7 +484,10 @@ export function AppointmentDetailPage() {
   // A No Show consultation closes as Completed; attendanceStatus keeps the No Show outcome.
   const isNoShowConsultation = isOfficeConsultation && attendanceStatus === AppointmentAttendanceStatus.NO_SHOW;
   const closedAt = consultationClosedAtLabel(attendanceStatus);
-  const appointmentWorkflowStatus = resolveAppointmentWorkflowStatus(appt);
+  // An ocular visit's badge follows its steps (For Ocular → On The Way → …), never "Appointed".
+  const appointmentWorkflowStatus = isOcularAppointment
+    ? resolveOcularVisitStatus(appt)
+    : resolveAppointmentWorkflowStatus(appt);
   const selectedDesignTemplates = appt.selectedDesignTemplates?.length
     ? appt.selectedDesignTemplates
     : appt.selectedDesignTemplateName
@@ -523,8 +527,8 @@ export function AppointmentDetailPage() {
   // Submits every unsubmitted ocular report; the server validates each one and completes the
   // appointment. Submitting the ocular report then sends the project for review.
   const completeOcularVisit = async () => {
-    const pending = (visitReports || []).filter((report) => report.status === 'draft' || report.status === 'returned');
-    if (!pending.length) {
+    const pending = readyOcularReports(visitReports, id || '');
+    if (reportsFetching || reportsError || !pending.length) {
       toast.error('Create the visit report with the measurements and photos first.');
       return;
     }
@@ -1576,40 +1580,6 @@ export function AppointmentDetailPage() {
         </Card>
       )}
 
-      {/* Staff: measurements already recorded on the project, to verify during the ocular visit */}
-      {!isCustomer && isOcularAppointment && appt.linkedProject?.items && appt.linkedProject.items.length > 0 && (
-        <Card className="rounded-xl border-[#c8c8cd]/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-lg text-[#1d1d1f] dark:text-slate-100">
-              <Ruler className="h-5 w-5 text-[#6e6e73] dark:text-slate-400" />
-              Measurements
-            </CardTitle>
-            <p className="text-sm text-[#6e6e73] dark:text-slate-400">
-              Recorded on project {appt.linkedProject.projectNumber || appt.linkedProject.title || ''}. Verify these on site.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            {appt.linkedProject.items.map((item) => (
-              <div key={item._id} className="space-y-2">
-                {appt.linkedProject!.items!.length > 1 && (
-                  <p className="text-sm font-semibold text-[#3a3a3e] dark:text-slate-200">
-                    {item.title || formatServiceTypeList([], item.serviceType, item.serviceTypeCustom)}
-                  </p>
-                )}
-                <LineItemsEditor
-                  items={item.lineItems}
-                  unit={item.measurementUnit || 'cm'}
-                  onItemsChange={() => {}}
-                  onUnitChange={() => {}}
-                  disabled
-                  showNotes={false}
-                />
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
       {/* Customer / Staff: Read-only view of submitted site details */}
       {appt.siteDetailsStatus === 'submitted' && appt.customerSiteDetails && (
         <Card className="rounded-xl border-[#c8c8cd]/50 shadow-sm">
@@ -2079,7 +2049,7 @@ export function AppointmentDetailPage() {
                 </Link>
               </Button>
             )}
-            {isOcularAppointment && (
+            {isOcularAppointment && canCompleteOcularReport && (
               <Button
                 onClick={() => void completeOcularVisit()}
                 disabled={submitReportMutation.isPending}

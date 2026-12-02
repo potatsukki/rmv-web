@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Banknote, CheckCircle2, Loader2, Wallet } from 'lucide-react';
-import { format } from 'date-fns';
+import { AlertTriangle, Loader2, Wallet } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,8 +10,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FeeBreakdownCard } from '@/components/shared/FeeBreakdownCard';
-import { GcashPayment } from '@/pages/payments/components/GcashPayment';
-import { OnsiteCashDialog } from '@/components/shared/OnsiteCashDialog';
 import {
   usePendingFees,
   useProjectFeeSummary,
@@ -137,7 +134,6 @@ export function DesignFeePanel({
   projectId,
   isCustomer,
   canRecord,
-  canCollectOnSite = false,
 }: {
   projectId: string;
   isCustomer: boolean;
@@ -147,72 +143,14 @@ export function DesignFeePanel({
 }) {
   const { data: summary, isLoading, isError } = useProjectFeeSummary(projectId);
   const [feeToRecord, setFeeToRecord] = useState<FeeToRecord | null>(null);
-  const [collectOpen, setCollectOpen] = useState(false);
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading fee breakdown…</p>;
   if (isError || !summary) return null;
 
-  const designFeePending = summary.designFee.status === 'pending';
-  const acknowledgedAt = summary.designFee.acknowledgedAt;
   const pendingRevisions = summary.revisionFees.items.filter((item) => item.status === 'pending');
 
   return (
     <div className="space-y-3">
-      {designFeePending && (
-        <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>
-                {isCustomer
-                  ? `A non-refundable design fee of ${formatCurrency(summary.designFee.amount)} is due before the blueprint starts. Pay it online below, or in person. It will be deducted from your final payment.`
-                  : canCollectOnSite
-                    ? `Design fee of ${formatCurrency(summary.designFee.amount)} is unpaid. The blueprint cannot start until it is paid. If the customer pays you in cash, record it here.`
-                    : `Design fee of ${formatCurrency(summary.designFee.amount)} is unpaid. The blueprint cannot start until it is paid.`}
-              </p>
-            </div>
-            {canCollectOnSite && !canRecord && (
-              <Button
-                type="button"
-                size="sm"
-                className="shrink-0"
-                onClick={() => setCollectOpen(true)}
-              >
-                <Banknote className="mr-2 h-4 w-4" />
-                Collect Design Fee (Cash)
-              </Button>
-            )}
-            {canRecord && (
-              <Button
-                type="button"
-                size="sm"
-                className="shrink-0"
-                onClick={() => setFeeToRecord({
-                  kind: 'design', projectId, amount: summary.designFee.amount, customerAcknowledged: Boolean(acknowledgedAt),
-                })}
-              >
-                <Wallet className="mr-2 h-4 w-4" />
-                Record Design Fee
-              </Button>
-            )}
-          </div>
-          {acknowledgedAt ? (
-            <p className="flex items-center gap-2 text-xs">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Customer acknowledged the fee is non-refundable on {format(new Date(acknowledgedAt), 'MMM d, yyyy h:mm a')}.
-            </p>
-          ) : isCustomer ? null : (
-            <p className="text-xs">The customer has not confirmed the non-refundable notice in the app yet.</p>
-          )}
-          {isCustomer && (
-            <GcashPayment
-              target={{ stageId: `design-fee-${projectId}` }}
-              requireNonRefundableAck={!acknowledgedAt}
-              nonRefundableNotice={`I understand the ${formatCurrency(summary.designFee.amount)} design fee is non-refundable once paid.`}
-            />
-          )}
-        </div>
-      )}
       {pendingRevisions.map((item) => (
         <div
           key={item.blueprintId}
@@ -242,13 +180,6 @@ export function DesignFeePanel({
         </div>
       ))}
       <FeeBreakdownCard summary={summary} />
-      {canCollectOnSite && designFeePending && (
-        <OnsiteCashDialog
-          target={{ kind: 'design', projectId, amount: summary.designFee.amount, customerAcknowledged: Boolean(acknowledgedAt) }}
-          open={collectOpen}
-          onOpenChange={setCollectOpen}
-        />
-      )}
       {canRecord && feeToRecord && (
         <RecordFeeDialog
           fee={feeToRecord}
@@ -299,9 +230,8 @@ function FeeRow({
 export function DesignFeeQueue() {
   const { data, isLoading } = usePendingFees();
   const [feeToRecord, setFeeToRecord] = useState<FeeToRecord | null>(null);
-  const designFees = data?.designFees || [];
   const revisionFees = data?.revisionFees || [];
-  const isEmpty = !designFees.length && !revisionFees.length;
+  const isEmpty = !revisionFees.length;
 
   return (
     <Card>
@@ -313,25 +243,9 @@ export function DesignFeeQueue() {
         {isLoading ? (
           <p className="text-sm text-muted-foreground">Loading fees…</p>
         ) : isEmpty ? (
-          <p className="text-sm text-muted-foreground">No pending design or revision fees.</p>
+          <p className="text-sm text-muted-foreground">No pending revision fees.</p>
         ) : (
           <>
-            {designFees.map((project) => (
-              <FeeRow
-                key={`design-${project._id}`}
-                title={project.title}
-                subtitle={[project.projectNumber, customerName(project.customerId)].filter(Boolean).join(' · ')}
-                amount={project.designFee.amount}
-                badge="Design fee"
-                onRecord={() => setFeeToRecord({
-                  kind: 'design',
-                  projectId: project._id,
-                  amount: project.designFee.amount,
-                  customerAcknowledged: Boolean(project.designFee.acknowledgedAt),
-                  title: project.title,
-                })}
-              />
-            ))}
             {revisionFees.map((item) => (
               <FeeRow
                 key={`revision-${item.blueprintId}`}

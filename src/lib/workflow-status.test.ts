@@ -6,9 +6,29 @@ import {
   isInitialPaymentVerified,
   resolveAppointmentStatusGroup,
   resolveAppointmentWorkflowStatus,
+  resolveOcularVisitStatus,
   resolvePaymentWorkflowStatus,
   resolveProjectWorkflowStatus,
 } from './workflow-status';
+
+describe('resolveOcularVisitStatus (an ocular visit never shows "Appointed")', () => {
+  it.each([
+    [AppointmentStatus.CONFIRMED, 'for_ocular', 'For Ocular'],
+    [AppointmentStatus.PREPARING, 'for_ocular', 'For Ocular'],
+    [AppointmentStatus.ON_THE_WAY, 'on_the_way', 'On The Way'],
+    [AppointmentStatus.ARRIVED_AT_SITE, 'arrived_at_site', 'Arrived at Site'],
+    [AppointmentStatus.IN_PROGRESS, 'in_progress', 'Site Visit in Progress'],
+    [AppointmentStatus.COMPLETED, 'appointment_completed', 'Completed'],
+    [AppointmentStatus.NO_SHOW, 'no_show', 'No Show'],
+  ])('%s → %s', (status, key, label) => {
+    const ocular = { status, type: 'ocular', salesStaffId: 'sales-1' };
+    expect(resolveOcularVisitStatus(ocular)).toMatchObject({ key, label });
+    // Filters still see the visit as Appointed until it finishes.
+    if (!resolveAppointmentWorkflowStatus(ocular).isTerminal) {
+      expect(resolveAppointmentWorkflowStatus(ocular).key).toBe('appointment_confirmed');
+    }
+  });
+});
 
 describe('project status', () => {
   it.each(['requested', 'confirmed', 'in_progress', 'completed', undefined])(

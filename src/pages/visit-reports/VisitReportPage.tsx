@@ -64,6 +64,7 @@ import {
 } from '@/lib/constants';
 import type { LineItem, ServiceSpecifications, SiteConditions, VisitReport } from '@/lib/types';
 import { getDesignTemplatePlaceholderImage } from '@/lib/design-templates';
+import { getIncompleteOcularFields } from '@/lib/ocular-report-readiness';
 import { getServiceSpecificationSchema, hasMeaningfulSpecifications, mergeSpecificationsWithDefaults, normalizeServiceSpecifications, visitReportHasMeasurements } from '@/lib/service-specifications';
 import { consultationAttendanceLabel, consultationClosedAtLabel, getNextConsultationAttendanceBoundary } from '@/lib/consultation-attendance';
 
@@ -89,10 +90,6 @@ function rawId(field: unknown): string {
   return String(field);
 }
 
-function isNonEmptyString(value?: string | null) {
-  return Boolean(value?.trim());
-}
-
 function resolveVisitType(
   reportVisitType?: string,
   appointmentType?: string,
@@ -102,81 +99,6 @@ function resolveVisitType(
   return reportVisitType || '';
 }
 
-function getIncompleteOcularFields(report: {
-  actualVisitDateTime?: string;
-  lineItems?: LineItem[];
-  measurements?: {
-    length?: number;
-    width?: number;
-    height?: number;
-    area?: number;
-    thickness?: number;
-    raw?: string;
-  };
-  siteConditions?: SiteConditions;
-  materials?: string;
-  finishes?: string;
-  preferredDesign?: string;
-  specifications?: ServiceSpecifications;
-  photoKeys?: string[];
-  initialDesignKeys?: string[];
-  initialDesignNotes?: string;
-  selectedDesignTemplateId?: string;
-  selectedDesignTemplateName?: string;
-  selectedDesignTemplateImageUrl?: string;
-}) {
-  const missing: string[] = [];
-
-  if (!isNonEmptyString(report.actualVisitDateTime)) {
-    missing.push('actual visit date and time');
-  }
-
-  const lineItems = report.lineItems || [];
-  const hasSpecMeasurements = hasMeaningfulSpecifications(report.specifications, 'measurements');
-  if (lineItems.length > 0 && !hasSpecMeasurements) {
-    lineItems.forEach((item, index) => {
-      const isComplete = isNonEmptyString(item.label)
-        && item.quantity >= 1
-        && item.length != null
-        && item.width != null
-        && item.height != null
-        && item.thickness != null
-        && item.area != null
-        && isNonEmptyString(item.notes);
-
-      if (!isComplete) {
-        missing.push(`complete measurement details for line item ${index + 1}`);
-      }
-    });
-  } else {
-    const legacy = report.measurements;
-    const hasCompleteLegacyMeasurements = Boolean(
-      legacy
-      && legacy.length != null
-      && legacy.width != null
-      && legacy.height != null
-      && legacy.thickness != null
-      && legacy.area != null
-      && isNonEmptyString(legacy.raw),
-    );
-
-    if (!hasCompleteLegacyMeasurements && !hasSpecMeasurements) {
-      missing.push('at least one complete measurement item');
-    }
-  }
-
-  if (!hasMeaningfulSpecifications(report.specifications, 'siteConditions')) {
-    if (!isNonEmptyString(report.siteConditions?.environment)) missing.push('site environment');
-    if (!isNonEmptyString(report.siteConditions?.floorType)) missing.push('floor type');
-    if (!isNonEmptyString(report.siteConditions?.wallMaterial)) missing.push('wall material');
-    if (!isNonEmptyString(report.siteConditions?.accessNotes)) missing.push('access notes');
-    if (!isNonEmptyString(report.siteConditions?.obstaclesOrConstraints)) missing.push('obstacles or constraints');
-  }
-
-  if ((report.photoKeys?.length || 0) === 0) missing.push('site photos');
-
-  return [...new Set(missing)];
-}
 
 function formatIncompleteOcularMessage(missingFields: string[]) {
   return `You have not yet provided information on: ${missingFields.join(', ')}.`;

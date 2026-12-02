@@ -8,6 +8,7 @@ import { useSubmitVisitReport, useVisitReportsByAppointment } from '@/hooks/useV
 import { AppointmentStatus } from '@/lib/constants';
 import type { Appointment } from '@/lib/types';
 import { extractErrorMessage } from '@/lib/utils';
+import { readyOcularReports } from '@/lib/ocular-report-readiness';
 
 const SITE_REQUIRED = 'Customer map pin and complete site address are required before starting the ocular visit.';
 const primaryClass = 'rounded-xl [background-image:none] bg-[#1d1d1f] text-white hover:bg-[#2d2d2f] dark:border dark:border-[#39577a] dark:[background-image:none] dark:bg-[#21364f] dark:text-[#e3efff] dark:shadow-[0_12px_24px_rgba(19,47,79,0.24)] dark:hover:bg-[#294465]';
@@ -26,7 +27,8 @@ export function ProjectOcularVisitActions({ appointment }: { appointment: Appoin
   const submitReport = useSubmitVisitReport();
   const status = appointment.status as string;
   const showReport = REPORT_STATUSES.includes(status);
-  const { data: visitReports } = useVisitReportsByAppointment(showReport ? appointment._id : '');
+  const { data: visitReports, isFetching: reportsFetching, isError: reportsError } = useVisitReportsByAppointment(showReport ? appointment._id : '');
+  const canCompleteReport = !reportsFetching && !reportsError && readyOcularReports(visitReports, appointment._id).length > 0;
   const hasSite = Boolean(
     appointment.customerLocation
     && Number.isFinite(appointment.customerLocation.lat)
@@ -45,8 +47,8 @@ export function ProjectOcularVisitActions({ appointment }: { appointment: Appoin
   };
 
   const completeVisit = async () => {
-    const pending = (visitReports || []).filter((report) => report.status === 'draft' || report.status === 'returned');
-    if (!pending.length) {
+    const pending = readyOcularReports(visitReports, appointment._id);
+    if (reportsFetching || reportsError || !pending.length) {
       toast.error('Create the visit report with the measurements and photos first.');
       return;
     }
@@ -83,7 +85,7 @@ export function ProjectOcularVisitActions({ appointment }: { appointment: Appoin
           </Link>
         </Button>
       )}
-      {status === AppointmentStatus.IN_PROGRESS && (
+      {status === AppointmentStatus.IN_PROGRESS && canCompleteReport && (
         <Button type="button" onClick={() => void completeVisit()} disabled={submitReport.isPending}
           className="rounded-xl [background-image:none] bg-emerald-600 text-white hover:bg-emerald-500 dark:[background-image:none] dark:bg-[#1f7a5b] dark:hover:bg-[#2aa77c]">
           {submitReport.isPending
