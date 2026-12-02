@@ -1,16 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Car, CheckCircle2, Loader2 } from 'lucide-react';
+import { CalendarDays, Car, Loader2, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAvailableSlots } from '@/hooks/useAppointments';
+import { useAvailableDays, useAvailableSlots } from '@/hooks/useAppointments';
 import { useScheduleProjectOcular } from '@/hooks/useProjects';
-import { fetchSalesStaffLookup } from '@/hooks/useUsers';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
 import { cn, extractErrorMessage } from '@/lib/utils';
 import { conflictForSelection, getCustomerScheduleConflict, type CustomerScheduleConflict } from '@/lib/schedule-conflict';
@@ -74,6 +73,17 @@ function dateAfter(dateStr: string, days: number) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+/** yyyy-MM-dd → local Date (midnight). */
+function ymdToDate(dateStr: string) {
+  const [year = 0, month = 1, day = 1] = dateStr.slice(0, 10).split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** Local Date → yyyy-MM-dd. */
+function dateToYmd(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function formatLongDate(dateStr: string) {
   const [year = 0, month = 1, day = 1] = dateStr.split('-').map(Number);
   return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -85,17 +95,18 @@ interface ScheduleOcularDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Consultation date (yyyy-MM-dd); the ocular must be at least 3 days after it. */
   consultationDate?: string;
-  /** The project's sales staff: picked by default when free at the chosen date and time. */
+  /** The project's sales staff: the one who handled the customer always takes the ocular visit. */
   salesStaffId?: string;
+  salesStaffName?: string;
 }
 
 /** Sales staff schedules the ocular visit agreed face-to-face with the customer. */
-export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultationDate, salesStaffId }: ScheduleOcularDialogProps) {
+export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultationDate, salesStaffId, salesStaffName }: ScheduleOcularDialogProps) {
   const scheduleOcular = useScheduleProjectOcular();
   const { consultationDay, consultationMinDate, minDate } = ocularMinDate(consultationDate);
+  const staffName = salesStaffName?.trim() || 'The project sales staff';
   const [date, setDate] = useState('');
   const [slotCode, setSlotCode] = useState('');
-  const [selectedStaffId, setSelectedStaffId] = useState('');
   const [sitePin, setSitePin] = useState<MapPoint | null>(null);
   const [siteAddress, setSiteAddress] = useState('');
   const [fee, setFee] = useState<OcularFeePreview | null>(null);
@@ -107,30 +118,19 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
   // The pinned site's route: with it, staff are only busy from preparing at the shop until back
   // (travel + traffic allowance + 1.5 hr on site). Before a pin, an ocular visit holds the whole day.
   const route = fee ? { travelMinutes: Math.ceil(fee.route.durationMinutes), distanceKm: fee.route.distanceKm } : undefined;
-  // A time is offered when any sales staff member is free; the list below shows who.
-  const slots = useAvailableSlots(open ? date : '', 'ocular', { route });
-  const staff = useQuery({
-    queryKey: ['users', 'sales-staff', 'ocular', date, slotCode, route?.travelMinutes ?? '', route?.distanceKm ?? ''],
-    // Anyone with an appointment during the visit's busy time is disabled with the reason.
-    queryFn: () => fetchSalesStaffLookup({ date, slotCode, appointmentType: 'ocular', ...route }),
-    enabled: open && !!date && !!slotCode,
-    staleTime: 0,
-  });
-  const staffList = staff.data;
-  const selectedStaff = staffList?.find((member) => member._id === selectedStaffId);
+  // Only times when the project's own sales staff and its customer are both free are offered.
+  const slots = useAvailableSlots(open ? date : '', 'ocular', { route, salesStaffId, projectId });
+  // Calendar colors for the shown month, from the same availability: red = no free time, yellow = others taken.
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => minDate.slice(0, 7));
+  const days = useAvailableDays(calendarMonth, 'ocular', { route, salesStaffId, projectId, enabled: open });
+  const monthDays = days.data?.month === calendarMonth ? days.data.days : [];
+  const dayStatus = new Map(monthDays.map((day) => [day.date, day.status]));
+  const fullDays = monthDays.filter((day) => day.status === 'full').map((day) => ymdToDate(day.date));
+  const partialDays = monthDays.filter((day) => day.status === 'partial').map((day) => ymdToDate(day.date));
   // The server's schedule for the picked time (prep, leave, measuring, back), and any one of them for the traffic note.
   const selectedSchedule = slotCode ? fee?.ocularSchedules?.[slotCode] : undefined;
   const anySchedule = fee?.ocularSchedules ? Object.values(fee.ocularSchedules)[0] : undefined;
-
-  // Keep the chosen person while they stay free; otherwise fall back to the project's own staff.
-  useEffect(() => {
-    if (!staffList) return;
-    setSelectedStaffId((current) => {
-      const isFree = (id: string) => staffList.some((member) => member._id === id && member.assignmentEligible !== false);
-      if (current && isFree(current)) return current;
-      return salesStaffId && isFree(salesStaffId) ? salesStaffId : '';
-    });
-  }, [staffList, salesStaffId]);
 
   useEffect(() => {
     if (!sitePin) {
@@ -175,11 +175,6 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
       toast.error('Select an available ocular visit time.');
       return;
     }
-    // If the list could not load, the server falls back to the project's own sales staff.
-    if (staff.isSuccess && !selectedStaffId) {
-      toast.error('Select the sales staff who will take the ocular visit.');
-      return;
-    }
     if (!sitePin) {
       toast.error('Pin the project site location.');
       return;
@@ -191,7 +186,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
         slotCode,
         customerLocation: sitePin,
         formattedAddress: siteAddress || undefined,
-        salesStaffId: selectedStaffId || undefined,
+        salesStaffId: salesStaffId || undefined,
       });
       toast.success('Ocular visit scheduled.');
       onOpenChange(false);
@@ -206,22 +201,55 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Schedule Ocular Visit</DialogTitle>
-          <DialogDescription>Enter the ocular visit date, time, staff, and project site agreed with the customer.</DialogDescription>
+          <DialogDescription>Enter the ocular visit date, time, and project site agreed with the customer.</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="schedule-ocular-date">Ocular Visit Date</Label>
-            <Input
-              id="schedule-ocular-date"
-              type="date"
-              min={minDate}
-              value={date}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setSlotCode('');
-              }}
-            />
+            <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  id="schedule-ocular-date"
+                  type="button"
+                  variant="outline"
+                  className={cn('h-11 w-full justify-between font-normal', !date && 'text-muted-foreground')}
+                >
+                  {date ? formatLongDate(date) : 'Select a date'}
+                  <CalendarDays className="h-4 w-4 opacity-70" aria-hidden="true" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-auto p-0">
+                <Calendar
+                  mode="single"
+                  selected={date ? ymdToDate(date) : undefined}
+                  onSelect={(day) => {
+                    if (!day) return;
+                    setDate(dateToYmd(day));
+                    setSlotCode('');
+                    setCalendarOpen(false);
+                  }}
+                  month={ymdToDate(`${calendarMonth}-01`)}
+                  onMonthChange={(next) => setCalendarMonth(dateToYmd(next).slice(0, 7))}
+                  startMonth={ymdToDate(`${minDate.slice(0, 7)}-01`)}
+                  disabled={(day) => {
+                    const ymd = dateToYmd(day);
+                    const status = dayStatus.get(ymd);
+                    return ymd < minDate || status === 'closed' || status === 'full';
+                  }}
+                  modifiers={{ full: fullDays, partial: partialDays }}
+                  modifiersClassNames={{
+                    full: '!opacity-100 [&>button]:bg-red-500/15 [&>button]:text-red-600 dark:[&>button]:text-red-400',
+                    partial: '[&>button]:bg-amber-400/20 [&>button]:text-amber-700 dark:[&>button]:text-amber-300',
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" />Fully booked</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Has other schedules</span>
+                  {days.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="Checking days" />}
+                </div>
+              </PopoverContent>
+            </Popover>
             {consultationMinDate && (
               <p className="text-xs text-muted-foreground">
                 Earliest date: {formatLongDate(minDate)} (at least {OCULAR_MIN_DAYS_AFTER_CONSULTATION} days after the consultation on {formatLongDate(consultationDay)})
@@ -243,9 +271,9 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
             {date && slots.isError && <p className="text-xs text-destructive">{extractErrorMessage(slots.error, 'Unable to load slots for this date.')}</p>}
             {date && !slots.isLoading && slots.data?.slots.every((slot) => !slot.available) && (
               <p className="text-xs text-destructive">
-                No sales staff is free for an ocular visit on this date.{' '}
+                No free time on this date for {staffName} and the customer.{' '}
                 {route
-                  ? 'Each time needs the staff free from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site), so choose another date.'
+                  ? 'Each time needs them free from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site), so choose another date.'
                   : 'Until the site is pinned, an ocular visit needs a staff member’s whole day. Pin the site below to see more times, or choose another date.'}
               </p>
             )}
@@ -253,58 +281,15 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
           {visibleConflict && <ScheduleConflictAlert conflict={visibleConflict} className="sm:col-span-2" />}
 
           <div className="space-y-2 sm:col-span-2">
-            <div>
-              <Label id="schedule-ocular-staff-label">Ocular Staff</Label>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Who will go to the project site. The project stays with its own sales staff. The visit keeps them busy from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site), so anyone with an appointment in that time can&apos;t take it; other times that day stay open.
-                {!route && ' Pin the site below to see who is free at this time.'}
-              </p>
+            <Label>Ocular Staff</Label>
+            <div className="flex items-center gap-3 rounded-lg border bg-background p-3">
+              <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="text-sm font-medium">{salesStaffName?.trim() || 'Project sales staff'}</span>
             </div>
-            {!date || !slotCode ? (
-              <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">Select the date and time first to see who is available.</p>
-            ) : staff.isLoading ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Checking who is available…</p>
-            ) : staff.isError ? (
-              <p className="text-xs text-destructive">Unable to load the sales staff list. The project&apos;s own sales staff will take the visit.</p>
-            ) : !staffList?.length ? (
-              <p className="text-xs text-destructive">No sales staff found.</p>
-            ) : (
-              <div role="radiogroup" aria-labelledby="schedule-ocular-staff-label" className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                {staffList.map((member) => {
-                  const eligible = member.assignmentEligible !== false;
-                  const selected = selectedStaffId === member._id;
-                  return (
-                    <button
-                      key={member._id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={!eligible}
-                      onClick={() => setSelectedStaffId(member._id)}
-                      className={cn(
-                        'flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors',
-                        selected ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted',
-                        !eligible && 'cursor-not-allowed opacity-60 hover:bg-background',
-                      )}
-                    >
-                      <span className={cn('h-2 w-2 shrink-0 rounded-full', eligible ? 'bg-emerald-500' : 'bg-slate-400')} aria-hidden="true" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                          {member.firstName} {member.lastName}
-                          {member._id === salesStaffId && (
-                            <span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Project staff</span>
-                          )}
-                        </span>
-                        <span className={cn('block text-xs', eligible ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}>
-                          {eligible ? 'Available' : member.assignmentBlockedReason || 'Unavailable'}
-                        </span>
-                      </span>
-                      {selected && <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <p className="text-xs text-muted-foreground">
+              The sales staff who handled this project takes the ocular visit. Times when they or the customer already have an appointment or ocular visit are not shown.
+              {!route && ' Pin the site below to see more times.'}
+            </p>
           </div>
 
           <div className="space-y-3 sm:col-span-2">
@@ -344,7 +329,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                   {selectedSchedule && (
                     <>
                       <p className="mt-2 text-xs font-medium">
-                        {selectedStaff ? `${selectedStaff.firstName} ${selectedStaff.lastName}` : 'The ocular staff'}&apos;s schedule:
+                        {staffName}&apos;s schedule:
                       </p>
                       <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                         <li>Prepare at the shop from {selectedSchedule.prepFrom} ({selectedSchedule.prepMinutes} min)</li>

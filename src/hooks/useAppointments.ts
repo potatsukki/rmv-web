@@ -140,17 +140,19 @@ interface AvailableSlotOptions {
   /** Ocular only: the pinned site's route, so only the visit's busy time must be free (else the whole day). */
   route?: { travelMinutes?: number | null; distanceKm?: number | null };
   flow?: 'customer_booking';
+  /** Staff, ocular: the project being scheduled, so its customer's own appointments are left out. */
+  projectId?: string;
 }
 
 export function useAvailableSlots(
   date: string,
   type: string,
-  { salesStaffId, route, flow }: AvailableSlotOptions = {},
+  { salesStaffId, route, flow, projectId }: AvailableSlotOptions = {},
 ) {
   const travelMinutes = route?.travelMinutes ?? undefined;
   const distanceKm = route?.distanceKm ?? undefined;
   return useQuery({
-    queryKey: [...KEYS.slots(date, type), salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', flow ?? ''],
+    queryKey: [...KEYS.slots(date, type), salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', flow ?? '', projectId ?? ''],
     queryFn: async () => {
       const { data } = await api.get<
         ApiResponse<{ date: string; slots: { slotCode: SlotCode; time: string; available: boolean; remaining: number; blocked: boolean; customerBooked?: boolean; customerBooking?: CustomerSlotBooking }[] }>
@@ -160,6 +162,7 @@ export function useAvailableSlots(
           type,
           ...(flow ? { flow } : {}),
           ...(salesStaffId ? { salesStaffId } : {}),
+          ...(projectId ? { projectId } : {}),
           ...(travelMinutes != null ? { travelMinutes: Math.ceil(travelMinutes), ...(distanceKm != null ? { distanceKm } : {}) } : {}),
         },
       });
@@ -169,6 +172,37 @@ export function useAvailableSlots(
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
+  });
+}
+
+export type AvailableDayStatus = 'closed' | 'full' | 'partial' | 'open';
+export interface AvailableDay { date: string; status: AvailableDayStatus; available: number; total: number }
+
+/** Staff date pickers: every day of `month` (yyyy-MM) as closed, full, partial (others taken) or open. */
+export function useAvailableDays(
+  month: string,
+  type: string,
+  { salesStaffId, route, projectId, enabled = true }: Omit<AvailableSlotOptions, 'flow'> & { enabled?: boolean } = {},
+) {
+  const travelMinutes = route?.travelMinutes ?? undefined;
+  const distanceKm = route?.distanceKm ?? undefined;
+  return useQuery({
+    queryKey: ['appointments', 'slot-days', month, type, salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', projectId ?? ''],
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<{ month: string; days: AvailableDay[] }>>('/appointments/slots/days', {
+        params: {
+          month,
+          type,
+          ...(salesStaffId ? { salesStaffId } : {}),
+          ...(projectId ? { projectId } : {}),
+          ...(travelMinutes != null ? { travelMinutes: Math.ceil(travelMinutes), ...(distanceKm != null ? { distanceKm } : {}) } : {}),
+        },
+      });
+      return data.data;
+    },
+    enabled: enabled && !!month && !!type,
+    staleTime: 0,
+    placeholderData: (previous) => previous,
   });
 }
 

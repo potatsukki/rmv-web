@@ -1658,6 +1658,7 @@ export function ProjectDetailPage() {
           onViewOcular={() => navigate(`/appointments/${project.ocularAppointmentId}`)}
           consultationDate={consultationAppointment.data?.date}
           salesStaffId={currentSalesStaffId || undefined}
+          salesStaffName={project.salesStaffName || currentSalesStaffName || undefined}
           ocularVisit={ocularAppointment.data ? {
             staffName: ocularAppointment.data.salesStaffId && typeof ocularAppointment.data.salesStaffId !== 'string'
               ? `${ocularAppointment.data.salesStaffId.firstName} ${ocularAppointment.data.salesStaffId.lastName}`.trim()

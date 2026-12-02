@@ -34,6 +34,7 @@ interface ProjectOcularStepsProps {
   consultationDate?: string;
   /** The project's sales staff: picked by default when scheduling the ocular visit. */
   salesStaffId?: string;
+  salesStaffName?: string;
   /** Staff only: the scheduled visit's staff, schedule, and travel time. */
   ocularVisit?: OcularVisitSummary;
 }
@@ -53,6 +54,7 @@ export function ProjectOcularSteps({
   onViewOcular,
   consultationDate,
   salesStaffId,
+  salesStaffName,
   ocularVisit,
 }: ProjectOcularStepsProps) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -147,6 +149,7 @@ export function ProjectOcularSteps({
           onOpenChange={setScheduleOpen}
           consultationDate={consultationDate}
           salesStaffId={salesStaffId}
+          salesStaffName={salesStaffName}
         />
       )}
 
