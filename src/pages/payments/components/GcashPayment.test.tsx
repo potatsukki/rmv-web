@@ -97,7 +97,8 @@ describe('GcashPayment form (2026-12-01: receipt preview, OCR, live duplicate ch
     });
     const html = render();
     expect(html).toContain('No receipt image attached.');
-    const sections = order(html, ['Official RMV GCash payment QR code', 'Payment Verification Failed', 'Payment Verification History']);
+    // QA 2026-12-03: the rejection and retry sit in the left column, beside the QR; history below.
+    const sections = order(html, ['Payment Verification Failed', 'Official RMV GCash payment QR code', 'Payment Verification History']);
     expect(sections.every((position) => position >= 0)).toBe(true);
     expect([...sections].sort((a, b) => a - b)).toEqual(sections);
     expect(html).toContain('Submit Payment Again');

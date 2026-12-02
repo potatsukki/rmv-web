@@ -1548,7 +1548,7 @@ export function PaymentsPage() {
       </Dialog>
 
       <Dialog open={!!gcashStageId} onOpenChange={(open) => !open && setGcashStageId('')}>
-        <DialogContent className="metal-panel-strong w-[calc(100vw-2rem)] max-w-6xl max-h-[90vh] min-w-0 overflow-y-auto rounded-2xl p-4 sm:p-6 [&>*]:min-w-0">
+        <DialogContent className="metal-panel-strong w-[calc(100vw-2rem)] max-w-5xl max-h-[90vh] min-w-0 overflow-y-auto rounded-2xl p-4 sm:p-6 [&>*]:min-w-0">
           <DialogHeader><DialogTitle>GCash Payment</DialogTitle></DialogHeader>
           {gcashStageId && <GcashPayment key={gcashStageId} target={{ stageId: gcashStageId }} />}
         </DialogContent>
