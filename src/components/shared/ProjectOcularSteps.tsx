@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CalendarClock, CheckCircle2, FileSignature, Info, MapPin } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,8 @@ interface ProjectOcularStepsProps {
   salesStaffName?: string;
   /** Staff only: the scheduled visit's staff, schedule, and travel time. */
   ocularVisit?: OcularVisitSummary;
+  /** The visit steps (On The Way, Arrived at Site, Go to Visit Report), for the staff taking it. */
+  ocularActions?: ReactNode;
 }
 
 /**
@@ -56,6 +58,7 @@ export function ProjectOcularSteps({
   salesStaffId,
   salesStaffName,
   ocularVisit,
+  ocularActions,
 }: ProjectOcularStepsProps) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const ocularScheduled = Boolean(ocularAppointmentId);
@@ -136,6 +139,7 @@ export function ProjectOcularSteps({
                   <MapPin className="h-4 w-4" />
                   View Ocular Visit
                 </Button>
+                {ocularActions}
               </div>
             )}
           </>

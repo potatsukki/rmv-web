@@ -254,6 +254,8 @@ export interface Appointment {
   linkedProject?: {
     _id: string;
     projectNumber?: string;
+    /** The project's own sales staff (runs the ocular visit from the project page). */
+    salesStaffId?: string;
     title?: string;
     /** Ocular visit: measurements already recorded on the project, to verify on site. */
     items?: Array<{

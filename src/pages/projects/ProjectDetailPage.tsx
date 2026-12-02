@@ -35,6 +35,13 @@ import { PhotoUploadGrid } from '@/components/shared/PhotoUploadGrid';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { DesignFeePanel } from '@/components/shared/DesignFeePanel';
 import { ProjectOcularSteps } from '@/components/shared/ProjectOcularSteps';
+import { ProjectOcularVisitActions } from '@/components/shared/ProjectOcularVisitActions';
+
+/** Who takes the ocular visit (the appointment's sales staff id, populated or not). */
+function ocularStaffIdOf(appointment: { salesStaffId?: string | { _id: string } | null }) {
+  const staff = appointment.salesStaffId;
+  return typeof staff === 'string' ? staff : staff?._id;
+}
 import {
   FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, deliveryConflict, fabricatorRecommendation,
   reservationInfo, teamConflict, workloadWarnings,
@@ -1668,6 +1675,9 @@ export function ProjectDetailPage() {
             travelLabel: ocularAppointment.data.ocularSchedule?.travelLabel,
             distanceKm: ocularAppointment.data.distanceKm,
           } : undefined}
+          ocularActions={ocularAppointment.data && user?._id && ocularStaffIdOf(ocularAppointment.data) === user._id
+            ? <ProjectOcularVisitActions appointment={ocularAppointment.data} />
+            : undefined}
         />
       )}
       {isCustomer && project.status === 'submitted' && (

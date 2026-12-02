@@ -317,6 +317,12 @@ export function AppointmentDetailPage() {
     ),
   );
   const canStartOcularProgress = !isOcularAppointment || hasCustomerSiteLocation;
+  // The project's own staff runs its ocular visit (On The Way, Arrived, Visit Report) from the project
+  // page. Someone an agent handed the visit to has no project access, so they keep the buttons here.
+  const runsFromProject = Boolean(
+    isOcularAppointment && appt.linkedProject?.salesStaffId && appt.linkedProject.salesStaffId === user?._id,
+  );
+  const canRunVisitHere = canCompleteAppointment && !runsFromProject;
   const customerSiteLocationRequiredMessage = 'Customer map pin and complete site address are required before starting the ocular visit.';
   const customerCanManageAppointment =
     isCustomer &&
@@ -1930,7 +1936,7 @@ export function AppointmentDetailPage() {
       <div className="flex flex-wrap gap-3">
 
         {/* Sales staff: CONFIRMED → actions */}
-        {canCompleteAppointment && appt.status === AppointmentStatus.CONFIRMED && (
+        {canRunVisitHere && appt.status === AppointmentStatus.CONFIRMED && (
           <>
             {visitReports && visitReports.length > 0 ? (
               <Button
@@ -1975,7 +1981,7 @@ export function AppointmentDetailPage() {
         )}
 
         {/* Sales staff: ON_THE_WAY → Arrived at Site */}
-        {canCompleteAppointment && appt.status === AppointmentStatus.ON_THE_WAY && (
+        {canRunVisitHere && appt.status === AppointmentStatus.ON_THE_WAY && (
           <>
             {visitReports && visitReports.length > 0 ? (
               <Button
@@ -2019,7 +2025,7 @@ export function AppointmentDetailPage() {
         )}
 
         {/* Sales staff: ARRIVED_AT_SITE (older visits; arrival now starts the visit) → Visit Report link */}
-        {canCompleteAppointment && appt.status === AppointmentStatus.ARRIVED_AT_SITE && (
+        {canRunVisitHere && appt.status === AppointmentStatus.ARRIVED_AT_SITE && (
           <>
             {visitReports && visitReports.length > 0 ? (
               <Button
@@ -2048,7 +2054,7 @@ export function AppointmentDetailPage() {
         )}
 
         {/* Sales staff: IN_PROGRESS → Visit Report link */}
-        {canCompleteAppointment && appt.status === AppointmentStatus.IN_PROGRESS && (
+        {canRunVisitHere && appt.status === AppointmentStatus.IN_PROGRESS && (
           <>
             {visitReports && visitReports.length > 0 ? (
               <Button
@@ -2088,7 +2094,7 @@ export function AppointmentDetailPage() {
         )}
 
         {/* Sales staff: COMPLETED → Visit Report link */}
-        {canCompleteAppointment && appt.status === AppointmentStatus.COMPLETED && (
+        {canRunVisitHere && appt.status === AppointmentStatus.COMPLETED && (
           <>
             {visitReports && visitReports.length > 0 ? (
               <Button
