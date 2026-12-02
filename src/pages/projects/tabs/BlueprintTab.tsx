@@ -59,6 +59,7 @@ import {
 } from '@/lib/blueprint-revision';
 import type { Blueprint, BlueprintDraft, DraftDeliveryFee, QuotationComplexity, QuotationInternalCosts } from '@/lib/types';
 import { DeliveryFeeSummary } from './DeliveryFeeSection';
+import { QuotationCostBreakdown } from './QuotationCostBreakdown';
 import { resolveBlueprintWorkflowStatus } from '@/lib/workflow-status';
 
 interface BlueprintTabProps {
@@ -1205,9 +1206,9 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
             <div className="flex items-center gap-2">
               <ShieldCheck className={`h-4 w-4 ${isDark ? 'text-sky-300' : 'text-blue-700'}`} />
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Project Costing</p>
-              <Badge variant="outline" className={isDark ? 'border-amber-300/40 text-amber-200' : 'border-amber-300 text-amber-700'}>Internal Use Only</Badge>
+              <Badge variant="outline" className={isDark ? 'border-sky-300/40 text-sky-200' : 'border-sky-300 text-sky-700'}>Included in Customer Quotation</Badge>
             </div>
-            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List materials and work here. The fixed design fee is added automatically. These amounts are included in the quotation and project payment plan.</p>
+            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List materials, work and fees here. The fixed design fee is added automatically. Customers can view this breakdown once the quotation is sent. These amounts are included in the project payment plan.</p>
           </div>
         </div>
         <div className="mt-4 space-y-3">
@@ -2151,15 +2152,17 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                         </p>
                         <div className="divide-y divide-[color:var(--color-border)]/50 rounded-xl border border-[color:var(--color-border)]/50">
                           {itemBillings.map((item) => (
-                            <div key={item.id} className="flex items-start justify-between gap-3 px-4 py-3">
-                              <div className="min-w-0">
-                                <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[var(--color-card-foreground)]'}`}>{item.label}</p>
-                                {item.blueprint?.quotation?.estimatedDuration && (
-                                  <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>{QUOTATION_COPY.estimatedTimeLabel}: {item.blueprint.quotation.estimatedDuration}</p>
-                                )}
-                                <DeliveryFeeSummary quotation={item.blueprint?.quotation} isDark={isDark} />
+                            <div key={item.id} className="space-y-3 px-4 py-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[var(--color-card-foreground)]'}`}>{item.label}</p>
+                                  {item.blueprint?.quotation?.estimatedDuration && (
+                                    <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>{QUOTATION_COPY.estimatedTimeLabel}: {item.blueprint.quotation.estimatedDuration}</p>
+                                  )}
+                                </div>
+                                <p className={`shrink-0 text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>{formatCurrency(getPayableQuotationTotal(item.blueprint))}</p>
                               </div>
-                              <p className={`shrink-0 text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>{formatCurrency(getPayableQuotationTotal(item.blueprint))}</p>
+                              <QuotationCostBreakdown quotation={item.blueprint?.quotation} isDark={isDark} />
                             </div>
                           ))}
                         </div>
@@ -2175,13 +2178,13 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                     ) : (
                       <>
                         <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
-                          {isCashier ? 'This is the customer-facing quotation retained for finance records.' : 'This billing summary is the customer-facing quotation tied to the approved design.'}
+                          {isCashier ? 'This is the customer-facing quotation retained for finance records.' : 'Materials, work and fees included in your quotation.'}
                         </p>
+                        <QuotationCostBreakdown quotation={bp.quotation} isDark={isDark} />
                         <p className={`text-xs font-medium uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>Total Billing</p>
                         <p className={`mt-1 text-2xl font-bold ${isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}`}>
                           {formatCurrency(getPayableQuotationTotal(bp))}
                         </p>
-                        <DeliveryFeeSummary quotation={bp.quotation} isDark={isDark} />
                         {bp.quotation?.estimatedDuration && (
                           <p className={`mt-1 text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>{QUOTATION_COPY.estimatedTimeLabel}: {bp.quotation.estimatedDuration}</p>
                         )}
