@@ -56,6 +56,7 @@ export function GcashPayment({ target, onQrPhCheckout, requireNonRefundableAck =
   const waiting = data.paymentStatus === 'pending_verification';
   const paid = data.paymentStatus === 'paid';
   const rejected = data.paymentStatus === 'rejected' && !resubmitting;
+  const showImage = !waiting && !paid && method === 'gcash';
   const latest = data.attempts[0];
   const pendingAttempt = data.attempts.find((attempt) => attempt.paymentStatus === 'pending_verification');
   const handleSubmit = async (event: React.FormEvent) => {
@@ -97,17 +98,29 @@ export function GcashPayment({ target, onQrPhCheckout, requireNonRefundableAck =
     finally { setSending(false); }
   };
   return <div className="@container min-w-0 space-y-5 [overflow-wrap:anywhere]">
-    <Card className="metal-panel rounded-2xl"><CardHeader className="p-4 sm:p-6"><CardTitle>Payment</CardTitle></CardHeader>
+    <Card className="metal-panel rounded-2xl"><CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-4 sm:p-6"><CardTitle>Payment</CardTitle><StatusBadge status={data.paymentStatus} /></CardHeader>
       <CardContent className="space-y-5 p-4 pt-0 sm:p-6 sm:pt-0">
-        <div className="flex flex-wrap justify-between gap-3"><div><p className="text-sm text-muted-foreground">Booking / Project Reference</p><p className="font-semibold break-all">{data.reference}</p></div><StatusBadge status={data.paymentStatus} /></div>
+        {/* Layout (QA 2026-12-03): the status sits beside the title. On wide screens the QR or the
+            uploaded receipt starts level with the reference, on the right; the reference, amount and
+            the form (or the rejection and retry) stay on the left. On phones the QR comes before the form. */}
+        <div className={`grid min-w-0 items-start gap-x-6 gap-y-5 ${showImage ? (receipt.state.file ? '@3xl:grid-cols-2' : '@3xl:grid-cols-[minmax(0,1fr)_18rem]') : ''}`}>
+        <div className="min-w-0 space-y-5 @3xl:col-start-1">
+        <div><p className="text-sm text-muted-foreground">Booking / Project Reference</p><p className="font-semibold break-all">{data.reference}</p></div>
         {data.bookingStatus && <p>Booking Status: <span className="capitalize">{data.bookingStatus.replaceAll('_', ' ')}</span></p>}
         {waiting && <div role="status" className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 space-y-2"><h3 className="font-semibold">Payment Submitted</h3><p>Your GCash payment has been submitted and is waiting for verification by the cashier.</p><p>GCash Reference Number: {pendingAttempt?.referenceNumber}</p><p>Amount Submitted: {money(pendingAttempt?.amountPaid || 0)}</p><p>Payment Status: Pending Verification</p></div>}
         {paid && <p role="status" className="font-semibold text-emerald-600 dark:text-emerald-300">Payment Approved · Payment Status: Paid{data.bookingStatus === 'confirmed' ? ' · Booking Confirmed' : ''}</p>}
         {!waiting && !paid && <p className="text-lg font-semibold">Amount to Pay: {money(data.amountRequired)}</p>}
-        {/* Layout (QA 2026-12-03): details + form (or the rejection and retry) on the left, a compact
-            QR or the uploaded receipt on the right, so neither column is left empty. */}
-        {!waiting && !paid && <div className={`grid min-w-0 items-start gap-6 ${method === 'gcash' ? (receipt.state.file ? '@3xl:grid-cols-2' : '@3xl:grid-cols-[minmax(0,1fr)_18rem]') : ''}`}>
-          <div className="min-w-0 space-y-5">
+        </div>
+        {showImage && <aside aria-label="GCash payment image" className={`min-w-0 rounded-xl border bg-muted/20 p-3 sm:p-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 ${receipt.state.file ? 'order-last @3xl:order-none' : ''}`}>
+            {receipt.state.file ? <GcashReceiptPreview form={receipt} /> : <figure className="flex flex-col items-center gap-3">
+              <figcaption className="text-center text-sm font-semibold">RMV payment QR code (scan this to pay)</figcaption>
+              {qr.url && <img src={qr.url} alt="Official RMV GCash payment QR code" className="aspect-square w-full max-w-64 rounded-xl bg-white p-2 object-contain" />}
+              {qr.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading RMV payment QR code.</p>}
+              {qr.error && <p className="text-sm text-destructive">QR could not load. Please retry or use the configured GCash number.</p>}
+              {!data.settings.qrCodeKey && <p className="text-center text-sm text-muted-foreground">Use the GCash number in the payment details to pay RMV.</p>}
+            </figure>}
+          </aside>}
+        {!waiting && !paid && <div className="min-w-0 space-y-5 @3xl:col-start-1">
           {method === 'gcash' && <div className="space-y-1 rounded-xl border bg-muted/20 p-4 text-sm [overflow-wrap:anywhere]"><h3 className="font-bold">Pay RMV with GCash</h3><p>Merchant: {data.merchant}</p>{data.settings.accountName && <p>Account Name: {data.settings.accountName}</p>}{data.settings.accountNumber && <p>GCash Number: <span className="font-semibold">{data.settings.accountNumber}</span></p>}{!configured && <p className="text-amber-600 dark:text-amber-300">RMV GCash information has not been configured. Please contact RMV or pay in person.</p>}</div>}
           {rejected && <section aria-labelledby="gcash-rejection-heading" className="space-y-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 [overflow-wrap:anywhere]"><div role="status" className="space-y-1"><h3 id="gcash-rejection-heading" className="font-semibold">Payment Verification Failed</h3><p className="text-sm">Reason: {latest?.rejectionReason || latest?.declineReason}</p><p className="text-sm text-muted-foreground">Pay again or check your receipt, then submit the correct reference number.</p></div><Button onClick={() => setResubmitting(true)} className="h-auto min-h-10 whitespace-normal">Submit Payment Again</Button></section>}
           {!rejected && <form onSubmit={handleSubmit} className="space-y-4">
@@ -121,17 +134,8 @@ export function GcashPayment({ target, onQrPhCheckout, requireNonRefundableAck =
           <Button type="submit" disabled={sending || (method === 'gcash' && (!configured || Boolean(receipt.blockReason))) || (requireNonRefundableAck && !nonRefundableAck)} className="h-auto min-h-10 w-full whitespace-normal sm:w-auto">{sending ? (method === 'qrph' ? 'Opening QR Ph…' : 'Submitting…') : method === 'qrph' ? 'Pay with QR Ph' : 'Submit Payment for Verification'}</Button>
           <p className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">{inPersonPaymentNote(target)}</p>
           </form>}
-          </div>
-          {method === 'gcash' && <aside aria-label="GCash payment image" className={`min-w-0 rounded-xl border bg-muted/20 p-3 sm:p-4 ${!receipt.state.file ? 'row-start-1 @3xl:col-start-2' : ''}`}>
-            {receipt.state.file ? <GcashReceiptPreview form={receipt} /> : <figure className="flex flex-col items-center gap-3">
-              <figcaption className="text-center text-sm font-semibold">RMV payment QR code (scan this to pay)</figcaption>
-              {qr.url && <img src={qr.url} alt="Official RMV GCash payment QR code" className="aspect-square w-full max-w-64 rounded-xl bg-white p-2 object-contain" />}
-              {qr.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading RMV payment QR code.</p>}
-              {qr.error && <p className="text-sm text-destructive">QR could not load. Please retry or use the configured GCash number.</p>}
-              {!data.settings.qrCodeKey && <p className="text-center text-sm text-muted-foreground">Use the GCash number in the payment details to pay RMV.</p>}
-            </figure>}
-          </aside>}
-        </div>}
+          </div>}
+        </div>
         {!waiting && !paid && method === 'gcash' && <details className="rounded-xl border p-4 text-sm">
           <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">How to pay with GCash</summary>
           <ol className="mt-3 list-decimal space-y-1 pl-5 text-muted-foreground">

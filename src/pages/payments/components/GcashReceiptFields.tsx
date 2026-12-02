@@ -153,7 +153,7 @@ export function GcashReceiptPreview({ form }: { form: GcashReceiptForm }) {
 
   return (
     <figure className="min-w-0 space-y-2">
-      <figcaption className="text-sm font-semibold">{RECEIPT_LABEL}</figcaption>
+      <figcaption className="text-center text-sm font-semibold">{RECEIPT_LABEL}</figcaption>
       {state.previewFailed ? (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200">
           <ImageOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
