@@ -52,13 +52,13 @@ import {
   type BlueprintTabDraftCache,
 } from '@/lib/blueprint-draft-cache';
 import { QUOTATION_COPY } from '@/lib/quotation-copy';
-import { withDesignFeeCosting } from '@/lib/design-fee-costing';
+import { isDesignFeeRow, withDesignFeeCosting, withFixedDesignFee } from '@/lib/design-fee-costing';
 import { submitLatestBlueprintDraft } from '@/lib/blueprint-draft-submission';
 import {
   DEFAULT_FREE_REVISIONS, EMPTY_DRAFT_DELIVERY_FEE, getBlueprintDraftChanges, getRevisionAllowance, getRevisionQuotation,
 } from '@/lib/blueprint-revision';
 import type { Blueprint, BlueprintDraft, DraftDeliveryFee, QuotationComplexity, QuotationInternalCosts } from '@/lib/types';
-import { DeliveryFeeSection, DeliveryFeeSummary } from './DeliveryFeeSection';
+import { DeliveryFeeSummary } from './DeliveryFeeSection';
 import { resolveBlueprintWorkflowStatus } from '@/lib/workflow-status';
 
 interface BlueprintTabProps {
@@ -592,6 +592,9 @@ function FilePreviewThumb({
   );
 }
 
+/** No delivery fee on new quotations (the Transport / Delivery section was removed). */
+const NO_DELIVERY_FEE: DraftDeliveryFee = { ...EMPTY_DRAFT_DELIVERY_FEE, enabled: false };
+
 export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: BlueprintTabProps) {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -760,9 +763,9 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   const [quotValidityDays, setQuotValidityDays] = useState('30');
   const [quotSystemDuration, setQuotSystemDuration] = useState('');
   const [quotWorkingDays, setQuotWorkingDays] = useState('');
-  const [quotDeliveryFee, setQuotDeliveryFee] = useState<DraftDeliveryFee>({ ...EMPTY_DRAFT_DELIVERY_FEE });
-  // Billed delivery amount reported by DeliveryFeeSection (the engineer's typed third-party estimate).
-  const [quotDeliveryAmount, setQuotDeliveryAmount] = useState(0);
+  // Transport / Delivery was removed from the costing form (user decision 2026-12-02): new
+  // quotations carry no delivery fee. Old quotations still show theirs (DeliveryFeeSummary).
+  const quotDeliveryFee = NO_DELIVERY_FEE;
   const [quotInitialized, setQuotInitialized] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const draftCacheKey = useMemo(
@@ -775,7 +778,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     () => quotMaterialCosts.reduce((sum, item) => sum + asMoney(item.amount), 0),
     [quotMaterialCosts],
   );
-  const quotDeliveryBilled = quotDeliveryFee.enabled ? quotDeliveryAmount : 0;
+  const quotDeliveryBilled = 0;
   const quotGrandTotal = quotSubtotal + quotDeliveryBilled;
   const quotEstimatedDuration = quotSystemDuration;
   const resolvedPreviewUrl = previewFile?.key?.startsWith('http') ? previewFile.key : previewFileUrl;
@@ -859,7 +862,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     setQuotValidityDays(cached.quotValidityDays);
     setQuotSystemDuration(cached.quotSystemDuration);
     setQuotWorkingDays(cached.quotWorkingDays);
-    setQuotDeliveryFee(cached.quotDeliveryFee ?? { ...EMPTY_DRAFT_DELIVERY_FEE });
     setPreviewFile(null);
     lastSavedQuotation.current = emptyQuotation;
     setQuotInitialized(false);
@@ -945,7 +947,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
         setQuotValidityDays(nextQuotation.validityDays || '30');
         setQuotSystemDuration(nextQuotation.systemEstimatedDuration);
         setQuotWorkingDays(nextQuotation.workingDays);
-        setQuotDeliveryFee(savedQuotation.deliveryFee ?? { ...EMPTY_DRAFT_DELIVERY_FEE });
       } else if (isCostingMode && firstCostingItem && !isRevisionRequested && !blueprint?.quotation) {
         setQuotMaterialCosts((items) => items.some((item) => item.material.trim() || item.amount)
           ? items
@@ -955,6 +956,14 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       setQuotInitialized(true);
     }
   }, [blueprint, costingServiceType, dbDraft, isBlueprintPending, isRevisionRequested, projectItemId, quotInitialized, project?._id, isCostingMode, firstCostingItem, suggestedDesignFee]);
+
+  // The design fee is a fixed line with the Settings amount (first costing item only): never
+  // typed, edited, removed or added by hand.
+  const hasFixedDesignFee = isCostingMode && firstCostingItem;
+  useEffect(() => {
+    if (!hasFixedDesignFee || !quotInitialized || !canEditDraft) return;
+    setQuotMaterialCosts((items) => withFixedDesignFee(items, suggestedDesignFee));
+  }, [hasFixedDesignFee, quotInitialized, canEditDraft, suggestedDesignFee, quotMaterialCosts]);
 
   // DB Autosave Form Hook
   useEffect(() => {
@@ -1198,12 +1207,19 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Project Costing</p>
               <Badge variant="outline" className={isDark ? 'border-amber-300/40 text-amber-200' : 'border-amber-300 text-amber-700'}>Internal Use Only</Badge>
             </div>
-            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List materials, work and the design fee here. These amounts are included in the quotation and project payment plan. The design fee is not collected before the blueprint.</p>
+            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List materials and work here. The fixed design fee is added automatically. These amounts are included in the quotation and project payment plan.</p>
           </div>
-          <Button type="button" variant="outline" size="sm" disabled={uploading || quotMaterialCosts.some((item) => /^design\s+fee\b/i.test(item.material.trim()))} onClick={() => setQuotMaterialCosts((items) => withDesignFeeCosting(items, suggestedDesignFee))}>Add Design Fee</Button>
         </div>
         <div className="mt-4 space-y-3">
-          {quotMaterialCosts.map((item, index) => (
+          {quotMaterialCosts.map((item, index) => hasFixedDesignFee && isDesignFeeRow(item) ? (
+            <div key={index} className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 ${isDark ? 'border-slate-700 bg-slate-900/60' : 'border-[#d2d2d7] bg-white'}`}>
+              <div>
+                <p className={`text-sm font-medium ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{item.material}</p>
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Fixed design fee (set in Settings)</p>
+              </div>
+              <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{formatCurrency(Number(item.amount) || 0)}</p>
+            </div>
+          ) : (
             <div key={index} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.45fr)_auto]">
               <label className="block">
                 <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Item / Work / Fee</span>
@@ -1255,16 +1271,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
           </div>
         </div>
       </section>
-      <DeliveryFeeSection
-        projectId={projectId}
-        projectItemId={projectItemId}
-        value={quotDeliveryFee}
-        onChange={setQuotDeliveryFee}
-        onBilledAmountChange={setQuotDeliveryAmount}
-        disabled={uploading}
-        isDark={isDark}
-        inputCls={inputCls}
-      />
       <p className={`text-right text-base font-bold ${isDark ? 'text-slate-50' : 'text-[#1d1d1f]'}`}>
         Quotation total: {formatCurrency(quotGrandTotal)}
       </p>
@@ -1454,7 +1460,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       setQuotMaterialCosts([{ material: '', amount: '' }]);
       setQuotValidityDays('30');
       setQuotWorkingDays('');
-      setQuotDeliveryFee({ ...EMPTY_DRAFT_DELIVERY_FEE });
       setQuotInitialized(false);
       sessionStorage.removeItem(draftCacheKey);
       lastSavedQuotation.current = currentQuotation;
