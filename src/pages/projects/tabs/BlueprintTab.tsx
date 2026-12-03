@@ -773,7 +773,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   const [quotValidityDays, setQuotValidityDays] = useState('30');
   const [quotSystemDuration, setQuotSystemDuration] = useState('');
   const [quotWorkingDays, setQuotWorkingDays] = useState('');
-  const [quotDurationUnit, setQuotDurationUnit] = useState<WorkDurationUnit>('days');
+  // Work duration is entered in weeks only (1 week = 7 days).
+  const quotDurationUnit: WorkDurationUnit = 'weeks';
   // Transport / Delivery was removed from the costing form (user decision 2026-12-02): new
   // quotations carry no delivery fee. Old quotations still show theirs (DeliveryFeeSummary).
   const quotDeliveryFee = NO_DELIVERY_FEE;
@@ -819,7 +820,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     validityDays: quotValidityDays,
     // The server turns working days into the duration text ("10 working days") when set.
     // Days: working days (the server writes "N working days"). Weeks: "N Weeks" = N x 7 days.
-    workingDays: quotDurationUnit === 'days' ? quotWorkingDays.trim() : '',
+    workingDays: '',
     systemEstimatedDuration: quotSystemDuration,
     adjustedEstimatedDuration: quotWeeksDuration,
     estimatedDuration: quotWeeksDuration || quotEstimatedDuration,
@@ -838,7 +839,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     quotSystemDuration,
     quotValidityDays,
     quotWorkingDays,
-    quotDurationUnit,
     quotWeeksDuration,
   ]);
 
@@ -876,8 +876,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     setQuotMaterialCosts(cachedMaterialCosts.length > 0 ? cachedMaterialCosts : [{ material: '', amount: '' }]);
     setQuotValidityDays(cached.quotValidityDays);
     setQuotSystemDuration(cached.quotSystemDuration);
-    setQuotWorkingDays(cached.quotWorkingDays);
-    setQuotDurationUnit(cached.quotDurationUnit ?? 'days');
+    // Older cached working days are not weeks: start blank instead.
+    setQuotWorkingDays(cached.quotDurationUnit === 'weeks' ? cached.quotWorkingDays : '');
     setPreviewFile(null);
     lastSavedQuotation.current = emptyQuotation;
     setQuotInitialized(false);
@@ -912,7 +912,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     quotSystemDuration,
     quotValidityDays,
     quotWorkingDays,
-    quotDurationUnit,
   ]);
 
   // Payment dialogs still use the live config to show surcharge details.
@@ -973,8 +972,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
             ? weeksFromDuration(nextQuotation.estimatedDuration)
             : null)
         );
-        setQuotDurationUnit(savedWeeks ? 'weeks' : 'days');
-        setQuotWorkingDays(savedWeeks ? String(savedWeeks) : nextQuotation.workingDays);
+        setQuotWorkingDays(savedWeeks ? String(savedWeeks) : '');
       } else if (isCostingMode && !isRevisionRequested && !blueprint?.quotation) {
         setQuotMaterialCosts(seedNewCosting);
       }
@@ -1237,38 +1235,20 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
           <input
             type="number"
             min={1}
-            max={quotDurationUnit === 'weeks' ? 52 : 365}
+            max={52}
             step={1}
             inputMode="numeric"
             aria-labelledby="work-duration-label"
             value={quotWorkingDays}
             disabled={uploading}
             onChange={(e) => setQuotWorkingDays(e.target.value.replace(/[^\d]/g, ''))}
-            placeholder={quotSystemDuration ? `Suggested: ${quotSystemDuration}` : 'e.g. 10'}
+            placeholder={quotSystemDuration ? `Suggested: ${quotSystemDuration}` : 'e.g. 2'}
             className={inputCls}
           />
-          <div role="group" aria-label="Work duration unit" className={`flex shrink-0 rounded-lg border p-0.5 ${isDark ? 'border-slate-700 bg-slate-950/70' : 'border-[#d2d2d7] bg-[#f5f5f7]'}`}>
-            {(['days', 'weeks'] as const).map((unit) => {
-              const active = quotDurationUnit === unit;
-              return (
-                <button
-                  key={unit}
-                  type="button"
-                  aria-pressed={active}
-                  disabled={uploading}
-                  onClick={() => setQuotDurationUnit(unit)}
-                  className={`h-8 rounded-md px-3 text-sm font-medium transition-colors disabled:opacity-60 ${active
-                    ? (isDark ? 'bg-sky-500/20 text-sky-100' : 'bg-white text-[#1d1d1f] shadow-sm')
-                    : (isDark ? 'text-slate-400 hover:text-slate-200' : 'text-[#6e6e73] hover:text-[#1d1d1f]')}`}
-                >
-                  {unit === 'days' ? 'Days' : 'Weeks'}
-                </button>
-              );
-            })}
-          </div>
+          <span className={`shrink-0 text-sm font-medium ${isDark ? 'text-slate-300' : 'text-[#3a3a3e]'}`}>weeks</span>
         </div>
         <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>
-          Days count Monday to Saturday. 1 week = 7 days. The customer sees this as the estimated completion time, and the target finish date is set when fabrication starts. Leave blank to use the suggested duration.
+          1 week = 7 days. The customer sees this as the estimated completion time, and the target finish date is set when fabrication starts. Leave blank to use the suggested duration.
         </p>
         {workDurationPreview && (
           <p className={`mt-2 text-sm ${isDark ? 'text-sky-200' : 'text-[#1d1d1f]'}`}>
@@ -1442,7 +1422,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       setQuotMaterialCosts([{ material: '', amount: '' }]);
       setQuotValidityDays('30');
       setQuotWorkingDays('');
-      setQuotDurationUnit('days');
       setQuotInitialized(false);
       sessionStorage.removeItem(draftCacheKey);
       lastSavedQuotation.current = currentQuotation;

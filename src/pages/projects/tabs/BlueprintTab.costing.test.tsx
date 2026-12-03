@@ -72,7 +72,7 @@ describe('customer Costing tab', () => {
     expect(result).toContain('Grand Total VAT inclusive ₱0.00');
     expect(result).not.toContain('OCM');
     expect(result).not.toContain('Quotation total');
-    expect(result).toContain('Work duration Days Weeks Days count Monday to Saturday. 1 week = 7 days.');
+    expect(result).toContain('Work duration weeks 1 week = 7 days.');
   });
 
   it('shows released items and fees next to the unchanged total before billing approval', () => {
