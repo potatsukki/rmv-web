@@ -30,6 +30,7 @@ import { extractErrorMessage, extractLocalDateValue, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cleanSalesNotes } from '@/lib/sales-notes';
+import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
 import { displayVisitReportStatus } from '@/lib/visit-report-filters';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -68,6 +69,8 @@ import { getIncompleteOcularFields } from '@/lib/ocular-report-readiness';
 import { getServiceSpecificationSchema, hasMeaningfulSpecifications, mergeSpecificationsWithDefaults, normalizeServiceSpecifications, visitReportHasMeasurements } from '@/lib/service-specifications';
 import { consultationAttendanceLabel, consultationClosedAtLabel, getNextConsultationAttendanceBoundary } from '@/lib/consultation-attendance';
 
+/** Complete Consultation / Submit Visit Report: the shared green proceed button, without the hover gradient (QA 2026-12-03). */
+const SUBMIT_BUTTON_CLASS = cn(PROCEED_BUTTON_CLASS, 'dark:border dark:border-emerald-700/45 dark:text-white dark:shadow-[0_12px_24px_rgba(16,97,71,0.24)]');
 
 const DEFAULT_SITE_CONDITIONS: SiteConditions = {
   environment: Environment.INDOOR,
@@ -499,8 +502,9 @@ export function VisitReportPage() {
     setSpecifications(mergeSpecificationsWithDefaults(report.serviceType, report.specifications));
     setCustomerRequirements(report.customerRequirements || '');
     setNotes(report.notes || '');
-    // Each stage keeps its own notes — a consultation report shows Sales Notes, an ocular
-    // report shows Ocular Notes. They're only combined later, when a project is created.
+    // Only an ocular report has its own notes field (Ocular Notes). A consultation report
+    // uses the Consultation Summary instead; older consultation Sales Notes stay in the data
+    // and are still combined into the project's notes on the server.
     setSalesNotes(cleanSalesNotes(report.initialDesignNotes));
 
     // Consultation-specific fields
@@ -548,6 +552,8 @@ export function VisitReportPage() {
   const canReturn =
     isEngineerOrAdmin && isSubmitted;
   const reportHasMeasurements = visitReportHasMeasurements(report);
+  // Consultation Sales Notes are no longer shown (QA 2026-12-03); only ocular notes are.
+  const reportOcularNotes = effectiveVisitType === 'ocular' ? cleanSalesNotes(report.initialDesignNotes) : '';
   const reportHasMeaningfulSpecifications = hasMeaningfulSpecifications(report.specifications);
   const canReopenForRepair = Boolean(
     effectiveVisitType === 'ocular' &&
@@ -676,9 +682,9 @@ export function VisitReportPage() {
         serviceTypeCustom: serviceTypeCustom || undefined,
         customerRequirements: customerRequirements || undefined,
         notes: notes || undefined,
-        initialDesignNotes: cleanSalesNotes(salesNotes),
-        // Site measurements and evidence belong to the ocular visit report.
+        // Site measurements, evidence and Ocular Notes belong to the ocular visit report.
         ...(canEditSiteDetails && {
+          initialDesignNotes: cleanSalesNotes(salesNotes),
           measurementUnit,
           lineItems: lineItemsForSave,
           measurements,
@@ -1403,7 +1409,7 @@ export function VisitReportPage() {
             </Card>
           )}
 
-          {(report.initialDesignKeys?.length || cleanSalesNotes(report.initialDesignNotes)) && (
+          {(report.initialDesignKeys?.length || reportOcularNotes) && (
             <Card className="rounded-xl border-gray-100 dark:border-slate-700 dark:bg-slate-900/90 shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg text-gray-900 dark:text-slate-100">
@@ -1421,8 +1427,8 @@ export function VisitReportPage() {
                     label="Initial design files"
                   />
                 )}
-                {cleanSalesNotes(report.initialDesignNotes) && (
-                  <InfoRow icon={Paintbrush} label={report.visitType === 'ocular' ? 'Ocular Notes' : 'Sales Notes'} value={cleanSalesNotes(report.initialDesignNotes)} />
+                {reportOcularNotes && (
+                  <InfoRow icon={Paintbrush} label="Ocular Notes" value={reportOcularNotes} />
                 )}
               </CardContent>
             </Card>
@@ -1517,13 +1523,16 @@ export function VisitReportPage() {
             </Card>
           )}
 
-          <Card className={editSectionClassName}>
-            <CardHeader><CardTitle>{visitType === 'ocular' ? 'Ocular Notes' : 'Sales Notes'}</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <Label htmlFor="visit-sales-notes">{visitType === 'ocular' ? 'Ocular Notes (optional)' : 'Sales Notes (optional)'}</Label>
-              <Textarea id="visit-sales-notes" value={salesNotes} onChange={(event) => setSalesNotes(event.target.value)} maxLength={2000} rows={4} className={editInputClassName} placeholder="Update your notes and clarified customer requirements." />
-            </CardContent>
-          </Card>
+          {/* Ocular Notes (ocular only; a consultation uses the Consultation Summary) */}
+          {canEditSiteDetails && (
+            <Card className={editSectionClassName}>
+              <CardHeader><CardTitle>Ocular Notes</CardTitle></CardHeader>
+              <CardContent className="space-y-2">
+                <Label htmlFor="visit-sales-notes">Ocular Notes (optional)</Label>
+                <Textarea id="visit-sales-notes" value={salesNotes} onChange={(event) => setSalesNotes(event.target.value)} maxLength={2000} rows={4} className={editInputClassName} placeholder="Update your notes and clarified customer requirements." />
+              </CardContent>
+            </Card>
+          )}
 
           {/* Consultation Summary (only for consultation visit type) */}
           {visitType === 'consultation' && (
@@ -1668,7 +1677,7 @@ export function VisitReportPage() {
                     disabled={
                       submitMutation.isPending || !!isSubmissionBlocked
                     }
-                    className="rounded-xl [background-image:none] bg-emerald-600 text-white hover:bg-emerald-500 dark:border dark:border-emerald-700/45 dark:[background-image:none] dark:bg-[#1f7a5b] dark:text-white dark:shadow-[0_12px_24px_rgba(16,97,71,0.24)] dark:hover:bg-[#2aa77c]"
+                    className={SUBMIT_BUTTON_CLASS}
                   >
                     <Send className="mr-2 h-4 w-4" />
                     {effectiveVisitType === 'consultation'
@@ -1719,7 +1728,7 @@ export function VisitReportPage() {
             ? `Submit the on-site measurements and observations for all ${pendingOcularSiblings.length + 1} items of this ocular visit, and mark the appointment as completed.`
             : 'Submit the on-site measurements and observations, and mark the appointment as completed.'}
         confirmLabel={effectiveVisitType === 'consultation' ? 'Complete Consultation' : 'Submit Visit Report'}
-        confirmClassName="rounded-xl [background-image:none] bg-emerald-600 text-white hover:bg-emerald-500 dark:border dark:border-emerald-700/45 dark:[background-image:none] dark:bg-[#1f7a5b] dark:text-white dark:shadow-[0_12px_24px_rgba(16,97,71,0.24)] dark:hover:bg-[#2aa77c]"
+        confirmClassName={SUBMIT_BUTTON_CLASS}
         isLoading={submitMutation.isPending || updateMutation.isPending}
         onConfirm={handleSubmit}
       />

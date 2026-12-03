@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectedNumberToOffer,
+  GCASH_REFERENCE_INPUT_MAX_LENGTH,
+  gcashReferenceInput,
   gcashSubmitBlockReason,
   initialReceiptFormState,
   ocrMayStillChangeReference,
@@ -28,6 +30,21 @@ describe('GCash receipt form: uploads', () => {
     expect(gif).toMatchObject({ fileError: RECEIPT_FILE_ERROR, file: { name: 'receipt.png' }, ocrRun: 1 });
     const big = receiptFormReducer(initialReceiptFormState, { type: 'file_selected', file: image('big.png', 'image/png', RECEIPT_MAX_BYTES + 1) });
     expect(big).toMatchObject({ fileError: RECEIPT_FILE_ERROR, file: null, ocrStatus: 'idle' });
+  });
+});
+
+describe('GCash reference input (QA #9, 2026-12-03: 13 numbers only)', () => {
+  it('keeps digits only and never more than 13, typed or pasted', () => {
+    expect(GCASH_REFERENCE_INPUT_MAX_LENGTH).toBe(13);
+    expect(gcashReferenceInput('1234 5678 90123 456789')).toBe('1234567890123');
+    expect(gcashReferenceInput('Ref No. 98ab76-54 32 1098 7654 3210 9876 5432 1098 7654')).toBe('9876543210987');
+    expect(gcashReferenceInput('12345')).toBe('12345');
+  });
+
+  it('caps the typed reference in the form at 13 digits', () => {
+    const typed = receiptFormReducer(initialReceiptFormState, { type: 'reference_edited', value: '1'.repeat(40) });
+    expect(typed.reference).toBe('1'.repeat(13));
+    expect(receiptFormReducer(initialReceiptFormState, { type: 'reference_edited', value: 'abc12def' }).reference).toBe('12');
   });
 });
 

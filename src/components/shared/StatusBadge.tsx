@@ -144,7 +144,8 @@ const STATUS_LABEL_OVERRIDE: Record<string, string> = {
   in_fabrication: 'In Fabrication',
   in_review: 'In Review',
   contract_required: 'Contract Required',
-  review_design_billing: 'Review Design & Billing',
+  // Only quotations sent before QA #8/#9 (2026-12-03) wait here; new ones are approved on send.
+  review_design_billing: 'Quotation Sent',
   for_ocular: 'For Ocular',
   for_review: 'For Review',
   for_blueprint_costing: 'For Blueprint & Costing',

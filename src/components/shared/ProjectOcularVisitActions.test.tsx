@@ -21,6 +21,7 @@ vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() 
 
 import { ProjectOcularVisitActions } from './ProjectOcularVisitActions';
 import { readyOcularReports } from '@/lib/ocular-report-readiness';
+import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
 
 function readyReport(overrides: Partial<VisitReport> = {}): VisitReport {
   return {
@@ -109,5 +110,21 @@ describe('Complete Ocular Visit visibility', () => {
     mock.reports.data = [];
     expect(actions(AppointmentStatus.CONFIRMED).text).toContain('On The Way');
     expect(actions(AppointmentStatus.CONFIRMED).complete).toBeUndefined();
+  });
+});
+
+describe('proceed buttons are green (QA 2026-12-03)', () => {
+  const classOf = (status: AppointmentStatus, text: string) => {
+    const root = ProjectOcularVisitActions({ appointment: { _id: 'a1', status, type: 'ocular', customerLocation: { lat: 14, lng: 121 }, formattedAddress: 'Site address' } as Appointment });
+    return elements(root).find((node) => node.type === Button && label(node.props.children as ReactNode).includes(text))?.props.className;
+  };
+
+  it.each([
+    [AppointmentStatus.CONFIRMED, 'On The Way'],
+    [AppointmentStatus.ON_THE_WAY, 'Arrived at Site'],
+    [AppointmentStatus.IN_PROGRESS, 'Go to Visit Report'],
+    [AppointmentStatus.IN_PROGRESS, 'Complete Ocular Visit'],
+  ])('%s: %s', (status, text) => {
+    expect(classOf(status, text)).toBe(PROCEED_BUTTON_CLASS);
   });
 });

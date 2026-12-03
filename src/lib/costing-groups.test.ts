@@ -20,7 +20,7 @@ import { withFixedDesignFee } from './design-fee-costing';
 import { getDesignTemplates } from './design-templates';
 import { ServiceType } from './constants';
 
-const fee = { material: 'Design Fee (Layout & Blueprint)', amount: '1000' };
+const fee = { material: 'Shop Drawing', amount: '1000' };
 
 describe('costing rows (groups)', () => {
   it('groups consecutive rows by costing row and keeps the design fee out of every group', () => {
@@ -159,7 +159,7 @@ describe('pre-made (portfolio) starting rows', () => {
     ];
     const cleaned = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
     expect(groupCostingRows(cleaned)).toEqual([]);
-    expect(cleaned.filter((row) => row.material.startsWith('Design Fee'))).toEqual([fee]);
+    expect(cleaned.filter((row) => row.material === fee.material)).toEqual([fee]);
   });
 
   it('keeps auto-filled rows the engineer changed, and leaves custom items alone', () => {

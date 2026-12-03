@@ -11,6 +11,7 @@ import {
 import { getFieldSuggestions, getServiceSpecificationSchema, type SpecificationField, type SpecificationSectionKey } from '@/lib/service-specifications';
 import { SuggestionInput } from '@/components/shared/SuggestionInput';
 import type { ServiceSpecifications } from '@/lib/types';
+import type { ReactNode } from 'react';
 
 interface ServiceSpecificationFormProps {
   serviceType?: string;
@@ -18,6 +19,27 @@ interface ServiceSpecificationFormProps {
   onChange: (next: ServiceSpecifications) => void;
   disabled?: boolean;
   sections?: SpecificationSectionKey[];
+  /** Shown inside the Measurements box, under its fields (e.g. the component rows on Create Project). */
+  measurementsExtra?: ReactNode;
+}
+
+/** One specification box (title, optional warning, content), e.g. "Measurements". */
+export function SpecificationSectionBox({ label, warningMessage, children }: {
+  label: string;
+  warningMessage?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-3 rounded-xl border border-[#d8dee6] bg-[#f8fafc] p-4 dark:border-white/10 dark:bg-white/[0.03]">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">{label}</p>
+        {warningMessage && (
+          <span className="text-xs text-amber-700 dark:text-amber-300">{warningMessage}</span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
 }
 
 function fieldValue(
@@ -181,20 +203,14 @@ export function ServiceSpecificationForm({
   onChange,
   disabled = false,
   sections,
+  measurementsExtra,
 }: ServiceSpecificationFormProps) {
   const schema = getServiceSpecificationSchema(serviceType);
 
   return (
     <div className="space-y-5">
       {schema.sections.filter((section) => !sections || sections.includes(section.key)).map((section) => (
-        <div key={section.key} className="space-y-3 rounded-xl border border-[#d8dee6] bg-[#f8fafc] p-4 dark:border-white/10 dark:bg-white/[0.03]">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">{section.label}</p>
-            {section.warningMessage && (
-              <span className="text-xs text-amber-700 dark:text-amber-300">{section.warningMessage}</span>
-            )}
-          </div>
-
+        <SpecificationSectionBox key={section.key} label={section.label} warningMessage={section.warningMessage}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {section.fields.map((field) => (
               <div key={`${section.key}.${field.key}`} className={field.type === 'textarea' ? 'sm:col-span-2' : ''}>
@@ -208,7 +224,10 @@ export function ServiceSpecificationForm({
               </div>
             ))}
           </div>
-        </div>
+          {section.key === 'measurements' && measurementsExtra && (
+            <div className="border-t border-[#d8dee6] pt-4 dark:border-white/10">{measurementsExtra}</div>
+          )}
+        </SpecificationSectionBox>
       ))}
     </div>
   );

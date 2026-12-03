@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import {
   Hammer,
-  Plus,
   Clock,
   User,
   Paperclip,
@@ -34,13 +33,9 @@ import { BlockedActionPrompt } from '@/components/shared/BlockedActionPrompt';
 import { openAuthenticatedFile } from '@/hooks/useUploads';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
-  DialogTrigger, DialogDescription, DialogFooter,
+  DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { FileUpload } from '@/components/shared/FileUpload';
 
@@ -58,6 +53,8 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { connectSocket } from '@/lib/socket';
 import { DeliveryType, FabricationStatus, Role } from '@/lib/constants';
+import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
+import { nextFabricationStage, nextStageActionLabel } from '@/lib/fabrication-next-stage';
 import type { ProjectItem } from '@/lib/types';
 
 interface FabricationTabProps {
@@ -201,7 +198,9 @@ function FabricationItemStatusCard({
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
         <p className={`truncate text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-          {data?.latestUpdate?.notes || 'No workshop update yet'}
+          {data?.latestUpdate
+            ? data.latestUpdate.notes || `Latest: ${formatFabricationStatus(data.latestUpdate.status, deliveryType)}`
+            : 'No workshop update yet'}
         </p>
         <span className={`text-xs font-medium ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
           {progress}%
@@ -226,16 +225,13 @@ export function FabricationTab({
   const isDark = resolvedTheme === 'dark';
   const queryClient = useQueryClient();
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState<string>(FabricationStatus.MATERIAL_PREP);
   const [photoKeys, setPhotoKeys] = useState<string[]>([]);
   const [selectedItemId, setSelectedItemId] = useState(projectItemId || '');
 
   // Edit / delete state
   const [editingUpdate, setEditingUpdate] = useState<{
-    _id: string; notes: string; photoKeys: string[]; createdBy: string; status: string;
+    _id: string; notes?: string; photoKeys: string[]; createdBy: string; status: string;
   } | null>(null);
-  const [editNotes, setEditNotes] = useState('');
   const [editPhotoKeys, setEditPhotoKeys] = useState<string[]>([]);
   const [deletingUpdateId, setDeletingUpdateId] = useState<string | null>(null);
 
@@ -427,44 +423,35 @@ export function FabricationTab({
   const allowedStatuses = fabricationStatus?.allowedTransitions || [];
   // The customer confirmation step is next (on-site: Installation; delivery: Done).
   const showConfirmationGate = Boolean(confirmationGateStatus && allowedStatuses.includes(confirmationGateStatus));
-  const selectableStatuses = deliveryType === DeliveryType.ON_SITE_INSTALLATION
-    ? allowedStatuses.filter((value) => fabricationStepMarkers.some((step) => step.key === value))
-    : allowedStatuses.length > 0
-      ? allowedStatuses
-      : Object.values(FabricationStatus).filter((value) => value !== FabricationStatus.FABRICATION && value !== FabricationStatus.INSTALLATION);
-
-  useEffect(() => {
-    if (allowedStatuses.length === 0) return;
-    setStatus((prev) => {
-      if (allowedStatuses.includes(prev)) {
-        const gate = fabricationStatus?.paymentGate?.stageGates?.[prev];
-        if (!gate?.blocked) return prev;
-      }
-      const unblocked = allowedStatuses.find(
-        (s) => !fabricationStatus?.paymentGate?.stageGates?.[s]?.blocked,
-      );
-      return unblocked ?? allowedStatuses[0] ?? prev;
-    });
-  }, [allowedStatuses, fabricationStatus]);
+  // One green button moves the work to the next stage (QA #9, 2026-12-03: no status dropdown).
+  const nextStatus = nextFabricationStage(allowedStatuses, fabricationStepMarkers.map((step) => step.key));
+  const nextStageLabel = nextStatus ? nextStageActionLabel(nextStatus, formatFabricationStatus(nextStatus, deliveryType)) : '';
+  const nextPaymentGate = nextStatus ? fabricationStatus?.paymentGate?.stageGates?.[nextStatus] : undefined;
+  const nextStageBlockedReason = !nextStatus
+    ? ''
+    : nextPaymentGate?.blocked
+      ? `This stage needs ${nextPaymentGate.requiredPaid} of ${fabricationStatus?.paymentGate?.totalStages ?? 0} payment stages verified. Currently ${nextPaymentGate.currentPaid} paid.${nextPaymentGate.nextUnpaidLabel ? ` Next: ${nextPaymentGate.nextUnpaidLabel}.` : ''}`
+      : nextStatus === confirmationGateStatus && !installationConfirmed
+        ? `${confirmationBlockedText}.`
+        : isCrewBlockedStatus(nextStatus)
+          ? crewGateMessage
+          : '';
+  const showsPaymentHint = Boolean(nextStatus && ['finishing', 'quality_check', 'ready_for_delivery', 'done'].includes(nextStatus));
 
   const handleAddUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!notes.trim()) {
-      toast.error('Please enter update notes');
-      return;
-    }
-
+    if (!nextStatus) return;
     if (!isProjectInFabrication) {
       toast.error('Fabrication updates can only be posted after the project enters the fabrication phase');
       return;
     }
-
-    if (status === confirmationGateStatus && !installationConfirmed) {
-      toast.error(confirmationBlockedText);
+    if (nextStageBlockedReason) {
+      toast.error(nextStageBlockedReason);
       return;
     }
-    if (isCrewBlockedStatus(status)) {
-      toast.error(crewRequired ? 'Assign the installation crew and date before moving to this stage' : 'Set the delivery date before moving to this stage');
+    // Photos are the proof of each stage, like a delivery photo (QA #9).
+    if (photoKeys.length === 0) {
+      toast.error('Add at least one photo');
       return;
     }
 
@@ -473,18 +460,16 @@ export function FabricationTab({
       await addUpdateMutation.mutateAsync({
         projectId,
         projectItemId: selectedFabricationItemId,
-        status,
-        notes,
-        photoKeys: photoKeys.length > 0 ? photoKeys : undefined,
+        status: nextStatus,
+        photoKeys,
       });
       toast.success(
-        status === 'done'
+        nextStatus === FabricationStatus.DONE
           ? 'Fabrication complete! The project is now finished.'
-          : 'Update added — the customer has been notified of the progress.',
+          : 'Update posted — the customer has been notified of the progress.',
         { duration: 5000 },
       );
       setUpdateDialogOpen(false);
-      setNotes('');
       setPhotoKeys([]);
     } catch (err) {
       setBlockedAction(resolveBlockedAction(err, '/help/projects-fabrication/fabrication-gates-and-payments#overview'));
@@ -494,14 +479,14 @@ export function FabricationTab({
 
   const handleEditUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingUpdate || !editNotes.trim()) {
-      toast.error('Notes cannot be empty');
+    if (!editingUpdate) return;
+    if (editPhotoKeys.length === 0) {
+      toast.error('Add at least one photo');
       return;
     }
     try {
       await updateMutation.mutateAsync({
         id: editingUpdate._id,
-        notes: editNotes,
         photoKeys: editPhotoKeys,
       });
       toast.success('Update saved');
@@ -710,6 +695,29 @@ export function FabricationTab({
                       </div>
                     </div>
                   </div>
+
+                  {canCreateUpdate && nextStatus && (
+                    <div className={`mt-3 flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                      <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                        {nextStageBlockedReason ? (
+                          <span className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+                            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            {nextStageBlockedReason}
+                          </span>
+                        ) : (
+                          <>Next stage: <span className="font-medium">{formatFabricationStatus(nextStatus, deliveryType)}</span>. Add photos of the work to continue.</>
+                        )}
+                      </p>
+                      <Button
+                        type="button"
+                        className={`${PROCEED_BUTTON_CLASS} w-full shrink-0 sm:w-auto`}
+                        disabled={Boolean(nextStageBlockedReason) || addUpdateMutation.isPending}
+                        onClick={() => setUpdateDialogOpen(true)}
+                      >
+                        {nextStageLabel}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -829,148 +837,10 @@ export function FabricationTab({
             </CardTitle>
             {projectItems.length > 1 && (
               <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}`}>
-                Direct workshop notes, photos, and status changes for this item.
+                Workshop photos and stage changes for this item.
               </p>
             )}
           </div>
-          {canCreateUpdate && !(confirmationGateStatus && allowedStatuses.includes(confirmationGateStatus) && !installationConfirmed && allowedStatuses.length === 1) && (
-            <Dialog open={updateDialogOpen} onOpenChange={setUpdateDialogOpen}>
-              <DialogTrigger asChild>
-                <Button variant="prominent" className="shrink-0 rounded-xl" size="sm">
-                  <Plus className="mr-2 h-4 w-4" />
-                  New Update
-                </Button>
-              </DialogTrigger>
-              <DialogContent className={`${isDark ? 'bg-slate-950/96 text-slate-100' : 'bg-white text-[var(--color-card-foreground)]'} rounded-2xl border-[color:var(--color-border)]/60 shadow-[0_28px_90px_rgba(0,0,0,0.28)] backdrop-blur-md`}>
-                <DialogHeader>
-                  <DialogTitle className={isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}>Add Fabrication Update</DialogTitle>
-                  <DialogDescription className={isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}>
-                    Log progress from the workshop floor.
-                  </DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleAddUpdate} className="space-y-4 py-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fab-status" className={`text-[13px] font-medium ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
-                      Status
-                    </Label>
-                    <Select value={status} onValueChange={setStatus}>
-                      <SelectTrigger className={`${isDark ? 'bg-slate-900/70 text-slate-100 focus:border-slate-500 focus:ring-slate-500/20' : 'bg-white text-[var(--color-card-foreground)] focus:border-[var(--color-ring)] focus:ring-[var(--color-ring)]/20'} h-11 w-full rounded-xl border border-[color:var(--color-border)]/45 focus:ring-2`}>
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                      <SelectContent className={`${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-[var(--color-card-foreground)]'} border-[color:var(--color-border)]/55`}>
-                        {selectableStatuses.map((value) => {
-                          const gate = fabricationStatus?.paymentGate?.stageGates?.[value];
-                          const isPaymentBlocked = gate?.blocked === true;
-                          const isConfirmationBlocked = value === confirmationGateStatus && !installationConfirmed;
-                          const isCrewBlocked = isCrewBlockedStatus(value);
-                          const isBlocked = isPaymentBlocked || isConfirmationBlocked || isCrewBlocked;
-                          return (
-                            <SelectItem key={value} value={value} disabled={isBlocked}>
-                              <span className="flex items-center gap-2">
-                                {isBlocked && <Lock className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
-                                {formatFabricationStatus(value, deliveryType)}
-                                {isPaymentBlocked && (
-                                  <span className="text-[11px] text-amber-600 font-normal">
-                                    ({gate.currentPaid}/{gate.requiredPaid} paid)
-                                  </span>
-                                )}
-                                {isConfirmationBlocked && (
-                                  <span className="text-[11px] text-amber-600 font-normal">
-                                    (awaiting customer)
-                                  </span>
-                                )}
-                                {isCrewBlocked && (
-                                  <span className="text-[11px] text-amber-600 font-normal">
-                                    (assign crew first)
-                                  </span>
-                                )}
-                              </span>
-                            </SelectItem>
-                          );
-                        })}
-                      </SelectContent>
-                    </Select>
-                    {/* Payment gate warning for selected status */}
-                    {fabricationStatus?.paymentGate?.stageGates?.[status]?.blocked && (
-                      <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-500/35 dark:bg-amber-500/10">
-                        <Lock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
-                          This stage requires {fabricationStatus.paymentGate.stageGates[status]!.requiredPaid} of {fabricationStatus.paymentGate.totalStages} payment stages to be verified.
-                          Currently {fabricationStatus.paymentGate.stageGates[status]!.currentPaid} paid.
-                          {fabricationStatus.paymentGate.stageGates[status]!.nextUnpaidLabel && (
-                            <> Next: <span className="font-medium">{fabricationStatus.paymentGate.stageGates[status]!.nextUnpaidLabel}</span></>
-                          )}
-                        </p>
-                      </div>
-                    )}
-                    {crewGate && !crewReady && selectableStatuses.some((value) => crewGate.gatedStatuses.includes(value)) && (
-                      <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-500/35 dark:bg-amber-500/10">
-                        <Lock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
-                          {crewGateMessage}
-                        </p>
-                      </div>
-                    )}
-                    {/* Payment notification hint */}
-                    {status && ['finishing', 'quality_check', 'ready_for_delivery', 'done'].includes(status) && (
-                      <div className="mt-1.5 flex items-start gap-2 rounded-xl border border-sky-400/25 bg-sky-500/10 px-3 py-2">
-                        <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
-                        <p className={`text-xs ${isDark ? 'text-sky-100/90' : 'text-sky-800'}`}>
-                          Advancing to this stage will notify the customer about an upcoming or due payment.
-                          {['quality_check', 'done'].includes(status)
-                            ? ' Their next payment stage will be unlocked for payment.'
-                            : ' They\'ll receive a heads-up to prepare their payment.'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fab-notes" className={`text-[13px] font-medium ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
-                      Progress Notes
-                    </Label>
-                    <Textarea
-                      id="fab-notes"
-                      placeholder="Describe work completed..."
-                      value={notes}
-                      onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setNotes(e.target.value)}
-                      className={`${isDark ? 'bg-slate-900/70 text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:ring-slate-500/20' : 'bg-white text-[var(--color-card-foreground)] placeholder:text-[var(--text-metal-muted-color)] focus:border-[var(--color-ring)] focus:ring-[var(--color-ring)]/20'} min-h-[100px] border-[color:var(--color-border)]/45`}
-                    />
-                  </div>
-
-                  <FileUpload
-                    folder="fabrication"
-                    accept="image/*"
-                    maxSizeMB={5}
-                    maxFiles={10}
-                    label="Attach photos (optional)"
-                    onUploadComplete={setPhotoKeys}
-                    onUploadingChange={setUploading}
-                    existingKeys={photoKeys}
-                  />
-
-                  <DialogFooter>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setUpdateDialogOpen(false)}
-                      className={`${isDark ? 'border-white/12 bg-slate-900/60 text-slate-100 hover:bg-slate-800/80' : 'border-[color:var(--color-border)] bg-white text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]'} rounded-lg`}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={addUpdateMutation.isPending || uploading}
-                      variant="prominent"
-                      className="rounded-lg"
-                    >
-                      {uploading ? 'Uploading...' : addUpdateMutation.isPending ? 'Posting...' : 'Post Update'}
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
-          )}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -1017,7 +887,6 @@ export function FabricationTab({
                           className="h-7 w-7 text-slate-500 hover:text-slate-200 dark:text-slate-500 dark:hover:text-slate-200"
                           onClick={() => {
                             setEditingUpdate(update);
-                            setEditNotes(update.notes);
                             setEditPhotoKeys(update.photoKeys || []);
                           }}
                         >
@@ -1041,13 +910,16 @@ export function FabricationTab({
 
                   <Card className={`${isDark ? 'metal-panel dark:bg-slate-900/85' : 'metal-panel'} rounded-xl border-[color:var(--color-border)]/50 shadow-sm transition-shadow hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_34px_rgba(0,0,0,0.24)] dark:border-slate-700`}>
                     <CardContent className="p-4 space-y-4">
-                      <p className={`whitespace-pre-wrap leading-relaxed ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
-                        {update.notes}
-                      </p>
+                      {/* Older updates still show their notes; new ones are photos only (QA #9). */}
+                      {update.notes && (
+                        <p className={`whitespace-pre-wrap leading-relaxed ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
+                          {update.notes}
+                        </p>
+                      )}
 
                       {/* Attachments Grid */}
                       {update.photoKeys && update.photoKeys.length > 0 && (
-                        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-[color:var(--color-border)]/45 dark:border-slate-700">
+                        <div className={`grid grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-4 gap-4 ${update.notes ? 'pt-4 border-t border-[color:var(--color-border)]/45 dark:border-slate-700' : ''}`}>
                           {update.photoKeys.map((key: string, idx: number) => (
                             <button
                               key={idx}
@@ -1080,20 +952,71 @@ export function FabricationTab({
               <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}`}>
                 Updates will appear here as the fabrication team logs progress.
               </p>
-              {canCreateUpdate && (
-                <Button
-                  onClick={() => setUpdateDialogOpen(true)}
-                  variant="outline"
-                  className={`${isDark ? 'dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700' : 'border-[color:var(--color-border)] bg-white text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]'} mt-3 rounded-xl border-gray-200`}
-                  size="sm"
-                >
-                  Log First Update
-                </Button>
-              )}
             </div>
           )}
         </CardContent>
       </Card>
+
+      {/* ── Next Stage Dialog (photos required, QA #9) ── */}
+      <Dialog open={updateDialogOpen && Boolean(nextStatus)} onOpenChange={setUpdateDialogOpen}>
+        <DialogContent className={`${isDark ? 'bg-slate-950/96 text-slate-100' : 'bg-white text-[var(--color-card-foreground)]'} rounded-2xl border-[color:var(--color-border)]/60 shadow-[0_28px_90px_rgba(0,0,0,0.28)] backdrop-blur-md`}>
+          <DialogHeader>
+            <DialogTitle className={isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}>{nextStageLabel}</DialogTitle>
+            <DialogDescription className={isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}>
+              Add photos of the work as proof of this stage. The customer sees them in the updates.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAddUpdate} className="space-y-4 py-4">
+            {showsPaymentHint && (
+              <div className="flex items-start gap-2 rounded-xl border border-sky-400/25 bg-sky-500/10 px-3 py-2">
+                <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+                <p className={`text-xs ${isDark ? 'text-sky-100/90' : 'text-sky-800'}`}>
+                  Advancing to this stage will notify the customer about an upcoming or due payment.
+                  {nextStatus && ['quality_check', 'done'].includes(nextStatus)
+                    ? ' Their next payment stage will be unlocked for payment.'
+                    : ' They\'ll receive a heads-up to prepare their payment.'}
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label className={`text-[13px] font-medium ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
+                Photos <span aria-hidden="true" className="text-red-500 dark:text-red-400">*</span>
+                <span className="sr-only">(required)</span>
+              </Label>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}`}>At least 1 photo is required.</p>
+              <FileUpload
+                folder="fabrication"
+                accept="image/*"
+                maxSizeMB={5}
+                maxFiles={10}
+                label="Add photos"
+                onUploadComplete={setPhotoKeys}
+                onUploadingChange={setUploading}
+                existingKeys={photoKeys}
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setUpdateDialogOpen(false)}
+                className={`${isDark ? 'border-white/12 bg-slate-900/60 text-slate-100 hover:bg-slate-800/80' : 'border-[color:var(--color-border)] bg-white text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]'} rounded-lg`}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={addUpdateMutation.isPending || uploading || photoKeys.length === 0}
+                className={PROCEED_BUTTON_CLASS}
+              >
+                {uploading ? 'Uploading...' : addUpdateMutation.isPending ? 'Posting...' : 'Post Update'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* ── Edit Update Dialog ── */}
       <Dialog open={!!editingUpdate} onOpenChange={(open) => { if (!open) setEditingUpdate(null); }}>
@@ -1101,29 +1024,27 @@ export function FabricationTab({
           <DialogHeader>
             <DialogTitle className={isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}>Edit Update</DialogTitle>
             <DialogDescription className={isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}>
-              Edit the notes or photos. Status cannot be changed once posted.
+              Change the photos. The stage cannot be changed once posted.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEditUpdate} className="space-y-4 py-4">
             <div className="space-y-1.5">
-              <Label className={`text-[13px] font-medium ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>Progress Notes</Label>
-              <Textarea
-                placeholder="Describe work completed..."
-                value={editNotes}
-                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditNotes(e.target.value)}
-                className={`${isDark ? 'bg-slate-900/70 text-slate-100 placeholder:text-slate-500 focus:border-slate-500 focus:ring-slate-500/20' : 'bg-white text-[var(--color-card-foreground)] placeholder:text-[var(--text-metal-muted-color)] focus:border-[var(--color-ring)] focus:ring-[var(--color-ring)]/20'} min-h-[100px] border-[color:var(--color-border)]/45`}
+              <Label className={`text-[13px] font-medium ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
+                Photos <span aria-hidden="true" className="text-red-500 dark:text-red-400">*</span>
+                <span className="sr-only">(required)</span>
+              </Label>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-color)]'}`}>At least 1 photo is required.</p>
+              <FileUpload
+                folder="fabrication"
+                accept="image/*"
+                maxSizeMB={5}
+                maxFiles={10}
+                label="Add photos"
+                onUploadComplete={setEditPhotoKeys}
+                onUploadingChange={setEditUploading}
+                existingKeys={editPhotoKeys}
               />
             </div>
-            <FileUpload
-              folder="fabrication"
-              accept="image/*"
-              maxSizeMB={5}
-              maxFiles={10}
-              label="Attach photos (optional)"
-              onUploadComplete={setEditPhotoKeys}
-              onUploadingChange={setEditUploading}
-              existingKeys={editPhotoKeys}
-            />
             <DialogFooter>
               <Button
                 type="button"
@@ -1135,7 +1056,7 @@ export function FabricationTab({
               </Button>
               <Button
                 type="submit"
-                disabled={updateMutation.isPending || editUploading}
+                disabled={updateMutation.isPending || editUploading || editPhotoKeys.length === 0}
                 variant="prominent"
                 className="rounded-lg"
               >

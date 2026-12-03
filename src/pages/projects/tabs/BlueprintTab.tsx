@@ -70,6 +70,8 @@ import {
 import type { Blueprint, BlueprintDraft, DraftDeliveryFee, QuotationComplexity, QuotationInternalCosts } from '@/lib/types';
 import { DeliveryFeeSummary } from './DeliveryFeeSection';
 import { QuotationCostBreakdown } from './QuotationCostBreakdown';
+import { QuotationDocument, quotationDocumentDetails } from './QuotationDocument';
+import { ReviewSendQuotationDialog, previewQuotationFromRows } from './ReviewSendQuotationDialog';
 import { CostingGroupsEditor } from './CostingGroupsEditor';
 import { CostingSummary } from './CostingSummary';
 import { resolveBlueprintWorkflowStatus } from '@/lib/workflow-status';
@@ -511,6 +513,11 @@ function AutoLinkedDesignFileCard({
 
 
 // -- Inline preview thumbnail (loads signed URL via hook) --
+/** Last part of a storage key, to show which file will be sent. */
+function fileNameFromKey(key?: string) {
+  return key ? key.split('/').pop() : undefined;
+}
+
 function FilePreviewThumb({
   fileKey,
   label,
@@ -709,19 +716,21 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   );
 
   const canReviewBlueprint = isCustomer;
+  // The engineer approves the design and billing when sending the quotation (QA #8/#9,
+  // 2026-12-03). Only a quotation sent before that still waits for the customer's approval.
   const canApproveBilling = (bp: Blueprint) => Boolean(
     canReviewBlueprint
     && bp._id === blueprint?._id
     && bp.status === 'uploaded'
-    && !bp.costingApproved,
+    && !(bp.blueprintApproved && bp.costingApproved),
   );
+  // The customer may ask for a design or price revision until they choose a payment plan (QA #9).
   const canRequestRevision = (bp: Blueprint) => Boolean(
     canReviewBlueprint
     && bp._id === blueprint?._id
-    && bp.status === 'uploaded'
-    // Costing mode: the customer either approves the billing or requests a revision
-    // (billing is no longer auto-approved on send, user decision 2026-12-02).
-    && !(isBlueprintMode ? bp.blueprintApproved : false),
+    && ['uploaded', 'approved'].includes(bp.status)
+    && bp.quotation && bp.quotationReviewStatus === 'sent_to_customer'
+    && isPaymentPlanFetched && !paymentPlan,
   );
   const isRevisionRequested = blueprint?.status === 'revision_requested';
   const revisionComponent = blueprint?.revisionComponent || 'blueprint';
@@ -769,6 +778,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   );
   const [uploadingFile, setUploadingFile] = useState<'blueprint'|'design'|'costing'|null>(null);
   const [uploading, setUploading] = useState(false);
+  // Engineer: "Review & Send" opens the review dialog first (QA #8/#9, 2026-12-03).
+  const [reviewSendOpen, setReviewSendOpen] = useState(false);
   const [quotInternalCosts, setQuotInternalCosts] = useState<QuotationInternalCosts<string>>({ ...EMPTY_INTERNAL_COSTS });
   const [quotMaterialCosts, setQuotMaterialCosts] = useState<MaterialCost[]>([{ material: '', amount: '' }]);
   const [quotValidityDays, setQuotValidityDays] = useState('30');
@@ -1214,7 +1225,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Project Costing</p>
               <Badge variant="outline" className={isDark ? 'border-sky-300/40 text-sky-200' : 'border-sky-300 text-sky-700'}>Included in Customer Quotation</Badge>
             </div>
-            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Add a costing row for each part of the work (you can rename it), then list its materials, work and fees. The fixed design fee is added automatically. Customers see these costing rows and the summary once the quotation is sent. These amounts are included in the project payment plan.</p>
+            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Add a costing row for each part of the work (you can rename it), then list its materials, work and fees. The fixed Shop Drawing line is added automatically. Customers see these costing rows and the summary once the quotation is sent. These amounts are included in the project payment plan.</p>
           </div>
         </div>
         <div className="mt-4">
@@ -1275,7 +1286,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     if (component === 'costing' && (
       !blueprint || blueprintId !== blueprint._id || !canApproveBilling(blueprint)
     )) {
-      toast.error('Billing can only be approved on the latest submitted version.');
+      toast.error('Only the latest quotation can be approved.');
       return;
     }
     if (component === 'costing' && !hasPayableQuotation(blueprint)) {
@@ -1294,8 +1305,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
         onSuccess: () => {
           toast.success(
             component === 'blueprint'
-              ? 'Design approved! Next: review and approve the billing summary.'
-              : 'Billing approved! You can now choose a payment plan to proceed.',
+              ? 'Design approved.'
+              : 'Design and billing approved! You can now choose a payment plan to proceed.',
             { duration: 5000 },
           );
           refetch();
@@ -1409,12 +1420,13 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
 
       toast.success(
         isCostingMode
-          ? 'Quotation sent to the customer and cashier record.'
+          ? 'Quotation reviewed, approved and sent to the customer.'
           : blueprint
-            ? 'Blueprint revision submitted. Waiting for customer review. Costing is unchanged.'
-            : 'Blueprint and quotation sent to the customer.',
+            ? 'Blueprint revision reviewed, approved and sent to the customer. Costing is unchanged.'
+            : 'Blueprint and quotation reviewed, approved and sent to the customer.',
         { duration: 7000 },
       );
+      setReviewSendOpen(false);
       
       setBlueprintFileMeta(null);
       setDesignFileMeta(null);
@@ -1516,7 +1528,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
-                            Pending Review
+                            {blueprint.status === 'revision_requested' ? 'Revision Requested' : 'Quotation Sent'}
                           </Badge>
                         )}
                       </CardHeader>
@@ -1557,7 +1569,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
-                          Pending Review
+                          {blueprint.status === 'revision_requested' ? 'Revision Requested' : 'Quotation Sent'}
                         </Badge>
                       )}
                     </CardHeader>
@@ -1603,8 +1615,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                           ) : null}
                         </div>
                       )}
-                      {/* The costing rows and summary the customer sees (view only). */}
-                      <QuotationCostBreakdown quotation={blueprint.quotation} isDark={isDark} />
+                      {/* The quotation exactly as the customer sees it (view only, QA #8). */}
+                      <QuotationDocument quotation={blueprint.quotation} details={quotationDocumentDetails(project, blueprint, { itemLabel: activeProjectItem?.title })} isDark={isDark} />
                     </CardContent>
                   </Card>
                 )}
@@ -1710,11 +1722,11 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                       <button
                         type="button"
                         className={uploadActionButtonClass}
-                        onClick={handleBlueprintUpload}
+                        onClick={() => setReviewSendOpen(true)}
                         disabled={uploading || !effectiveBlueprintKey || !effectiveDesignKey || (isCostingMode && !hasValidMaterialCosts) || isSavingDraft || !!uploadingFile}
                       >
                         {uploading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
-                        {isBlueprintMode ? 'Submit Blueprint Revision' : 'Send Quotation to Customer & Cashier'}
+                        {isBlueprintMode ? 'Review & Send Blueprint Revision' : 'Review & Send Quotation'}
                       </button>
                     )}
                   </div>
@@ -1781,11 +1793,11 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                       <button
                         type="button"
                         className={uploadActionButtonClass}
-                        onClick={handleBlueprintUpload}
+                        onClick={() => setReviewSendOpen(true)}
                         disabled={uploading || !blueprintFileMeta || !effectiveDesignFileMeta || !hasValidMaterialCosts || isSavingDraft || !!uploadingFile}
                       >
                         {uploading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
-                        Send Quotation to Customer & Cashier
+                        Review &amp; Send Quotation
                       </button>
                     )}
                   </div>
@@ -1799,6 +1811,26 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
             )}
           </CardContent>
         </Card>
+        <ReviewSendQuotationDialog
+          open={reviewSendOpen}
+          onOpenChange={setReviewSendOpen}
+          onSend={() => { void handleBlueprintUpload(); }}
+          sending={uploading}
+          isDark={isDark}
+          costingUnchanged={Boolean(blueprint) && isBlueprintMode}
+          quotation={isCostingMode
+            ? previewQuotationFromRows(quotMaterialCosts, { validityDays: quotValidityDays, estimatedDuration: quotWeeksDuration || quotEstimatedDuration })
+            : blueprint?.quotation}
+          details={quotationDocumentDetails(project, blueprint, {
+            itemLabel: activeProjectItem?.title,
+            preview: true,
+            preparedBy: [user?.firstName, user?.lastName].filter(Boolean).join(' ') || undefined,
+          })}
+          files={[
+            { label: 'Blueprint', name: blueprintFileMeta?.name ?? fileNameFromKey(effectiveBlueprintKey) },
+            { label: 'Design', name: effectiveDesignFileMeta?.name ?? fileNameFromKey(effectiveDesignKey) },
+          ]}
+        />
         {previewDialog}
       </>
     );
@@ -2079,7 +2111,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                   label="Design Preview"
                   onClick={() => handleViewFile(bp.designKey || bp.blueprintKey)}
                 />
-                {/* Customers no longer review the design; it is approved when the quotation is sent. */}
+                {/* The engineer approves the design when sending the quotation (QA #8/#9). */}
               </CardContent>
             </Card>
             )}
@@ -2102,7 +2134,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                   </Badge>
                 ) : (
                   <Badge variant="outline" className="h-5 rounded-full border-amber-400/45 bg-amber-500/8 px-1.5 text-[10px] font-medium tracking-[0.01em] text-amber-200 shadow-none dark:border-amber-400/40 dark:bg-amber-500/8 dark:text-amber-200">
-                    Review
+                    {bp.status === 'revision_requested' ? 'Revision Requested' : 'Quotation Sent'}
                   </Badge>
                 )}
               </CardHeader>
@@ -2140,19 +2172,23 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                         The quotation has not been released to the customer yet.
                       </p>
                     ) : (
-                      <>
+                      <div className="space-y-3">
                         <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
-                          {isCashier ? 'This is the customer-facing quotation retained for finance records.' : 'Materials, work and fees included in your quotation.'}
+                          {isCashier
+                            ? 'Read-only copy for payment verification. The engineer prepares, reviews and approves the quotation.'
+                            : bp.blueprintApproved && bp.costingApproved
+                              ? 'Your quotation, reviewed and approved by the engineer.'
+                              : 'Your quotation from the engineer. Approve it, or request a revision.'}
                         </p>
-                        <QuotationCostBreakdown quotation={bp.quotation} isDark={isDark} />
-                        <p className={`text-xs font-medium uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>Total Billing</p>
-                        <p className={`mt-1 text-2xl font-bold ${isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}`}>
-                          {formatCurrency(getPayableQuotationTotal(bp))}
-                        </p>
-                        {bp.quotation?.estimatedDuration && (
-                          <p className={`mt-1 text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>{QUOTATION_COPY.estimatedTimeLabel}: {bp.quotation.estimatedDuration}</p>
-                        )}
-                      </>
+                        <QuotationDocument
+                          quotation={bp.quotation}
+                          details={quotationDocumentDetails(project, bp, {
+                            itemLabel: activeProjectItem?.title,
+                            conformeNote: paymentPlan?.createdAt ? `Payment plan chosen ${format(new Date(paymentPlan.createdAt), 'MMM d, yyyy')}` : undefined,
+                          })}
+                          isDark={isDark}
+                        />
+                      </div>
                     )}
                   </div>
                 ) : canViewInternalCosting ? (
@@ -2169,8 +2205,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                         This costing package uses the quotation details entered by engineering. No separate costing file was uploaded.
                       </p>
                     )}
-                    {/* Same costing rows and summary the customer sees (view only). */}
-                    <QuotationCostBreakdown quotation={bp.quotation} isDark={isDark} />
+                    {/* The quotation the customer sees (view only, QA #8). */}
+                    <QuotationDocument quotation={bp.quotation} details={quotationDocumentDetails(project, bp, { itemLabel: activeProjectItem?.title })} isDark={isDark} />
                   </div>
                 ) : (
                   <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
@@ -2187,7 +2223,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                       {approvingComponent === 'costing' && approveMutation.isPending ? (
                         <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Approving...</>
                       ) : (
-                        <><CheckCircle className="mr-2 h-4 w-4" /> Approve Billing</>
+                        <><CheckCircle className="mr-2 h-4 w-4" /> Approve Design &amp; Billing</>
                       )}
                     </Button>
                   )}
@@ -2221,9 +2257,9 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                   </>
                 ) : isMultiItemProject && !allItemsBillingApproved ? (
                   <div className="flex-1 text-center sm:text-left">
-                    <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">Approve the billing of every item first</p>
+                    <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">Waiting for every item's quotation</p>
                     <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
-                      This project is paid as one. The combined billing and payment plan open once every item is approved.
+                      This project is paid as one. The combined billing and payment plan open once the engineer sends and approves every item's quotation.
                     </p>
                     <div className="mt-2 flex flex-wrap justify-center gap-2 sm:justify-start">
                       {itemsAwaitingBillingApproval.map((item) => (
@@ -2239,11 +2275,11 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                   <>
                     <div className="flex-1 text-center sm:text-left">
                       <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                        {hasPayableQuotation(bp) ? 'Blueprint Approved' : 'Quotation Needed'}
+                        {hasPayableQuotation(bp) ? 'Design & Billing Approved' : 'Quotation Needed'}
                       </p>
                       <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
                         {hasPayableQuotation(bp)
-                          ? 'Choose your payment plan to continue directly to payment.'
+                          ? 'The engineer reviewed and approved your quotation. Choose your payment plan to continue directly to payment.'
                           : 'Engineering needs to upload billing with a valid total before a payment plan can be created.'}
                       </p>
                     </div>
@@ -2323,7 +2359,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
           )}
 
           {/* Action buttons for customer review */}
-          {isCostingMode && canRequestRevision(bp) && (
+          {canRequestRevision(bp) && (
             <div className="flex flex-wrap gap-3">
               <Button
                 variant="destructive"
@@ -2359,12 +2395,12 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
           <DialogContent className="sm:max-w-[420px] rounded-2xl dark:border-slate-700 dark:bg-slate-900">
           <DialogHeader>
             <DialogTitle className="text-gray-900 dark:text-slate-100">
-              Approve {approveConfirmDialog.component === 'blueprint' ? 'Design' : canReviewBlueprint ? 'Billing Summary' : 'Costing Sheet'}?
+              Approve {approveConfirmDialog.component === 'blueprint' ? 'Design' : 'Design & Billing'}?
             </DialogTitle>
             <DialogDescription className="pt-1 text-gray-500 dark:text-slate-400">
               Please make sure you have carefully reviewed the{' '}
               <span className="font-medium text-gray-700 dark:text-slate-200">
-                {approveConfirmDialog.component === 'blueprint' ? 'design' : canReviewBlueprint ? 'billing summary' : 'costing sheet'}
+                {approveConfirmDialog.component === 'blueprint' ? 'design' : 'design and quotation'}
               </span>{' '}
               before approving.
             </DialogDescription>
@@ -2376,8 +2412,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               </svg>
             </span>
             <p className="text-sm text-amber-800 dark:text-amber-200">
-              Once you approve <span className="font-semibold">both</span> the design and {canReviewBlueprint ? 'billing summary' : 'costing sheet'}, you will{' '}
-              <span className="font-semibold">no longer be able to request a revision</span>. This action is final.
+              After approving, you choose your payment plan. Once you choose one, you will{' '}
+              <span className="font-semibold">no longer be able to request a revision</span>.
             </p>
           </div>
           <DialogFooter className="mt-2">
@@ -2421,6 +2457,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               {isBlueprintMode
                 ? 'Describe the blueprint changes needed. Existing costing will stay unchanged.'
                 : 'Describe the costing changes needed. Blueprint and design will stay unchanged.'}
+              {' '}The engineer sends a revised quotation, and then you can choose your payment plan.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -2528,7 +2565,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                   </span>
                   {upcomingDesignCredit > 0 && (
                     <>
-                      <span className="text-gray-600 dark:text-slate-300">Design fee credit</span>
+                      <span className="text-gray-600 dark:text-slate-300">Shop drawing credit</span>
                       <span className="text-right font-semibold text-emerald-700 dark:text-emerald-300">
                         −{formatCurrency(upcomingDesignCredit)}
                       </span>
@@ -2545,7 +2582,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                 </div>
                 {upcomingDesignCredit > 0 && (
                   <p className="text-xs text-gray-500 dark:text-slate-400">
-                    Your paid design fee is deducted from your final payment. The amounts below already include it.
+                    Your paid shop drawing fee is deducted from your final payment. The amounts below already include it.
                   </p>
                 )}
               </div>
@@ -2627,7 +2664,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                                   <p className="text-xs font-medium text-gray-800 dark:text-slate-200">{stageLabel} — {formatCurrency(stageAmount)}</p>
                                   {isFinalStage && upcomingDesignCredit > 0 && (
                                     <p className="text-[10px] text-emerald-700 dark:text-emerald-300">
-                                      {formatCurrency(fullStageAmount)} less {formatCurrency(upcomingDesignCredit)} design fee
+                                      {formatCurrency(fullStageAmount)} less {formatCurrency(upcomingDesignCredit)} shop drawing
                                     </p>
                                   )}
                                   {stageDesc && <p className="text-[10px] text-gray-500 dark:text-slate-400">{stageDesc}</p>}

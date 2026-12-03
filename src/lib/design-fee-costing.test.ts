@@ -1,5 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_FEE_COSTING_LABEL, withDesignFeeCosting, withFixedDesignFee } from './design-fee-costing';
+import {
+  DESIGN_FEE_COSTING_LABEL,
+  LEGACY_DESIGN_FEE_COSTING_LABEL,
+  displayCostingLabel,
+  isDesignFeeRow,
+  withDesignFeeCosting,
+  withFixedDesignFee,
+} from './design-fee-costing';
+
+describe('Shop Drawing (QA #8, 2026-12-03: the design fee renamed)', () => {
+  it('names the fixed row "Shop Drawing" and still knows the older label', () => {
+    expect(DESIGN_FEE_COSTING_LABEL).toBe('Shop Drawing');
+    expect(isDesignFeeRow({ material: 'Shop Drawing' })).toBe(true);
+    expect(isDesignFeeRow({ material: ` ${LEGACY_DESIGN_FEE_COSTING_LABEL} ` })).toBe(true);
+    expect(isDesignFeeRow({ material: 'Shop drawing revision' })).toBe(false);
+  });
+
+  it('shows an older saved row as "Shop Drawing" and leaves other labels alone', () => {
+    expect(displayCostingLabel(LEGACY_DESIGN_FEE_COSTING_LABEL)).toBe('Shop Drawing');
+    expect(displayCostingLabel('Tube 1x2')).toBe('Tube 1x2');
+  });
+
+  it('renames an older draft row to "Shop Drawing" with the Settings amount', () => {
+    expect(withFixedDesignFee([{ material: 'Railing', amount: '20000' }, { material: LEGACY_DESIGN_FEE_COSTING_LABEL, amount: '1000' }], 1000))
+      .toEqual([{ material: 'Railing', amount: '20000' }, { material: 'Shop Drawing', amount: '1000' }]);
+  });
+
+  it('does not add a second fee when a quotation already has a Shop Drawing row', () => {
+    const rows = [{ material: 'Shop Drawing', amount: '1200' }];
+    expect(withDesignFeeCosting(rows, 1000)).toBe(rows);
+  });
+});
 
 describe('withFixedDesignFee (fixed Settings amount, user decision 2026-12-02)', () => {
   const fee = (amount: string) => ({ material: DESIGN_FEE_COSTING_LABEL, amount });

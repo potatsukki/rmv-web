@@ -31,7 +31,7 @@ export function CostingSummary({ values, isDark, feesLabel = 'Other fees', showE
       <h4 className={`text-xs font-semibold uppercase tracking-[0.14em] ${muted}`}>Costing Summary</h4>
       <div className="mt-3 space-y-2">
         {line('Direct cost', peso(values.directCost))}
-        {values.designFee > 0 && line('Fixed design fee', peso(values.designFee))}
+        {values.designFee > 0 && line('Shop Drawing', peso(values.designFee))}
         {values.otherFees > 0 && line(feesLabel, peso(values.otherFees))}
       </div>
       <div className={`my-3 border-t ${isDark ? 'border-slate-700/70' : 'border-[#d2d2d7]'}`} />

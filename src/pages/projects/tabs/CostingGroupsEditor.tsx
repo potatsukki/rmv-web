@@ -7,6 +7,7 @@ import {
   addCostingGroupItem,
   costingAttentionCount,
   costingRowNeedsAttention,
+  costingSectionLetter,
   groupCostingRows,
   isBlankCostingRow,
   moveCostingGroup,
@@ -17,7 +18,7 @@ import {
   type CostingGroupView,
 } from '@/lib/costing-groups';
 import { costingRowTotal, hasValidCostingQuantity } from '@/lib/costing-quantity';
-import { isDesignFeeRow } from '@/lib/design-fee-costing';
+import { displayCostingLabel, isDesignFeeRow } from '@/lib/design-fee-costing';
 
 type Row = BlueprintMaterialCostCache;
 type Props = {
@@ -108,6 +109,8 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
               <button type="button" onClick={() => toggle(group.key)} className={`${muted} shrink-0`} aria-expanded={open} aria-label={open ? 'Collapse costing row' : 'Expand costing row'}>
                 {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
+              {/* Lettered like the RMV costing sheet: A. MATERIALS, B. FABRICATION… (QA #8, 2026-12-03). */}
+              <span aria-hidden="true" className={`shrink-0 text-sm font-semibold tabular-nums ${strong}`}>{costingSectionLetter(groupIndex)}.</span>
               <input
                 type="text"
                 value={group.name}
@@ -152,7 +155,7 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
             {open && (
               <div className={`space-y-3 border-t px-3 py-3 sm:px-4 ${border}`}>
                 <div className={`hidden gap-3 text-xs font-medium lg:grid lg:grid-cols-[minmax(0,1fr)_88px_120px_150px_130px_36px] ${muted}`}>
-                  <span>Item / Work / Fee</span><span>Qty</span><span>Unit</span><span>Unit Cost</span><span>Total Cost</span><span />
+                  <span>Description</span><span>Qty</span><span>Unit</span><span>Unit Price</span><span>Amount</span><span />
                 </div>
                 {group.indexes.map((index, position) => {
                   const row = rows[index]!;
@@ -164,7 +167,7 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
                   return (
                     <div key={index} className="grid grid-cols-2 items-center gap-3 lg:grid-cols-[minmax(0,1fr)_88px_120px_150px_130px_36px]">
                       <label className="col-span-2 lg:col-span-1">
-                        <span className={`mb-1 block text-xs lg:sr-only ${muted}`}>Item / Work / Fee</span>
+                        <span className={`mb-1 block text-xs lg:sr-only ${muted}`}>Description</span>
                         <input
                           type="text"
                           value={row.material}
@@ -205,7 +208,7 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
                         </select>
                       </label>
                       <label>
-                        <span className={`mb-1 block text-xs lg:sr-only ${muted}`}>Unit Cost</span>
+                        <span className={`mb-1 block text-xs lg:sr-only ${muted}`}>Unit Price</span>
                         <input
                           type="number"
                           min={0}
@@ -214,13 +217,13 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
                           disabled={disabled}
                           onChange={(event) => updateRow(index, { amount: event.target.value })}
                           placeholder="₱ 0.00"
-                          aria-label={`Unit cost for ${itemName}`}
+                          aria-label={`Unit price for ${itemName}`}
                           aria-invalid={typed && !(unitCost > 0)}
                           className={field(typed && !(unitCost > 0))}
                         />
                       </label>
                       <div>
-                        <span className={`mb-1 block text-xs lg:sr-only ${muted}`}>Total Cost</span>
+                        <span className={`mb-1 block text-xs lg:sr-only ${muted}`}>Amount</span>
                         <output className={`flex h-10 items-center text-sm font-semibold tabular-nums ${flagged ? muted : strong}`}>
                           {peso(flagged ? 0 : costingRowTotal(row))}
                         </output>
@@ -248,13 +251,13 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
       {feeRows.map(({ row, index }) => (
         <div key={`fee-${index}`} className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${border} ${isDark ? 'bg-slate-900/60' : 'bg-white'}`}>
           <div>
-            <p className={`text-sm font-medium ${strong}`}>{row.material}</p>
-            <p className={`text-xs ${muted}`}>Qty: 1 · Fixed design fee (set in Settings)</p>
+            <p className={`text-sm font-medium ${strong}`}>{displayCostingLabel(row.material)}</p>
+            <p className={`text-xs ${muted}`}>Qty: 1 · Fixed shop drawing fee (set in Settings)</p>
           </div>
           <div className="flex items-center gap-3">
             <p className={`text-sm font-semibold tabular-nums ${strong}`}>{peso(costingRowTotal(row))}</p>
             {!fixedDesignFee && (
-              <button type="button" onClick={() => removeRow(index)} disabled={disabled} className={iconButton} aria-label="Remove design fee">
+              <button type="button" onClick={() => removeRow(index)} disabled={disabled} className={iconButton} aria-label="Remove shop drawing">
                 <Trash2 className="h-4 w-4" />
               </button>
             )}

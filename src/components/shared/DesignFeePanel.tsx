@@ -45,7 +45,7 @@ export function RecordFeeDialog({
   const isPending = recordDesignFee.isPending || recordRevisionFee.isPending;
   const needsReference = method !== 'cash';
   const needsInPersonAck = fee.kind === 'design' && !fee.customerAcknowledged;
-  const label = fee.kind === 'design' ? 'Design Fee' : `Revision Fee (Revision ${fee.revisionNumber})`;
+  const label = fee.kind === 'design' ? 'Shop Drawing' : `Revision Fee (Revision ${fee.revisionNumber})`;
 
   const submit = async () => {
     if (needsReference && !referenceNumber.trim()) {

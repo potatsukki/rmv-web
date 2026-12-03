@@ -60,8 +60,8 @@ beforeEach(() => {
 });
 
 describe('NotificationsPage (history on the server, 2026-11-30)', () => {
-  it('keeps the Cashier chips All / Payments / Blueprints / System', () => {
-    expect(chips(render())).toEqual(['[All]', 'Payments', 'Blueprints', 'System']);
+  it('shows the Cashier chips All / Payments / System (QA #8: no Blueprints)', () => {
+    expect(chips(render())).toEqual(['[All]', 'Payments', 'System']);
   });
 
   it('keeps the other roles\' chips', () => {
@@ -73,8 +73,8 @@ describe('NotificationsPage (history on the server, 2026-11-30)', () => {
 
   it('asks the server for the chip, the search and the page from the address bar', () => {
     const html = render('/notifications?filter=system&q=%20design%20fee%20&page=2');
-    expect(chips(html)).toEqual(['All', 'Payments', 'Blueprints', '[System]']);
-    expect(history.params.at(-1)).toEqual({ excludeCategories: 'payment,blueprint', q: 'design fee', page: '2', limit: '20' });
+    expect(chips(html)).toEqual(['All', 'Payments', '[System]']);
+    expect(history.params.at(-1)).toEqual({ excludeCategories: 'payment', q: 'design fee', page: '2', limit: '20' });
     expect(html).toContain('value=" design fee "');
   });
 
@@ -129,8 +129,8 @@ describe('NotificationsPage (history on the server, 2026-11-30)', () => {
     expect(searched).toContain('Nothing in Payments matches. Try All or a shorter search.');
     expect(searched).toContain('Show all notifications');
 
-    const chipOnly = render('/notifications?filter=blueprint');
-    expect(chipOnly).toContain('No Blueprints notifications');
+    const chipOnly = render('/notifications?filter=system');
+    expect(chipOnly).toContain('No System notifications');
 
     const nothing = render('/notifications');
     expect(nothing).toContain('No notifications yet');

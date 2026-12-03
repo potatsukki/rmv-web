@@ -227,7 +227,7 @@ function getRoleKpis(
     value: d?.cashToReceive ?? 0,
     icon: Banknote,
     description: 'Collected cash to receive',
-    detail: 'Ocular and design fees collected on site that the cashier still needs to receive. Each collection counts once.',
+    detail: 'Ocular and shop drawing fees collected on site that the cashier still needs to receive. Each collection counts once.',
     path: CASH_TO_RECEIVE_PATH,
     color: 'text-[#1d1d1f] bg-[#f0f0f5]',
     badgeTone: 'pending',
@@ -252,7 +252,7 @@ function getRoleKpis(
         { label: "Today's Schedule", value: projectCounts.todaySchedule ?? '\u2014', icon: CalendarDays, description: 'Visits for today', detail: 'Appointed customer visits assigned to you today, including office and ocular appointments.', path: '/appointments/today', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'progress' },
         // Consultation + ocular visits with a draft or returned report; opens the same list (QA 2026-11-30).
         { label: 'Pending Reports', value: d?.pendingVisitReports ?? 0, icon: FileText, description: 'Draft / returned', detail: 'Consultation and ocular visit reports that still need to be completed or corrected before project handoff.', path: PENDING_REPORTS_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
-        { label: 'Pending Turnover', value: d?.cashToReceive ?? 0, icon: Banknote, description: 'Cash to hand over', detail: 'Ocular and design fee cash you collected that the cashier has not received yet.', path: CASH_TO_RECEIVE_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        { label: 'Pending Turnover', value: d?.cashToReceive ?? 0, icon: Banknote, description: 'Cash to hand over', detail: 'Ocular and shop drawing fee cash you collected that the cashier has not received yet.', path: CASH_TO_RECEIVE_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         { label: 'Active Projects', value: d?.activeProjects ?? 0, icon: FolderOpen, description: 'In progress', path: '/projects?stage=active', color: 'text-[#1d1d1f] bg-[#f0f0f5]' },
         designBlueprint,
       ];

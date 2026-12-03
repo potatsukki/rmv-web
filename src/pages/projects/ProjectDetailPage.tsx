@@ -79,6 +79,7 @@ import {
   useSkipProjectReview,
 } from '@/hooks/useProjects';
 import { useLatestBlueprint } from '@/hooks/useBlueprints';
+import { fabricationAssignmentNotice } from '@/lib/fabrication-assignment-notice';
 import { usePaymentPlan, usePaymentsByProject, useProjectPaymentPlans } from '@/hooks/usePayments';
 import { useGetDownloadUrl, openAuthenticatedFile, useAuthenticatedUrl } from '@/hooks/useUploads';
 import { useAppointment } from '@/hooks/useAppointments';
@@ -725,6 +726,8 @@ export function ProjectDetailPage() {
   const activeMeasurements = getItemScopedProjectValue(activeProjectItemRecord?.measurements, project?.measurements, hasMultipleProjectItems);
   const activeLineItems = getItemScopedProjectValue(activeProjectItemRecord?.lineItems, project?.lineItems, hasMultipleProjectItems) || [];
   const activeMeasurementUnit = getItemScopedProjectValue(activeProjectItemRecord?.measurementUnit, project?.measurementUnit, hasMultipleProjectItems) || 'cm';
+  // Component rows stay hidden while For Ocular (QA 2026-12-03); they show again from For Review.
+  const showProjectComponents = project?.status !== 'draft' && activeLineItems.length > 0;
   const activePhotoKeys = getItemScopedProjectValue(activeProjectItemRecord?.photoKeys?.length ? activeProjectItemRecord.photoKeys : visitReport?.photoKeys, project?.photoKeys, hasMultipleProjectItems) || [];
   const activeVideoKeys = getItemScopedProjectValue(activeProjectItemRecord?.videoKeys?.length ? activeProjectItemRecord.videoKeys : visitReport?.videoKeys, project?.videoKeys, hasMultipleProjectItems) || [];
   const activeSketchKeys = getItemScopedProjectValue(activeProjectItemRecord?.sketchKeys?.length ? activeProjectItemRecord.sketchKeys : visitReport?.sketchKeys, project?.sketchKeys, hasMultipleProjectItems) || [];
@@ -1694,7 +1697,7 @@ export function ProjectDetailPage() {
             <CreditCard className={cn('mt-0.5 h-5 w-5 shrink-0', isDark ? 'text-emerald-300' : 'text-emerald-600')} />
             <div>
               <p className={cn('text-sm font-semibold', isDark ? 'text-slate-100' : 'text-emerald-900')}>Choose Your Payment Plan</p>
-              <p className={cn('mt-0.5 text-xs', isDark ? 'text-slate-400' : 'text-emerald-700')}>Your blueprint is approved. Open the Blueprint tab to choose full payment or installment.</p>
+              <p className={cn('mt-0.5 text-xs', isDark ? 'text-slate-400' : 'text-emerald-700')}>The engineer approved your design and billing. Open the Costing tab to choose full payment or installment.</p>
             </div>
           </CardContent>
         </Card>
@@ -2119,9 +2122,7 @@ export function ProjectDetailPage() {
               {projectSnapshotLabels.showSelectedItem && (
                 <DetailField label="Selected Item" value={activeProjectServiceLabel} />
               )}
-              {project.description && (
-                <DetailField label={projectSnapshotLabels.description} value={project.description} />
-              )}
+              {/* Description / Scope of Work is no longer shown (QA 2026-12-03); Project Notes covers it. */}
               {project.serviceType && (
                 <DetailField label={projectSnapshotLabels.items}>
                   <p>{projectServiceTitle}</p>
@@ -2207,12 +2208,6 @@ export function ProjectDetailPage() {
             </div>
           </DetailSectionCard>
 
-          {activeLineItems.length > 0 && (
-            <DetailSectionCard title="Component Measurements" icon={FileText} className="lg:col-span-2">
-              <LineItemsEditor items={activeLineItems} unit={activeMeasurementUnit} onItemsChange={() => {}} onUnitChange={() => {}} disabled />
-            </DetailSectionCard>
-          )}
-
           {Boolean(activePhotoKeys.length || activeVideoKeys.length || activeSketchKeys.length || activeReferenceImageKeys.length) && (
             <DetailSectionCard title="Project Attachments" icon={Camera} className="lg:col-span-2">
               <PhotoUploadGrid photoKeys={activePhotoKeys} videoKeys={activeVideoKeys} sketchKeys={activeSketchKeys} referenceImageKeys={activeReferenceImageKeys} onPhotoKeysChange={() => {}} onVideoKeysChange={() => {}} onSketchKeysChange={() => {}} onReferenceImageKeysChange={() => {}} disabled />
@@ -2247,32 +2242,42 @@ export function ProjectDetailPage() {
             </DetailSectionCard>
           )}
 
-          {activeProjectItemHasSpecifications && activeProjectItemRecord?.specifications && (
+          {/* One Measurements place (QA 2026-12-03): the component rows sit in the Measurements section. */}
+          {((activeProjectItemHasSpecifications && activeProjectItemRecord?.specifications) || showProjectComponents) && (
             <DetailSectionCard
-              title={`${activeProjectServiceLabel || 'Item'} Specifications`}
+              // One title for every role (QA #7, 2026-12-03); the item name is on the design reference card above.
+              title="Measurements & Specifications"
               icon={Layers}
               className="lg:col-span-2"
             >
               <div className="space-y-3">
-                {getServiceSpecificationSchema(activeProjectItemRecord.serviceType).sections.map((section) => {
-                  const sectionValues = activeProjectItemRecord.specifications?.[section.key] || {};
+                {getServiceSpecificationSchema(activeProjectItemRecord?.serviceType || project.serviceType).sections.map((section) => {
+                  const sectionValues = activeProjectItemRecord?.specifications?.[section.key] || {};
                   const visibleFields = section.fields.filter((field) => {
                     const value = sectionValues[field.key];
                     if (typeof value === 'string') return value.trim().length > 0;
                     if (typeof value === 'number') return Number.isFinite(value);
                     return value === true;
                   });
-                  if (!visibleFields.length) return null;
+                  const showComponents = section.key === 'measurements' && showProjectComponents;
+                  if (!visibleFields.length && !showComponents) return null;
                   return (
                     <div key={section.key} className={`${isDark ? 'metal-panel' : 'bg-[color:var(--color-muted)]/55'} rounded-xl border border-[color:var(--color-border)]/45 p-3`}>
                       <p className={`mb-2 text-[10px] font-medium uppercase ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>{section.label}</p>
-                      <div className="grid gap-1 sm:grid-cols-2">
-                        {visibleFields.map((field) => (
-                          <p key={field.key} className={`text-sm ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
-                            <span className="font-medium">{field.label}:</span> {String(sectionValues[field.key])}{field.unit ? ` ${field.unit}` : ''}
-                          </p>
-                        ))}
-                      </div>
+                      {visibleFields.length > 0 && (
+                        <div className="grid gap-1 sm:grid-cols-2">
+                          {visibleFields.map((field) => (
+                            <p key={field.key} className={`text-sm ${isDark ? 'text-slate-200' : 'text-[var(--color-card-foreground)]'}`}>
+                              <span className="font-medium">{field.label}:</span> {String(sectionValues[field.key])}{field.unit ? ` ${field.unit}` : ''}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {showComponents && (
+                        <div className={visibleFields.length > 0 ? 'mt-3 border-t border-[color:var(--color-border)]/45 pt-3' : ''}>
+                          <LineItemsEditor items={activeLineItems} unit={activeMeasurementUnit} onItemsChange={() => {}} onUnitChange={() => {}} disabled />
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -3310,7 +3315,7 @@ export function ProjectDetailPage() {
                 <div className="min-w-0 flex-1">
                   <p className={cn('text-sm font-semibold', isDark ? 'text-amber-100' : 'text-amber-900')}>Fabrication team assignment is not ready</p>
                   <p className={cn('mt-0.5 text-xs', isDark ? 'text-amber-200/80' : 'text-amber-800')}>
-                    Send the quotation first. The design and billing are approved when it is sent, and then you can assign fabricators.
+                    {fabricationAssignmentNotice(blueprint)}
                   </p>
                 </div>
               </CardContent>

@@ -425,7 +425,7 @@ export interface Project {
   referenceImageKeys?: string[];
   _id: string;
   appointmentId?: string;
-  customerId: string | { _id: string; firstName: string; lastName: string; email?: string };
+  customerId: string | { _id: string; firstName: string; lastName: string; email?: string; phone?: string };
   customerName?: string;
   salesStaffId?: string | { _id: string; firstName: string; lastName: string; availabilityStatus?: string; availabilityNote?: string };
   salesStaffName?: string;
@@ -917,7 +917,7 @@ export interface FabricationUpdate {
   projectId: string;
   projectItemId?: string;
   status: string;
-  notes: string;
+  notes?: string;
   photoKeys: string[];
   createdBy: string;
   createdByName?: string;

@@ -5,7 +5,7 @@ import { ServiceType } from '@/lib/constants';
 import { CostingGroupsEditor } from './CostingGroupsEditor';
 
 type Rows = Parameters<typeof CostingGroupsEditor>[0]['rows'];
-const fee = { material: 'Design Fee (Layout & Blueprint)', amount: '1000' };
+const fee = { material: 'Shop Drawing', amount: '1000' };
 const render = (rows: Rows, fixedDesignFee = true) => {
   const html = renderToStaticMarkup(
     <CostingGroupsEditor rows={rows} onChange={vi.fn()} disabled={false} isDark fixedDesignFee={fixedDesignFee} />,
@@ -29,11 +29,27 @@ describe('engineer costing rows editor', () => {
     expect(html).toContain('value="Finish Type: Brushed satin finish"');
     expect(text).toContain('2 rows need attention. Complete the highlighted fields with values greater than zero.');
     expect(html.match(/aria-invalid="true"/g)).toHaveLength(2);
-    expect(text).toContain('Qty Unit Unit Cost Total Cost');
+    // Same columns and lettering as the RMV costing sheet (QA #8, 2026-12-03).
+    expect(text).toContain('Description Qty Unit Unit Price Amount');
+    expect(html).toMatch(/>A\.<\/span><input[^>]*value="Materials \(Stainless steel 304 tubular frame, Brushed satin finish\)"/);
     expect(html).toContain('>Select unit</option><option value="pcs">pcs</option>');
-    expect(html).toContain('aria-label="Unit cost for item 1 of Materials (Stainless steel 304 tubular frame, Brushed satin finish)"');
-    expect(text).toContain('Design Fee (Layout &amp; Blueprint) Qty: 1 · Fixed design fee (set in Settings) ₱1,000.00');
-    expect(html).not.toContain('aria-label="Remove design fee"');
+    expect(html).toContain('<option value="lin.m.">lin.m.</option>');
+    expect(html).toContain('<option value="holes">holes</option>');
+    expect(html).toContain('aria-label="Unit price for item 1 of Materials (Stainless steel 304 tubular frame, Brushed satin finish)"');
+    expect(text).toContain('Shop Drawing Qty: 1 · Fixed shop drawing fee (set in Settings) ₱1,000.00');
+    expect(html).not.toContain('aria-label="Remove shop drawing"');
+  });
+
+  it('letters each costing row A., B., … and shows an older design fee row as Shop Drawing', () => {
+    const { html, text } = render([
+      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials', groupId: 'g-1' },
+      { material: 'Welding', quantity: '1', amount: '500', group: 'Labor', groupId: 'g-2' },
+      { material: 'Design Fee (Layout & Blueprint)', amount: '1000' },
+    ]);
+    expect(html).toMatch(/>A\.<\/span><input[^>]*value="Materials"/);
+    expect(html).toMatch(/>B\.<\/span><input[^>]*value="Labor"/);
+    expect(text).toContain('Shop Drawing Qty: 1');
+    expect(text).not.toContain('Design Fee');
   });
 
   it('shows a new unnamed costing row ready to rename, with its own Add item', () => {

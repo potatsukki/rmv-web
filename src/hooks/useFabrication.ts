@@ -21,7 +21,7 @@ interface FabricationApiUpdate {
   projectId: string;
   projectItemId?: string;
   status: string;
-  notes: string;
+  notes?: string;
   photoKeys: string[];
   updatedBy: string | UserRef;
   createdAt: string;
@@ -134,8 +134,9 @@ export function useCreateFabricationUpdate() {
       projectId: string;
       projectItemId?: string;
       status: string;
-      notes: string;
-      photoKeys?: string[];
+      /** Older clients only: new updates are photos only (QA #9). */
+      notes?: string;
+      photoKeys: string[];
     }) => {
       const { data } = await api.post<ApiResponse<FabricationApiUpdate>>('/fabrication', body);
       return normalizeUpdate(data.data);

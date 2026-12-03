@@ -2,7 +2,7 @@ import type { TransactionFilters, TransactionType } from '@/lib/types';
 
 export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
   project_payment: 'Project Payment',
-  design_fee: 'Design Fee',
+  design_fee: 'Shop Drawing',
   revision_fee: 'Revision Fee',
   ocular_fee: 'Ocular Fee',
 };

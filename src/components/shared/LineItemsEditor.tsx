@@ -78,9 +78,10 @@ export function LineItemsEditor({
           key={index}
           className="rounded-xl border-gray-100 shadow-sm overflow-hidden dark:border-white/[0.08] dark:bg-white/[0.03]"
         >
-          <CardContent className="p-4 space-y-3">
+          {/* Tighter on phones: the rows sit inside the Measurements box (QA 2026-12-03). */}
+          <CardContent className="p-3 sm:p-4 space-y-3">
             <div className="flex items-start gap-2">
-              <GripVertical className="h-4 w-4 text-gray-300 mt-3 shrink-0 dark:text-slate-600" />
+              <GripVertical className="hidden h-4 w-4 text-gray-300 mt-3 shrink-0 sm:block dark:text-slate-600" />
               <div className="flex-1 space-y-3">
                 {/* Label + Quantity row */}
                 <div className="flex flex-col gap-3 sm:flex-row">

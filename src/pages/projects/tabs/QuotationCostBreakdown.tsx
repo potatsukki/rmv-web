@@ -35,9 +35,13 @@ function groupRows(rows: Row[]): RowGroup[] {
   return groups;
 }
 
-/** Read-only breakdown of the saved quotation; never changes billing or payment amounts. */
-export function QuotationCostBreakdown({ quotation, isDark }: { quotation?: Blueprint['quotation']; isDark: boolean }) {
-  if (!quotation) return null;
+export type QuotationRow = Row;
+
+/**
+ * The saved quotation as rows and totals (shared by this breakdown and the Quotation document).
+ * Returns null when there is nothing to itemize. Never changes billing or payment amounts.
+ */
+export function quotationBreakdown(quotation: NonNullable<Blueprint['quotation']>) {
   const lines = quotation.lineItems ?? [];
   const internalRows = costLabels
     .filter(([key]) => amount(quotation.internalCosts?.[key]) > 0)
@@ -49,20 +53,29 @@ export function QuotationCostBreakdown({ quotation, isDark }: { quotation?: Blue
   ].filter((row) => row.amount > 0);
   // Legacy category costing already includes delivery in its subtotal.
   const fees = usesInternalCosts ? 0 : amount(quotation.fees ?? quotation.deliveryFee?.amount);
-  if (!rows.length && !fees) return (
-    <p className={`mt-3 text-sm ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>
-      An itemized breakdown was not provided for this quotation.
-    </p>
-  );
+  if (!rows.length && !fees) return null;
 
-  // The fixed design fee is shown once, in the summary.
+  // The fixed Shop Drawing row (older label: design fee) is shown on its own.
   const itemRows = rows.filter((row) => !isDesignFeeRow({ material: row.label }));
-  const designFee = rows.filter((row) => isDesignFeeRow({ material: row.label })).reduce((sum, row) => sum + amount(row.amount), 0);
+  const designFeeRows = rows.filter((row) => isDesignFeeRow({ material: row.label }));
+  const designFee = designFeeRows.reduce((sum, row) => sum + amount(row.amount), 0);
   const directCost = itemRows.reduce((sum, row) => sum + amount(row.amount), 0);
   const subtotal = amount(quotation.subtotal) || directCost + designFee + fees;
   const discount = amount(quotation.discount);
   const grandTotal = amount(quotation.total) || Math.max(subtotal - discount, 0);
-  const groups = groupRows(itemRows);
+  return { itemRows, designFeeRows, groups: groupRows(itemRows), designFee, fees, directCost, subtotal, discount, grandTotal };
+}
+
+/** Read-only breakdown of the saved quotation; never changes billing or payment amounts. */
+export function QuotationCostBreakdown({ quotation, isDark }: { quotation?: Blueprint['quotation']; isDark: boolean }) {
+  if (!quotation) return null;
+  const breakdown = quotationBreakdown(quotation);
+  if (!breakdown) return (
+    <p className={`mt-3 text-sm ${isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]'}`}>
+      An itemized breakdown was not provided for this quotation.
+    </p>
+  );
+  const { itemRows, designFee, fees, directCost, subtotal, discount, grandTotal, groups } = breakdown;
   const hasUnits = itemRows.some((row) => row.unit?.trim());
   const columns = hasUnits ? 5 : 4;
   const headerRow = isDark ? 'bg-slate-800/40 text-slate-100' : 'bg-[color:var(--color-muted)]/40 text-[var(--color-card-foreground)]';
@@ -75,11 +88,11 @@ export function QuotationCostBreakdown({ quotation, isDark }: { quotation?: Blue
             <caption className="sr-only">Costing breakdown</caption>
             <thead className={isDark ? 'bg-slate-800/60' : 'bg-[color:var(--color-muted)]/65'}>
               <tr>
-                <th scope="col" className="px-3 py-2 font-medium">Item / Work / Fee</th>
+                <th scope="col" className="px-3 py-2 font-medium">Description</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Qty</th>
                 {hasUnits && <th scope="col" className="px-3 py-2 font-medium">Unit</th>}
-                <th scope="col" className="px-3 py-2 text-right font-medium">Unit Cost</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Total</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Unit Price</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Amount</th>
               </tr>
             </thead>
             {groups.map((group, groupIndex) => (

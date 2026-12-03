@@ -50,10 +50,10 @@ export function canRecordOcularCashNow(appointment: OcularFeeState) {
 export type OnsiteCashKind = 'ocular' | 'design';
 
 export function onsiteCashCopy(kind: OnsiteCashKind) {
-  const fee = kind === 'ocular' ? 'ocular fee' : 'design fee';
+  const fee = kind === 'ocular' ? 'ocular fee' : 'shop drawing fee';
   return {
     fee,
-    title: kind === 'ocular' ? 'Record Cash Payment' : 'Collect Design Fee (Cash)',
+    title: kind === 'ocular' ? 'Record Cash Payment' : 'Collect Shop Drawing Fee (Cash)',
     description: `Record the ${fee} the customer paid you in cash${kind === 'ocular' ? ' during the ocular visit' : ''}. It is marked paid right away and the customer gets an acknowledgement with a Collection No. The cashier issues the official receipt when you turn over the cash.`,
     acknowledgment: `The customer acknowledged in person that the ${fee} is non-refundable.`,
   };
@@ -76,7 +76,7 @@ export function describeCollectionReceipt(collection: Pick<CashCollection, 'coll
 
 /** Cash Flow row label, e.g. "Ocular Fee · Juan Dela Cruz · APT-20261126-0001". */
 export function describeCashCollection(collection: CashCollection) {
-  const fee = collection.feeType === 'design_fee' ? 'Design Fee' : 'Ocular Fee';
+  const fee = collection.feeType === 'design_fee' ? 'Shop Drawing' : 'Ocular Fee';
   const project = typeof collection.projectId === 'object' ? collection.projectId : undefined;
   const appointment = typeof collection.appointmentId === 'object' ? collection.appointmentId : undefined;
   const reference = project ? project.projectNumber || project.title : appointment?.appointmentNumber;

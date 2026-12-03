@@ -18,7 +18,7 @@ describe('engineer costing quantity', () => {
     expect(rows.reduce((sum, row) => sum + costingRowTotal(row), 0)).toBe(4600);
     expect(costingDraftLineItems(rows)).toEqual([
       { label: 'Tubes', quantity: 3, materials: '1200', labor: '' },
-      { label: 'Design Fee (Layout & Blueprint)', quantity: 1, materials: '1000', labor: '' },
+      { label: 'Shop Drawing', quantity: 1, materials: '1000', labor: '' },
     ]);
   });
 
@@ -49,5 +49,7 @@ describe('engineer costing quantity', () => {
       { material: 'Design Fee (Layout & Blueprint)', quantity: '5', amount: '1000' },
     ], 1000);
     expect(rows.map(costingQuantity)).toEqual([3, 1]);
+    // The older label is saved as "Shop Drawing" from now on (QA #8).
+    expect(rows[1]!.material).toBe('Shop Drawing');
   });
 });

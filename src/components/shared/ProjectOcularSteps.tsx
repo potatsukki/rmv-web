@@ -4,6 +4,7 @@ import { CalendarClock, CheckCircle2, FileSignature, Info, MapPin } from 'lucide
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatSlotTime, ScheduleOcularDialog } from '@/components/shared/ScheduleOcularDialog';
+import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
 import { cn } from '@/lib/utils';
 
 /** Who takes the scheduled ocular visit, when, and how far the site is from the shop. */
@@ -130,11 +131,12 @@ export function ProjectOcularSteps({
             {!ocularScheduled ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant={contractUploaded ? 'outline' : 'default'} onClick={onSignContract}>
+                  {/* Green = the next step to take (QA 2026-12-03). */}
+                  <Button type="button" variant={contractUploaded ? 'outline' : 'default'} className={contractUploaded ? undefined : PROCEED_BUTTON_CLASS} onClick={onSignContract}>
                     {contractUploaded ? <CheckCircle2 className="h-4 w-4" /> : <FileSignature className="h-4 w-4" />}
                     {contractUploaded ? 'Contract Uploaded' : 'Sign Contract'}
                   </Button>
-                  <Button type="button" disabled={!contractUploaded} onClick={() => setScheduleOpen(true)}>
+                  <Button type="button" className={PROCEED_BUTTON_CLASS} disabled={!contractUploaded} onClick={() => setScheduleOpen(true)}>
                     <CalendarClock className="h-4 w-4" />
                     Schedule Ocular Visit
                   </Button>

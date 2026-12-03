@@ -293,7 +293,8 @@ export function resolveBlueprintWorkflowStatus(blueprint?: Pick<Blueprint, 'stat
     return { key: 'design_billing_approved', label: 'Design & Billing Approved', tone: 'green', stage: 'design', isTerminal: false };
   }
   if (blueprint.quotationReviewStatus === 'sent_to_customer') {
-    return { key: 'review_design_billing', label: 'Review Design & Billing', tone: 'purple', stage: 'design', isTerminal: false };
+    // Sent before QA #8/#9 (2026-12-03) and not approved yet; new quotations are approved on send.
+    return { key: 'review_design_billing', label: 'Quotation Sent', tone: 'purple', stage: 'design', isTerminal: false };
   }
   return { key: 'preparing_blueprint', label: 'Preparing Blueprint', tone: 'blue', stage: 'design', isTerminal: false };
 }

@@ -30,9 +30,10 @@ describe('FeeBreakdownCard', () => {
       ...baseSummary, designFee: { ...baseSummary.designFee, status: 'not_required', amount: 0 },
       designFeeCredit: 0, costingDesignFee: { amount: 1000 },
     }} />));
-    expect(result).toContain('Design Fee (Included in Project Cost)');
-    expect(result).toMatch(/Design Fee \(Included in Project Cost\).*₱1,000\.00/);
-    expect(result.match(/Design Fee/g)).toHaveLength(1);
+    expect(result).toContain('Shop Drawing (Included in Project Cost)');
+    expect(result).toMatch(/Shop Drawing \(Included in Project Cost\).*₱1,000\.00/);
+    expect(result.match(/Shop Drawing/g)).toHaveLength(1);
+    expect(result).not.toContain('Design Fee');
     expect(result).toContain('Total Amount Due ₱55,590.00');
     expect(result).toContain('Remaining Balance ₱54,000.00');
     expect(result).not.toContain('Unpaid');
@@ -42,7 +43,7 @@ describe('FeeBreakdownCard', () => {
     const html = text(renderToStaticMarkup(<FeeBreakdownCard summary={baseSummary} />));
 
     expect(html).toContain('Project Cost');
-    expect(html).toContain('Design Fee Credit');
+    expect(html).toContain('Shop Drawing Credit');
     expect(html).toContain('−₱1,000.00');
     expect(html).toContain('Ocular Fee');
     expect(html).toContain('Toll fees are shouldered by RMV.');

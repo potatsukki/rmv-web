@@ -24,8 +24,8 @@ describe('notification chips per role', () => {
   it.each([
     [Role.APPOINTMENT_AGENT, ['all', 'appointment', 'reschedule', 'system']],
     [Role.ENGINEER, ['all', 'assigned', 'project', 'fabrication', 'system']],
-    // QA Errol 2026-11-30: the cashier gets payment + blueprint notices only.
-    [Role.CASHIER, ['all', 'payment', 'blueprint', 'system']],
+    // QA #8 (2026-12-03): the cashier only verifies payments, so no Blueprints chip.
+    [Role.CASHIER, ['all', 'payment', 'system']],
     [Role.FABRICATION_STAFF, ['all', 'assigned', 'project', 'payment', 'fabrication', 'system']],
     [Role.SALES_STAFF, ['all', 'assigned', 'appointment', 'reschedule', 'project', 'payment', 'blueprint', 'fabrication', 'system']],
     [Role.ADMIN, FULL],
@@ -36,10 +36,10 @@ describe('notification chips per role', () => {
 
   it('combines the chips of every role the user has, in display order', () => {
     expect(notificationFiltersFor([Role.CASHIER, Role.APPOINTMENT_AGENT]))
-      .toEqual(['all', 'appointment', 'reschedule', 'payment', 'blueprint', 'system']);
+      .toEqual(['all', 'appointment', 'reschedule', 'payment', 'system']);
     expect(notificationFiltersFor([Role.ADMIN, Role.CASHIER])).toEqual(FULL);
     expect(notificationFiltersFor([Role.ENGINEER, Role.CASHIER]))
-      .toEqual(['all', 'assigned', 'project', 'payment', 'blueprint', 'fabrication', 'system']);
+      .toEqual(['all', 'assigned', 'project', 'payment', 'fabrication', 'system']);
   });
 
   it('falls back to the full list when no known role is loaded', () => {
@@ -118,7 +118,8 @@ describe('where a notice shows', () => {
 
   it('leaves the cashier, admin and customer chips as before', () => {
     expect(shownUnder([Role.CASHIER], notice('payment', 'Cash to Receive'))).toEqual(['payment']);
-    expect(shownUnder([Role.CASHIER], notice('blueprint', 'Quotation Issued'))).toEqual(['blueprint']);
+    // Older "Quotation Issued" notices stay reachable under System (QA #8: no Blueprints chip).
+    expect(shownUnder([Role.CASHIER], notice('blueprint', 'Quotation Issued'))).toEqual(['system']);
     expect(shownUnder([Role.ADMIN], notice('project', 'Project Reassigned'))).toEqual(['project']);
     expect(shownUnder([Role.CUSTOMER], notice('fabrication', 'Fabrication Updates Unlocked'))).toEqual(['fabrication']);
   });
@@ -169,12 +170,11 @@ describe('notificationQueryFor (the server filters the whole history, 2026-11-30
     },
   );
 
-  it('sends the Cashier chips as plain categories, System as "not Payments, not Blueprints"', () => {
+  it('sends the Cashier chips as plain categories, System as "not Payments"', () => {
     const offered = notificationFiltersFor([Role.CASHIER]);
     expect(notificationQueryFor('all', offered)).toEqual({});
     expect(notificationQueryFor('payment', offered)).toEqual({ category: 'payment' });
-    expect(notificationQueryFor('blueprint', offered)).toEqual({ category: 'blueprint' });
-    expect(notificationQueryFor('system', offered)).toEqual({ excludeCategories: 'payment,blueprint' });
+    expect(notificationQueryFor('system', offered)).toEqual({ excludeCategories: 'payment' });
   });
 
   it('keeps assignment notices out of the other chips where Assigned is offered', () => {

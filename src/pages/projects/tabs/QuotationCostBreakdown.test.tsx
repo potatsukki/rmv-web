@@ -17,7 +17,8 @@ describe('saved quotation breakdown', () => {
     expect(result).toContain('Stainless tubes 3 ₱1,500.00 ₱4,500.00');
     expect(result).not.toContain('Design Fee (Layout');
     expect(result).toContain('Direct cost ₱4,500.00');
-    expect(result.match(/Fixed design fee ₱1,000.00/g)).toHaveLength(1);
+    // The fixed row reads "Shop Drawing" (QA #8), even on quotations saved with the older label.
+    expect(result.match(/Shop Drawing ₱1,000.00/g)).toHaveLength(1);
     expect(result).toContain('Subtotal ₱5,500.00');
     expect(result).toContain('VAT (12%, included) ₱589.29');
     expect(result).toContain('Grand Total VAT inclusive ₱5,500.00');
@@ -32,7 +33,7 @@ describe('saved quotation breakdown', () => {
     ] });
     expect(result).toContain('Materials (SS304, Brushed) ₱4,600.00 Tube Material: SS304 tubular 3 length ₱1,200.00 ₱3,600.00 Base plates 4 pcs ₱250.00 ₱1,000.00');
     expect(result).toContain('Fabrication Works ₱500.00 Welding and assembly 1 lot ₱500.00 ₱500.00');
-    expect(result).toContain('Direct cost ₱5,100.00 Fixed design fee ₱1,000.00');
+    expect(result).toContain('Direct cost ₱5,100.00 Shop Drawing ₱1,000.00');
     expect(result).toContain('Grand Total VAT inclusive ₱6,100.00');
   });
 

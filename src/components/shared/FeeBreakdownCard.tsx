@@ -96,9 +96,9 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
           )}
           {summary.costingDesignFee && (
             <Row
-              label="Design Fee (Included in Project Cost)"
+              label="Shop Drawing (Included in Project Cost)"
               value={formatCurrency(summary.costingDesignFee.amount)}
-              hint="Layout and blueprint preparation. Already included in the project cost and paid through the project payment plan."
+              hint="Shop drawing preparation. Already included in the project cost and paid through the project payment plan."
               tone="muted"
             />
           )}
@@ -111,7 +111,7 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
           )}
           {showDesignFee && (
             <Row
-              label="Design Fee"
+              label="Shop Drawing"
               value={designFee.status === 'not_charged' ? formatCurrency(0) : formatCurrency(designFee.amount)}
               hint={designFee.status === 'not_charged'
                 ? 'Not charged because the project did not continue.'
@@ -121,11 +121,11 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
             />
           )}
           {!showDesignFee && !summary.costingDesignFee && (
-            <Row label="Design Fee" value="Included in costing" hint="Layout and blueprint preparation are listed in the engineer's quotation and paid through the project payment plan." tone="muted" />
+            <Row label="Shop Drawing" value="Included in costing" hint="Shop drawing preparation is listed in the engineer's quotation and paid through the project payment plan." tone="muted" />
           )}
           {summary.designFeeCredit > 0 && (
             <Row
-              label="Design Fee Credit"
+              label="Shop Drawing Credit"
               value={`−${formatCurrency(summary.designFeeCredit)}`}
               hint={summary.hasPaymentPlan
                 ? 'Deducted from your final payment.'

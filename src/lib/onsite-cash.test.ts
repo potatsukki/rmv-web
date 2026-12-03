@@ -59,7 +59,7 @@ describe('on-site ocular fee cash', () => {
 
   it('names the fee in the dialog', () => {
     expect(onsiteCashCopy('ocular')).toMatchObject({ title: 'Record Cash Payment', fee: 'ocular fee' });
-    expect(onsiteCashCopy('design').acknowledgment).toContain('design fee is non-refundable');
+    expect(onsiteCashCopy('design').acknowledgment).toContain('shop drawing fee is non-refundable');
   });
 });
 
@@ -78,7 +78,7 @@ describe('Cash Flow collection label', () => {
     expect(describeCashCollection({ ...base, feeType: 'ocular_fee' })).toBe('Ocular Fee · Juan Dela Cruz · APT-20261126-0001');
     expect(describeCashCollection({
       ...base, feeType: 'design_fee', projectId: { _id: 'p1', title: 'Terrace railing', projectNumber: 'PRJ-2026-00120' },
-    })).toBe('Design Fee · Juan Dela Cruz · PRJ-2026-00120');
+    })).toBe('Shop Drawing · Juan Dela Cruz · PRJ-2026-00120');
   });
 
   it('shows the acknowledgement number and whether the official receipt is out', () => {

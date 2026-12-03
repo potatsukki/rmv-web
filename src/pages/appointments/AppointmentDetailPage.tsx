@@ -46,6 +46,7 @@ import { Role, AppointmentStatus, AppointmentAttendanceStatus, StaffAvailability
 import { SERVICE_TYPE_LABELS } from '@/lib/constants';
 import { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { api } from '@/lib/api';
+import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
 import type { ApiResponse } from '@/lib/types';
 import { ConsultationAttendanceReminder } from './ConsultationAttendanceReminder';
 import { OcularVisitInfoCard } from '@/components/shared/OcularVisitInfoCard';
@@ -1942,14 +1943,13 @@ export function AppointmentDetailPage() {
       {/* Actions */}
       <div className="flex flex-wrap gap-3">
 
-        {/* Sales staff: CONFIRMED → actions */}
+        {/* Sales staff: CONFIRMED → actions. Proceed buttons are green (QA 2026-12-03). */}
         {canRunVisitHere && appt.status === AppointmentStatus.CONFIRMED && (
           <>
             {visitReports && visitReports.length > 0 ? (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to={`/visit-reports/${visitReports[0]!._id}`} state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -1959,8 +1959,7 @@ export function AppointmentDetailPage() {
             ) : (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to="/visit-reports" state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -1979,7 +1978,7 @@ export function AppointmentDetailPage() {
                   visitStatusMutation.mutateAsync({ id: id!, status: 'on_the_way' }).then(() => toast.success('Status updated: On the Way — the customer has been notified.')).catch((err: unknown) => toast.error(extractErrorMessage(err, 'Failed to update')));
                 }}
                 disabled={visitStatusMutation.isPending || !canStartOcularProgress}
-                className="rounded-xl [background-image:none] bg-[#1d1d1f] text-white hover:bg-[#2d2d2f] dark:border dark:border-[#39577a] dark:[background-image:none] dark:bg-[#21364f] dark:text-[#e3efff] dark:shadow-[0_12px_24px_rgba(19,47,79,0.24)] dark:hover:bg-[#294465]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 {visitStatusMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Updating...</> : 'On The Way'}
               </Button>
@@ -1993,8 +1992,7 @@ export function AppointmentDetailPage() {
             {visitReports && visitReports.length > 0 ? (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to={`/visit-reports/${visitReports[0]!._id}`} state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2004,8 +2002,7 @@ export function AppointmentDetailPage() {
             ) : (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to="/visit-reports" state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2023,7 +2020,7 @@ export function AppointmentDetailPage() {
                   visitStatusMutation.mutateAsync({ id: id!, status: 'arrived_at_site' }).then(() => toast.success('Arrived at Site. The site visit has started.')).catch((err: unknown) => toast.error(extractErrorMessage(err, 'Failed to update')));
                 }}
                 disabled={visitStatusMutation.isPending || !canStartOcularProgress}
-                className="rounded-xl [background-image:none] bg-[#1d1d1f] text-white hover:bg-[#2d2d2f] dark:border dark:border-[#39577a] dark:[background-image:none] dark:bg-[#21364f] dark:text-[#e3efff] dark:shadow-[0_12px_24px_rgba(19,47,79,0.24)] dark:hover:bg-[#294465]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 {visitStatusMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Updating...</> : 'Arrived at Site'}
               </Button>
@@ -2037,8 +2034,7 @@ export function AppointmentDetailPage() {
             {visitReports && visitReports.length > 0 ? (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to={`/visit-reports/${visitReports[0]!._id}`} state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2048,8 +2044,7 @@ export function AppointmentDetailPage() {
             ) : (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to="/visit-reports" state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2066,8 +2061,7 @@ export function AppointmentDetailPage() {
             {visitReports && visitReports.length > 0 ? (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to={`/visit-reports/${visitReports[0]!._id}`} state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2077,8 +2071,7 @@ export function AppointmentDetailPage() {
             ) : (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to="/visit-reports" state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2090,7 +2083,7 @@ export function AppointmentDetailPage() {
               <Button
                 onClick={() => void completeOcularVisit()}
                 disabled={submitReportMutation.isPending}
-                className="rounded-xl [background-image:none] bg-emerald-600 text-white hover:bg-emerald-500 dark:[background-image:none] dark:bg-[#1f7a5b] dark:hover:bg-[#2aa77c]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 {submitReportMutation.isPending
                   ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Completing...</>
@@ -2106,8 +2099,7 @@ export function AppointmentDetailPage() {
             {visitReports && visitReports.length > 0 ? (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to={`/visit-reports/${visitReports[0]!._id}`} state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />
@@ -2117,8 +2109,7 @@ export function AppointmentDetailPage() {
             ) : (
               <Button
                 asChild
-                variant="outline"
-                className="rounded-xl border-[#d2d2d7] text-[#3a3a3e] dark:border-[#39577a] dark:bg-[#16253a] dark:text-[#c8dfff] dark:hover:border-[#4d7099] dark:hover:bg-[#1d314d] dark:hover:text-[#e2efff]"
+                className={PROCEED_BUTTON_CLASS}
               >
                 <Link to="/visit-reports" state={{ from: sourcePath }}>
                   <FileText className="mr-2 h-4 w-4" />

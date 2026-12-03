@@ -9,7 +9,12 @@ const { state, mutation } = vi.hoisted(() => ({
   state: {
     project: {} as Project,
     user: { _id: 'fabricator-1', roles: ['fabrication_staff'] },
-    fabricationStatus: undefined as { currentStatus: string; deliveryType: DeliveryType; allowedTransitions: string[]; confirmationGateStatus: string | null } | undefined,
+    fabricationStatus: undefined as {
+      currentStatus: string; deliveryType: DeliveryType; allowedTransitions: string[]; confirmationGateStatus: string | null;
+      paymentGate?: { allPaid: boolean; unpaidCount: number; paidCount: number; totalStages: number; stageGates: Record<string, { requiredPaid: number; currentPaid: number; blocked: boolean; nextUnpaidLabel?: string }> };
+      crewGate?: { hasCrew: boolean; hasDeliveryDate?: boolean; gatedStatuses: string[]; crewRequired?: boolean };
+    } | undefined,
+    updates: [] as Array<{ _id: string; projectId: string; status: string; notes?: string; photoKeys: string[]; createdBy: string; createdAt: string }>,
   },
   mutation: { mutateAsync: vi.fn(), isPending: false },
 }));
@@ -19,7 +24,7 @@ vi.mock('@/hooks/useProjects', () => ({
   useConfirmInstallation: () => mutation,
 }));
 vi.mock('@/hooks/useFabrication', () => ({
-  useFabricationUpdates: () => ({ data: [], isLoading: false }),
+  useFabricationUpdates: () => ({ data: state.updates, isLoading: false }),
   useFabricationStatus: () => ({ data: state.fabricationStatus }),
   useCreateFabricationUpdate: () => mutation,
   useUpdateFabricationUpdate: () => mutation,
@@ -29,6 +34,7 @@ vi.mock('@/stores/auth.store', () => ({ useAuthStore: () => ({ user: state.user 
 vi.mock('@/stores/theme.store', () => ({ useThemeStore: () => ({ resolvedTheme: 'dark' }) }));
 vi.mock('@/lib/socket', () => ({ connectSocket: vi.fn() }));
 vi.mock('@/components/shared/FileUpload', () => ({ FileUpload: () => null }));
+vi.mock('@/components/shared/AuthImage', () => ({ AuthImage: () => null }));
 
 import { FabricationTab } from './FabricationTab';
 
@@ -50,6 +56,7 @@ function renderTab(canViewUpdates = true, canManageUpdates = false, onSetInstall
 describe('FabricationTab project site address', () => {
   beforeEach(() => {
     state.fabricationStatus = undefined;
+    state.updates = [];
     state.user = { _id: 'fabricator-1', roles: [Role.FABRICATION_STAFF] };
     state.project = {
       _id: 'project-1', title: 'Railings', customerId: 'customer-1', status: 'fabrication',
@@ -91,21 +98,22 @@ describe('FabricationTab project site address', () => {
   });
 
   it.each([
-    ['fabrication', 'welding_assembly', 1, 17],
-    ['welding_assembly', 'finishing', 2, 33],
-    ['finishing', 'quality_check', 3, 50],
-    ['quality_check', 'installation', 4, 67],
-    ['installation', 'done', 5, 83],
-    ['done', '', 6, 100],
-  ])('uses six-stage item progress at %s', (currentStatus, next, step, progress) => {
+    ['fabrication', 'welding_assembly', 1, 17, 'Start Welding / Assembly'],
+    ['welding_assembly', 'finishing', 2, 33, 'Start Finishing'],
+    ['finishing', 'quality_check', 3, 50, 'Start Quality Check'],
+    ['quality_check', 'installation', 4, 67, 'Start Installation'],
+    ['installation', 'done', 5, 83, 'Mark as Done'],
+    ['done', '', 6, 100, ''],
+  ])('uses six-stage item progress at %s', (currentStatus, next, step, progress, action) => {
     state.project.deliveryType = DeliveryType.ON_SITE_INSTALLATION;
     state.project.items = ['item-1', 'item-2'].map((_id) => ({ _id, projectId: 'project-1', title: _id, serviceType: 'railings', status: currentStatus === 'done' ? 'completed' : 'fabrication', installationConfirmedAt: '2026-01-01T00:00:00Z', createdAt: '', updatedAt: '' }));
     state.fabricationStatus = { currentStatus, deliveryType: DeliveryType.ON_SITE_INSTALLATION, allowedTransitions: next ? [next] : [], confirmationGateStatus: 'installation' };
     const html = renderTab(true, true);
     expect(html).toContain(`Step ${step} of 6`);
     expect(html.match(new RegExp(`width:${progress}%`, 'g'))).toHaveLength(2);
-    if (currentStatus === 'done') expect(html).not.toContain('New Update');
-    else expect(html).toContain('New Update');
+    expect(html).not.toContain('New Update');
+    if (currentStatus === 'done') expect(html).not.toMatch(/>(Start [^<]+|Mark as Done|Mark Ready for Delivery)<\/button>/);
+    else expect(html).toMatch(new RegExp(`<button(?![^>]*disabled="")[^>]*bg-emerald-600[^>]*>${action}</button>`));
   });
 
   it('uses the on-site first stage for item cards while status information is unavailable', () => {
@@ -248,5 +256,84 @@ describe('FabricationTab customer confirmation banners', () => {
     shopAt('quality_check', 'ready_for_delivery');
     state.user = { _id: 'customer-1', roles: [Role.CUSTOMER] };
     expect(renderTab()).not.toContain('Confirm Order Received');
+  });
+});
+
+// QA #9 (2026-12-03): one green next-stage button (like On The Way / Arrived at Site), photos instead of notes.
+describe('FabricationTab next-stage button', () => {
+  beforeEach(() => {
+    state.updates = [];
+    state.user = { _id: 'fabricator-1', roles: [Role.FABRICATION_STAFF] };
+    state.project = {
+      _id: 'project-1', title: 'Railings', customerId: 'customer-1', status: 'fabrication', deliveryType: DeliveryType.SHOP_FABRICATED,
+      fabricationLeadId: 'fabricator-1', fabricationAssistantIds: [], engineerIds: [],
+      mediaKeys: [], createdAt: '', updatedAt: '', deliverySchedule: { date: '2026-11-25' },
+    } as Project;
+  });
+  const shopAt = (currentStatus: string, next: string, extra: Partial<NonNullable<typeof state.fabricationStatus>> = {}) => {
+    state.fabricationStatus = { currentStatus, deliveryType: DeliveryType.SHOP_FABRICATED, allowedTransitions: [next], confirmationGateStatus: 'done', ...extra };
+  };
+  const enabledButton = (label: string) => new RegExp(`<button(?![^>]*disabled="")[^>]*bg-emerald-600[^>]*>${label}</button>`);
+  const disabledButton = (label: string) => new RegExp(`<button[^>]*disabled=""[^>]*>${label}</button>`);
+
+  it.each([
+    ['queued', 'material_prep', 'Start Material Prep'],
+    ['material_prep', 'cutting', 'Start Cutting'],
+    ['quality_check', 'ready_for_delivery', 'Mark Ready for Delivery'],
+  ])('gives the fabrication team one green button at %s: %s', (currentStatus, next, label) => {
+    shopAt(currentStatus, next);
+    const html = renderTab(true, true);
+    expect(html).toMatch(enabledButton(label));
+    expect(html).toContain('Add photos of the work to continue.');
+    expect(html).not.toContain('New Update');
+    expect(html).not.toContain('Log First Update');
+    expect(html).not.toContain('Progress Notes');
+    expect(html).not.toContain('Select status');
+  });
+
+  it('disables the button and says why when the next stage waits for a payment', () => {
+    shopAt('assembly', 'finishing', {
+      paymentGate: { allPaid: false, unpaidCount: 2, paidCount: 1, totalStages: 3, stageGates: { finishing: { requiredPaid: 2, currentPaid: 1, blocked: true, nextUnpaidLabel: 'Progress Payment' } } },
+    });
+    const html = renderTab(true, true);
+    expect(html).toMatch(disabledButton('Start Finishing'));
+    expect(html).toContain('This stage needs 2 of 3 payment stages verified. Currently 1 paid. Next: Progress Payment.');
+  });
+
+  it('disables Mark as Done until the customer confirms they received the order', () => {
+    shopAt('ready_for_delivery', 'done');
+    const html = renderTab(true, true);
+    expect(html).toMatch(disabledButton('Mark as Done'));
+    expect(html).toContain('The customer must confirm they received the order before this can be marked as Done.');
+  });
+
+  it('disables Mark Ready for Delivery until the delivery date is set', () => {
+    shopAt('quality_check', 'ready_for_delivery', {
+      crewGate: { hasCrew: false, hasDeliveryDate: false, gatedStatuses: ['ready_for_delivery', 'installation'], crewRequired: false },
+    });
+    const html = renderTab(true, true);
+    expect(html).toMatch(disabledButton('Mark Ready for Delivery'));
+    expect(html).toContain('Ready for Delivery needs the delivery date.');
+  });
+
+  it.each([Role.CUSTOMER, Role.SALES_STAFF, Role.CASHIER])('shows %s the lifecycle without the button', (role) => {
+    state.user = { _id: 'viewer-1', roles: [role] };
+    shopAt('material_prep', 'cutting');
+    const html = renderTab(true, false);
+    expect(html).toContain('Lifecycle Marker');
+    expect(html).not.toContain('Start Cutting');
+  });
+
+  it('shows photo-only updates and still shows the notes of older updates', () => {
+    shopAt('cutting', 'welding');
+    state.updates = [
+      { _id: 'u2', projectId: 'project-1', status: 'cutting', photoKeys: ['fabrication/cut.jpg'], createdBy: 'fabricator-1', createdAt: '2026-12-03T02:00:00Z' },
+      { _id: 'u1', projectId: 'project-1', status: 'material_prep', notes: 'Materials delivered to the shop.', photoKeys: [], createdBy: 'fabricator-1', createdAt: '2026-12-01T02:00:00Z' },
+    ];
+    const html = renderTab(true, true);
+    expect(html).toContain('Materials delivered to the shop.');
+    expect(html).not.toContain('undefined');
+    // One notes paragraph (the older update); the photo-only update has none.
+    expect(html.match(/<p class="whitespace-pre-wrap leading-relaxed/g)).toHaveLength(1);
   });
 });

@@ -57,7 +57,27 @@ it('does not ask sales to enter the fabricator site address when creating a proj
   expect(html).toContain('Create Project');
   expect(html).not.toContain('Project Site Address');
   expect(html).not.toContain('name="siteAddress"');
-  expect(html).toContain('id="project-sales-notes"');
+});
+
+it('keeps Project Notes but no Description / Scope of Work when creating a project', () => {
+  const html = renderPage();
+  expect(html).toContain('id="project-notes"');
+  expect(html).not.toContain('id="project-description"');
+  expect(html).not.toContain('Scope of Work');
+});
+
+it('shows the component rows in the Measurements box, with no separate Component Measurements', () => {
+  const html = renderPage();
+  expect(html).not.toContain('Component Measurements');
+  expect(html).toContain('>Measurements</p>');
+  expect(html).toContain('Add Measurement');
+});
+
+it('does not ask sales to enter Sales Notes when creating a project', () => {
+  const html = renderPage();
+  expect(html).toContain('Create Project');
+  expect(html).not.toContain('id="project-sales-notes"');
+  expect(html).not.toContain('Sales Notes');
 });
 
 it('does not show the report submission panel when the ocular appointment is complete', () => {

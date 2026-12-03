@@ -7,7 +7,8 @@ import type { ServiceSpecifications } from './types';
 
 type CostingRow = BlueprintMaterialCostCache;
 
-export const COSTING_UNITS = ['pcs', 'set', 'lot', 'm', 'length', 'sheet', 'kg', 'sq.m', 'trip'] as const;
+// lin.m. and holes as in the RMV costing sheet (QA #8, 2026-12-03).
+export const COSTING_UNITS = ['pcs', 'set', 'lot', 'm', 'lin.m.', 'length', 'sheet', 'kg', 'sq.m', 'holes', 'trip'] as const;
 /** Costing rows earlier versions added to every pre-made item; blank ones are removed when opened. */
 export const STANDARD_COSTING_GROUPS = {
   general: 'General Requirements',
@@ -33,6 +34,17 @@ export function isBlankCostingRow(row: CostingRow) {
 /** A blank row saved before costing rows existed; it belongs to no costing row and is not shown. */
 function isPlaceholderRow(row: CostingRow) {
   return row.group === undefined && isBlankCostingRow(row);
+}
+
+/** Section letter of a costing row, as in the RMV costing sheet: A, B, … Z, AA, AB, … */
+export function costingSectionLetter(index: number): string {
+  let n = Math.max(0, Math.floor(index));
+  let letters = '';
+  do {
+    letters = String.fromCharCode(65 + (n % 26)) + letters;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return letters;
 }
 
 /** Typed but incomplete: no name, a quantity below 1, or a unit cost of zero. */

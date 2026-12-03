@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DesignTemplateSelector } from '@/components/shared/DesignTemplateSelector';
-import { ServiceSpecificationForm } from '@/components/shared/ServiceSpecificationForm';
+import { ServiceSpecificationForm, SpecificationSectionBox } from '@/components/shared/ServiceSpecificationForm';
 import { LineItemsEditor } from '@/components/shared/LineItemsEditor';
 import { FileUpload } from '@/components/shared/FileUpload';
 import { PageError } from '@/components/shared/PageError';
@@ -30,7 +30,6 @@ import { FINISH_OPTIONS, MATERIAL_OPTIONS, mergeSpecificationsWithDefaults } fro
 import { SuggestionInput } from '@/components/shared/SuggestionInput';
 import { GalleryUpload } from '@/components/shared/PhotoUploadGrid';
 import { extractErrorMessage } from '@/lib/utils';
-import { cleanSalesNotes, combineSalesNotes } from '@/lib/sales-notes';
 import { getReportItemKey } from '@/lib/design-selection';
 import { visitReportStatusBadge } from '@/lib/visit-report-filters';
 
@@ -151,6 +150,9 @@ function ItemDetailsFields({ idPrefix, heading, itemLabel, draft, fallbackTempla
   onRemove?: () => void;
 }) {
   const { serviceType } = draft;
+  const componentRows = (
+    <LineItemsEditor items={draft.lineItems} unit={draft.measurementUnit} onItemsChange={(lineItems) => onChange({ lineItems })} onUnitChange={(measurementUnit) => onChange({ measurementUnit })} showNotes={false} />
+  );
   return (
     <>
       <Card>
@@ -204,8 +206,10 @@ function ItemDetailsFields({ idPrefix, heading, itemLabel, draft, fallbackTempla
             </div>
           </div>
           <div className="space-y-2"><Label htmlFor={`${idPrefix}-requirements`}>Customer Requirements</Label><Textarea id={`${idPrefix}-requirements`} maxLength={2000} value={draft.customerRequirements} onChange={(event) => onChange({ customerRequirements: event.target.value })} /></div>
-          {serviceType && <ServiceSpecificationForm serviceType={serviceType} value={draft.specifications} onChange={(specifications) => onChange({ specifications })} />}
-          <div className="space-y-3"><h2 className="font-semibold">Component Measurements</h2><LineItemsEditor items={draft.lineItems} unit={draft.measurementUnit} onItemsChange={(lineItems) => onChange({ lineItems })} onUnitChange={(measurementUnit) => onChange({ measurementUnit })} showNotes={false} /></div>
+          {/* One Measurements box (QA 2026-12-03): the component rows sit under the core dimensions. */}
+          {serviceType
+            ? <ServiceSpecificationForm serviceType={serviceType} value={draft.specifications} onChange={(specifications) => onChange({ specifications })} measurementsExtra={componentRows} />
+            : <SpecificationSectionBox label="Measurements">{componentRows}</SpecificationSectionBox>}
         </CardContent>
       </Card>
 
@@ -267,7 +271,6 @@ export function CreateProjectPage() {
   const [measurementUnit, setMeasurementUnit] = useState('cm');
   const [selectedDesign, setSelectedDesign] = useState<DesignTemplate | null>(null);
   const [initialDesignKeys, setInitialDesignKeys] = useState<string[]>([]);
-  const [initialDesignNotes, setInitialDesignNotes] = useState('');
   const [contractFileKeys, setContractFileKeys] = useState<string[]>([]);
   // The signed contract comes first; the project details open after Continue.
   const [step, setStep] = useState<'contract' | 'details'>('contract');
@@ -404,7 +407,6 @@ export function CreateProjectPage() {
     // An unknown service no longer skips the whole prefill; only the service-specific fields stay empty.
     if (!appointmentServiceType) {
       setCustomerRequirements((primaryReport || siteDetails)?.customerRequirements || '');
-      setInitialDesignNotes(combineSalesNotes(...appointmentReports.map((report) => report.initialDesignNotes), appointment.data.initialDesignNotes, pendingProject.data?.initialDesignNotes));
       setAttachments({
         photoKeys: primaryReport?.photoKeys || siteDetails?.photoKeys || [],
         videoKeys: primaryReport?.videoKeys || siteDetails?.videoKeys || [],
@@ -464,7 +466,6 @@ export function CreateProjectPage() {
     setLineItems((sourceLineItems?.length ? sourceLineItems : sourceTemplate?.suggestedLineItems || []).map((item) => ({ ...item })));
     setMeasurementUnit(primaryReport?.measurementUnit || siteDetails?.measurementUnit || 'cm');
     setInitialDesignKeys(primaryReport?.initialDesignKeys || appointment.data.initialDesignKeys || []);
-    setInitialDesignNotes(combineSalesNotes(...appointmentReports.map((report) => report.initialDesignNotes), appointment.data.initialDesignNotes, pendingProject.data?.initialDesignNotes));
     setAttachments({
       photoKeys: primaryReport?.photoKeys || siteDetails?.photoKeys || [],
       videoKeys: primaryReport?.videoKeys || siteDetails?.videoKeys || [],
@@ -475,7 +476,6 @@ export function CreateProjectPage() {
   }, [
     appointment.data,
     primaryReport,
-    pendingProject.data?.initialDesignNotes,
     sourceSelectedDesignId,
     sourceSelectedDesignImage,
     sourceSelectedDesignName,
@@ -497,7 +497,6 @@ export function CreateProjectPage() {
     setLineItems([]);
     setMeasurementUnit('cm');
     setInitialDesignKeys([]);
-    setInitialDesignNotes('');
     setAttachments({ photoKeys: [], videoKeys: [], sketchKeys: [], referenceImageKeys: [] });
     prefillKeyRef.current = '';
   }
@@ -519,7 +518,6 @@ export function CreateProjectPage() {
     const value = (name: string) => String(form.get(name) || '').trim();
     const title = defaultTitle
       || `${[serviceType, ...extraItems.map((item) => item.serviceType)].map((type, index) => serviceLabel(type, index ? extraItems[index - 1]!.serviceTypeCustom : serviceTypeCustom) || 'Custom').join(' & ')} Project`.slice(0, 100);
-    const description = value('description');
     if (!serviceType || !deliveryType) {
       toast.error('Complete the required project information.');
       return;
@@ -595,7 +593,7 @@ export function CreateProjectPage() {
           selectedDesignTemplateImageUrl: storableImageUrl(design?.imageUrl),
         })),
         deliveryType,
-        description: description || undefined,
+        // No Description / Scope of Work field (QA 2026-12-03): Project Notes covers it.
         serviceTypeCustom: serviceTypeCustom || undefined,
         measurementUnit,
         lineItems,
@@ -603,7 +601,8 @@ export function CreateProjectPage() {
         preferredDesign: preferredDesign || undefined,
         customerRequirements: customerRequirements || undefined,
         initialDesignKeys,
-        initialDesignNotes: cleanSalesNotes(initialDesignNotes),
+        // No Sales Notes field on Create Project (QA 2026-12-03): leaving initialDesignNotes out lets
+        // the server carry over the notes already on the visit reports / appointment / pending project.
         selectedDesignTemplateId: selectedDesign?.id || sourceSelectedDesignId,
         selectedDesignTemplateName: selectedDesign?.title || sourceSelectedDesignName,
         selectedDesignTemplateImageUrl: (selectedDesign?.imageUrl || sourceSelectedDesignImage)?.startsWith('data:')
@@ -796,13 +795,6 @@ export function CreateProjectPage() {
           )}
 
           <Card>
-            <CardHeader><CardTitle>Sales Notes</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <Label htmlFor="project-sales-notes">Sales Notes (optional)</Label>
-              <Textarea id="project-sales-notes" value={initialDesignNotes} onChange={(event) => setInitialDesignNotes(event.target.value)} maxLength={2000} rows={4} placeholder="Enter your notes and clarified customer requirements." />
-            </CardContent>
-          </Card>
-          <Card>
             <CardHeader>
               <CardTitle>Project Information</CardTitle>
               <CardDescription>
@@ -841,7 +833,6 @@ export function CreateProjectPage() {
                   {appointmentId && appointment.isError && <p className="text-xs text-muted-foreground">Unable to load the appointment service. Select it manually.</p>}
                 </div>
               )}
-              <div className="space-y-2"><Label htmlFor="project-description">Description / Scope of Work (optional)</Label><Textarea key={pendingProject.data?._id || 'new-project'} id="project-description" name="description" maxLength={2000} rows={3} defaultValue={pendingProject.data?.description} /></div>
               <div className="space-y-2"><Label htmlFor="project-notes">Project Notes</Label>{/* Keyed so the notes refill when a different appointment or report is linked; the rest of the form keeps its state. */}<Textarea key={primaryReport?._id || appointment.data?._id || 'new-project'} id="project-notes" name="notes" maxLength={2000} rows={3} defaultValue={defaultNotes} /></div>
             </CardContent>
           </Card>

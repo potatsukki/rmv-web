@@ -13,6 +13,13 @@ import type { ReceiptOcrOutcome } from '@/lib/gcash-receipt-ocr';
 export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
 export const RECEIPT_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const RECEIPT_FILE_ERROR = 'Use a PNG, JPEG, or WebP screenshot up to 5 MB';
+// A GCash reference is 13 digits: the field takes digits only, at most 13 (QA #9, 2026-12-03).
+export const GCASH_REFERENCE_INPUT_MAX_LENGTH = 13;
+
+/** Digits only, at most 13: spaces, letters and symbols typed or pasted are dropped. */
+export function gcashReferenceInput(value: string) {
+  return normalizeGcashReference(value).replace(/\D/g, '').slice(0, GCASH_REFERENCE_INPUT_MAX_LENGTH);
+}
 
 export type ReceiptOcrStatus = 'idle' | 'processing' | 'found' | 'not_found' | 'failed';
 export type ReferenceSource = 'empty' | 'manual' | 'ocr';
@@ -126,7 +133,7 @@ export function receiptFormReducer(state: ReceiptFormState, action: ReceiptFormA
       return { ...state, ocrStatus: 'found', detected, reference: detected, referenceSource: 'ocr', autoFillCount: state.autoFillCount + 1 };
     }
     case 'reference_edited': {
-      const reference = normalizeGcashReference(action.value);
+      const reference = gcashReferenceInput(action.value);
       return {
         ...state,
         reference,

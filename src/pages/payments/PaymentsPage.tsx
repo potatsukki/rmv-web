@@ -111,7 +111,7 @@ type PaymentListProject = {
 // Why a project with no payment plan yet still needs the customer (instead of "No Payment").
 const getPaymentDueBadge = (project: PaymentListProject) => {
   if (project.paymentDue?.needsPlan) return { status: 'payment_pending', label: 'Choose Payment Plan' };
-  if (project.paymentDue?.designFee) return { status: 'payment_pending', label: 'Design Fee Due' };
+  if (project.paymentDue?.designFee) return { status: 'payment_pending', label: 'Shop Drawing Due' };
   if (project.paymentDue?.revisionFee) return { status: 'payment_pending', label: 'Revision Fee Due' };
   return null;
 };
@@ -1185,7 +1185,7 @@ export function PaymentsPage() {
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-bold text-[var(--color-card-foreground)]">
-                              {shouldHideAmount ? '***' : formatCurrency(Number(stage.amount))}{!shouldHideAmount && Number(stage.designFeeCredit) > 0 && <span className="block text-[10px] font-normal text-emerald-700 dark:text-emerald-300">{formatCurrency(Number(stage.amount) + Number(stage.designFeeCredit))} less {formatCurrency(Number(stage.designFeeCredit))} design fee</span>}
+                              {shouldHideAmount ? '***' : formatCurrency(Number(stage.amount))}{!shouldHideAmount && Number(stage.designFeeCredit) > 0 && <span className="block text-[10px] font-normal text-emerald-700 dark:text-emerald-300">{formatCurrency(Number(stage.amount) + Number(stage.designFeeCredit))} less {formatCurrency(Number(stage.designFeeCredit))} shop drawing</span>}
                             </p>
                             <span className="text-xs text-[var(--text-metal-muted-color)]">{String(stage.percentage)}%</span>
                           </div>
@@ -1297,7 +1297,7 @@ export function PaymentsPage() {
                           )}
                         </div>
                         <p className="text-sm font-bold text-[var(--color-card-foreground)] text-right">
-                          {shouldHideAmount ? '***' : formatCurrency(Number(stage.amount))}{!shouldHideAmount && Number(stage.designFeeCredit) > 0 && <span className="block text-[10px] font-normal text-emerald-700 dark:text-emerald-300">{formatCurrency(Number(stage.amount) + Number(stage.designFeeCredit))} less {formatCurrency(Number(stage.designFeeCredit))} design fee</span>}
+                          {shouldHideAmount ? '***' : formatCurrency(Number(stage.amount))}{!shouldHideAmount && Number(stage.designFeeCredit) > 0 && <span className="block text-[10px] font-normal text-emerald-700 dark:text-emerald-300">{formatCurrency(Number(stage.amount) + Number(stage.designFeeCredit))} less {formatCurrency(Number(stage.designFeeCredit))} shop drawing</span>}
                         </p>
                         <div className="flex justify-center">
                           <StatusBadge status={gcashStageStatus || String(stage.status)} />

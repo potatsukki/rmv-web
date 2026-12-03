@@ -4,8 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ReceiptImageViewer } from '@/components/shared/ReceiptImageViewer';
+import { normalizeGcashReference } from '@/lib/gcash-reference';
 import {
   detectedNumberToOffer,
+  GCASH_REFERENCE_INPUT_MAX_LENGTH,
   OCR_STATUS_MESSAGES,
   REFERENCE_CHECK_MESSAGES,
   REFERENCE_REVIEW_REMINDER,
@@ -109,9 +111,19 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
           autoComplete="off"
           value={state.reference}
           onChange={(event) => form.editReference(event.target.value)}
+          onPaste={(event) => {
+            event.preventDefault();
+            const input = event.currentTarget;
+            const start = input.selectionStart ?? input.value.length;
+            const end = input.selectionEnd ?? start;
+            const available = Math.max(0, GCASH_REFERENCE_INPUT_MAX_LENGTH - (input.value.length - (end - start)));
+            const pasted = normalizeGcashReference(event.clipboardData.getData('text')).replace(/\D/g, '').slice(0, available);
+            form.editReference(input.value.slice(0, start) + pasted + input.value.slice(end));
+            requestAnimationFrame(() => input.setSelectionRange(start + pasted.length, start + pasted.length));
+          }}
           required
           pattern="[0-9]{13}"
-          maxLength={40}
+          maxLength={GCASH_REFERENCE_INPUT_MAX_LENGTH}
           className="min-w-0 text-base"
           aria-invalid={check.status === 'duplicate' || undefined}
           aria-describedby="gcash-reference-reminder gcash-reference-check gcash-reference-help"
@@ -137,7 +149,7 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
         </div>
 
         <p id="gcash-reference-help" className="text-xs text-muted-foreground">
-          Each GCash reference number can only be used once. The amount ({amountLabel}) and payment date are recorded automatically.
+          The reference number is 13 digits. Each GCash reference number can only be used once. The amount ({amountLabel}) and payment date are recorded automatically.
         </p>
       </div>
 

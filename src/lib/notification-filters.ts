@@ -33,8 +33,8 @@ export const ROLE_NOTIFICATION_FILTERS: Readonly<Record<Role, readonly Notificat
   [Role.SALES_STAFF]: ['assigned', ...FULL_FILTERS],
   [Role.APPOINTMENT_AGENT]: ['appointment', 'reschedule', 'system'],
   [Role.ENGINEER]: ['assigned', 'project', 'fabrication', 'system'],
-  // QA Errol 2026-11-30: the server sends the cashier payment + blueprint notices only.
-  [Role.CASHIER]: ['payment', 'blueprint', 'system'],
+  // The cashier only verifies payments: no quotation notices since QA #8 (2026-12-03).
+  [Role.CASHIER]: ['payment', 'system'],
   [Role.FABRICATION_STAFF]: ['assigned', 'project', 'payment', 'fabrication', 'system'],
 };
 
