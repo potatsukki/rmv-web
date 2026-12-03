@@ -667,7 +667,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     );
   })();
   const activeProjectItem = project?.items?.find((item) => item._id === projectItemId);
-  // Pre-made (portfolio) items start their costing with their Materials & Design; custom items start empty.
+  // Used only to remove untouched rows that the old pre-made auto-fill added (auto-fill is off for now).
   // An older project with no items keeps its design on the project itself.
   const costingSourceItem = activeProjectItem ?? (!projectItemId ? (project?.items?.[0] ?? project) : undefined);
   const approvedInitialDesignKey = useMemo(() => {
@@ -929,8 +929,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     return Array.isArray(c?.value) ? (c.value as string[]) : ['Initial payment before fabrication', 'Due before installation starts', 'Due before the project is marked done'];
   })();
 
-  // A brand-new costing (nothing typed yet): pre-made items get their portfolio materials, and the
-  // first item gets the design fee. Saved drafts, sent quotations and revisions are never re-seeded.
+  // A brand-new costing starts with no costing rows (auto-fill is off for now); the first item gets the
+  // design fee. Sent quotations and revisions are never changed.
   const seedNewCosting = (items: MaterialCost[]) => seedNewCostingRows(items, costingSourceItem, {
     firstItem: firstCostingItem, designFee: suggestedDesignFee,
   });

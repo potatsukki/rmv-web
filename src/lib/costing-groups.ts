@@ -220,8 +220,8 @@ function materialsDesignEntries(
 }
 
 /**
- * Starting costing rows for an item picked from the portfolio (pre-made): one Materials costing
- * row with the item's "Materials & Design" values (no prices yet). Returns
+ * The Materials costing row auto-fill would add for a portfolio (pre-made) item: the item's
+ * "Materials & Design" values with no prices. Auto-fill is off for now; used to remove old rows. Returns
  * null for a custom item (no portfolio design), which starts with no costing rows.
  */
 export function premadeCostingRows(item?: PremadeCostingSource | null): CostingRow[] | null {
@@ -258,9 +258,24 @@ export function premadeCostingRows(item?: PremadeCostingSource | null): CostingR
 
 const standardGroupNames = new Set<string>(Object.values(STANDARD_COSTING_GROUPS));
 
-/** Drops blank rows of the standard costing rows earlier versions added. Same array when nothing goes. */
-export function withoutBlankStandardGroups(rows: CostingRow[]): CostingRow[] {
-  const kept = rows.filter((row) => !(isBlankCostingRow(row) && standardGroupNames.has(row.group ?? '')));
+/**
+ * Auto-fill is off for now. Drops what an earlier version added to a pre-made item's draft and the
+ * engineer never touched (no unit cost, no unit, Qty 1, same name and costing row), plus blank rows
+ * of those costing rows. Custom items are unchanged. Same array when nothing goes.
+ */
+export function withoutAutoFilledRows(rows: CostingRow[], source: PremadeCostingSource | null | undefined): CostingRow[] {
+  const autoFilled = premadeCostingRows(source);
+  if (!autoFilled) return rows;
+  const materialsGroup = autoFilled[0]?.group ?? '';
+  const autoFilledNames = new Set(autoFilled.map((row) => row.material).filter(Boolean));
+  const kept = rows.filter((row) => {
+    if (isDesignFeeRow(row)) return true;
+    const untouched = !row.amount.trim() && !row.unit && (row.quantity ?? '1') === '1';
+    if (!untouched) return true;
+    const group = row.group ?? '';
+    if (!row.material.trim()) return !(standardGroupNames.has(group) || group === materialsGroup);
+    return !(group === materialsGroup && autoFilledNames.has(row.material.trim()));
+  });
   return kept.length === rows.length ? rows : kept;
 }
 
@@ -279,21 +294,17 @@ export function moveCostingGroup(rows: CostingRow[], groupIndex: number, directi
 }
 
 /**
- * A brand-new costing (nothing typed yet besides the fixed design fee): a pre-made item gets its
- * portfolio materials and the first item gets the design fee. Anything already typed is returned unchanged.
+ * A brand-new costing (nothing typed yet besides the fixed design fee) starts with no costing rows;
+ * the first item gets the design fee. Anything already typed is returned unchanged, after removing
+ * untouched auto-filled rows from an earlier version (auto-fill is off for now).
  */
 export function seedNewCostingRows(
   items: CostingRow[],
   source: PremadeCostingSource | null | undefined,
   options: { firstItem: boolean; designFee: number },
 ): CostingRow[] {
-  const premade = premadeCostingRows(source);
-  // Pre-made drafts seeded by an earlier version may still hold blank standard costing rows.
-  const current = premade ? withoutBlankStandardGroups(items) : items;
-  // The design fee is added automatically, so it does not count as typed (a draft saved
-  // before pre-made rows existed holds only blank rows and the fee).
+  const current = withoutAutoFilledRows(items, source);
+  // The design fee is added automatically, so it does not count as typed.
   if (current.some((item) => !isDesignFeeRow(item) && (item.material.trim() || item.amount))) return current;
-  const seeded = premade ? [...premade, ...current.filter(isDesignFeeRow)] : current;
-  // withFixedDesignFee keeps the blank pre-made rows (withDesignFeeCosting would drop them).
-  return options.firstItem ? withFixedDesignFee(seeded, options.designFee) : seeded;
+  return options.firstItem ? withFixedDesignFee(current, options.designFee) : current;
 }

@@ -11,7 +11,7 @@ import {
   renameCostingGroup,
   moveCostingGroup,
   seedNewCostingRows,
-  withoutBlankStandardGroups,
+  withoutAutoFilledRows,
   vatIncludedIn,
   withCostingGroupIds,
 } from './costing-groups';
@@ -139,46 +139,49 @@ describe('pre-made (portfolio) starting rows', () => {
     expect(custom.at(-1)).toEqual(fee);
   });
 
-  it('seeds only a brand-new costing: pre-made rows plus the design fee on the first item', () => {
+  it('starts every new costing with no costing rows (auto-fill is off for now)', () => {
     const seeded = seedNewCostingRows([{ material: '', amount: '' }], railing, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(seeded).map((group) => group.name)).toEqual(['Materials (Stainless steel 304 tubular frame, Brushed satin finish)']);
+    expect(groupCostingRows(seeded)).toEqual([]);
     expect(seeded.at(-1)).toEqual(fee);
     const otherItem = seedNewCostingRows([], railing, { firstItem: false, designFee: 1000 });
-    expect(otherItem.some((row) => row.material.startsWith('Design Fee'))).toBe(false);
+    expect(otherItem).toEqual([]);
     const typed = [{ material: 'Gate', amount: '5000' }];
     expect(seedNewCostingRows(typed, railing, { firstItem: true, designFee: 1000 })).toBe(typed);
   });
 
-  it('fills a saved draft that has only blank rows and the design fee', () => {
-    const draft = [
-      { material: '', quantity: '1', amount: '', group: 'Materials', unit: '' },
-      { material: '', quantity: '1', amount: '', group: 'Materials', unit: '' },
-      fee,
-    ];
-    const seeded = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(seeded).map((group) => group.name)).toEqual([
-      'Materials (Stainless steel 304 tubular frame, Brushed satin finish)',
-    ]);
-    expect(seeded.filter((row) => row.material.startsWith('Design Fee'))).toEqual([fee]);
-    expect(seeded.at(-1)).toEqual(fee);
-    // A custom item keeps its saved rows.
-    expect(seedNewCostingRows(draft, { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 })).toBe(draft);
-  });
-
-  it('removes blank standard costing rows an earlier version added to a pre-made draft', () => {
+  it('removes untouched auto-filled rows from a pre-made draft', () => {
     const draft = [
       { material: '', quantity: '1', amount: '', group: 'General Requirements', unit: '' },
-      { material: 'Material: Stainless 304', quantity: '1', amount: '', group: 'Materials (Stainless 304)', unit: '' },
+      ...premadeCostingRows(railing)!,
       { material: '', quantity: '1', amount: '', group: 'Fabrication Works', unit: '' },
+      { material: '', quantity: '1', amount: '', group: 'Installation Works', unit: '' },
+      fee,
+    ];
+    const cleaned = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
+    expect(groupCostingRows(cleaned)).toEqual([]);
+    expect(cleaned.filter((row) => row.material.startsWith('Design Fee'))).toEqual([fee]);
+  });
+
+  it('keeps auto-filled rows the engineer changed, and leaves custom items alone', () => {
+    const [tube, finish, handrail, baluster] = premadeCostingRows(railing)!;
+    const draft = [
+      { ...tube!, amount: '1500' },
+      { ...finish!, material: 'Finish: Hairline' },
+      { ...handrail!, unit: 'set' },
+      baluster!,
       { material: 'Welding', quantity: '1', amount: '800', group: 'Installation Works', unit: '' },
       fee,
     ];
     const cleaned = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(cleaned).map((group) => group.name)).toEqual(['Materials (Stainless 304)', 'Installation Works']);
-    expect(cleaned.at(-1)).toEqual(fee);
-    // Only pre-made items had them added, so a custom item keeps everything.
+    expect(cleaned.map((row) => row.material)).toEqual([
+      'Tube Material: Stainless steel 304 tubular frame',
+      'Finish: Hairline',
+      'Handrail Style: Commercial Stainless Guardrail',
+      'Welding',
+      fee.material,
+    ]);
+    expect(withoutAutoFilledRows(cleaned, railing)).toBe(cleaned);
     expect(seedNewCostingRows(draft, { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 })).toBe(draft);
-    expect(withoutBlankStandardGroups(cleaned)).toBe(cleaned);
   });
 
   it('moves a whole costing row up or down, keeping the design fee last', () => {
