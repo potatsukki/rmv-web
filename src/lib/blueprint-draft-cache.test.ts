@@ -43,6 +43,7 @@ describe('blueprint draft cache isolation', () => {
       costingFileMeta: null,
       quotMaterialCosts: [{ material: '', amount: '' }],
       quotWorkingDays: '',
+      quotDurationUnit: 'days',
       quotDeliveryFee: null,
       ...defaults,
     });
@@ -57,6 +58,8 @@ describe('blueprint draft cache isolation', () => {
   it('keeps the working days the engineer typed', () => {
     expect(resolveBlueprintDraftCache(JSON.stringify({ quotWorkingDays: '12' }), defaults).quotWorkingDays).toBe('12');
     expect(resolveBlueprintDraftCache(JSON.stringify({ quotWorkingDays: 12 }), defaults).quotWorkingDays).toBe('');
+    expect(resolveBlueprintDraftCache(JSON.stringify({ quotWorkingDays: '1', quotDurationUnit: 'weeks' }), defaults).quotDurationUnit).toBe('weeks');
+    expect(resolveBlueprintDraftCache(JSON.stringify({ quotDurationUnit: 'months' }), defaults).quotDurationUnit).toBe('days');
   });
 
   it('does not retain omitted file fields from a partial item cache', () => {

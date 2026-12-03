@@ -13,6 +13,11 @@ export type BlueprintMaterialCostCache = {
   /** Omitted by older caches; those amounts were for a single unit. */
   quantity?: string;
   amount: string;
+  /** Costing row (group) name; undefined for rows saved before costing rows existed. */
+  group?: string;
+  unit?: string;
+  /** Client-only id that keeps a costing row together while it is renamed; never saved to the server. */
+  groupId?: string;
 };
 
 export type BlueprintTabDraftCache = {
@@ -23,8 +28,10 @@ export type BlueprintTabDraftCache = {
   quotMaterialCosts: BlueprintMaterialCostCache[];
   quotValidityDays: string;
   quotSystemDuration: string;
-  /** Engineer's working days, kept as typed (empty when not set). */
+  /** Engineer's work duration number, kept as typed (empty when not set). */
   quotWorkingDays: string;
+  /** Unit of quotWorkingDays: working days (Mon-Sat) or weeks (7 days each). Older caches: days. */
+  quotDurationUnit?: 'days' | 'weeks';
   /** Delivery / mobilization choices; null until the engineer or the saved draft sets them. */
   quotDeliveryFee: DraftDeliveryFee | null;
 };
@@ -67,6 +74,9 @@ export function resolveBlueprintDraftCache(
       && typeof item.material === 'string'
       && typeof item.amount === 'string'
       && (item.quantity === undefined || typeof item.quantity === 'string')
+      && (item.group === undefined || typeof item.group === 'string')
+      && (item.unit === undefined || typeof item.unit === 'string')
+      && (item.groupId === undefined || typeof item.groupId === 'string')
     ))
     : [];
 
@@ -90,6 +100,7 @@ export function resolveBlueprintDraftCache(
       ? cached.quotSystemDuration
       : defaults.quotSystemDuration,
     quotWorkingDays: typeof cached.quotWorkingDays === 'string' ? cached.quotWorkingDays : '',
+    quotDurationUnit: cached.quotDurationUnit === 'weeks' ? 'weeks' : 'days',
     quotDeliveryFee: cached.quotDeliveryFee && typeof cached.quotDeliveryFee === 'object'
       && typeof cached.quotDeliveryFee.enabled === 'boolean'
       ? cached.quotDeliveryFee

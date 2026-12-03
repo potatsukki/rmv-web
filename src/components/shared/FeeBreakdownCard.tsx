@@ -106,7 +106,7 @@ export function FeeBreakdownCard({ summary, className }: { summary: ProjectFeeSu
             <Row
               label="Installment Surcharge"
               value={formatCurrency(summary.installmentSurcharge)}
-              hint="Applied to the project cost after the design fee credit."
+              hint="Applied to the project cost."
             />
           )}
           {showDesignFee && (

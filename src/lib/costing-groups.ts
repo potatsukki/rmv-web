@@ -1,0 +1,245 @@
+import type { BlueprintMaterialCostCache } from './blueprint-draft-cache';
+import { costingRowTotal, hasValidCostingQuantity } from './costing-quantity';
+import { isDesignFeeRow, withFixedDesignFee } from './design-fee-costing';
+import { getDesignTemplates } from './design-templates';
+import { getServiceSpecificationSchema } from './service-specifications';
+import type { ServiceSpecifications } from './types';
+
+type CostingRow = BlueprintMaterialCostCache;
+
+export const COSTING_UNITS = ['pcs', 'set', 'lot', 'm', 'length', 'sheet', 'kg', 'sq.m'] as const;
+export const STANDARD_COSTING_GROUPS = {
+  general: 'General Requirements',
+  fabrication: 'Fabrication Works',
+  installation: 'Installation Works',
+} as const;
+/** Prices are VAT-inclusive, like the Official Receipt (VATable = gross / 1.12). */
+export const VAT_RATE = 0.12;
+
+let groupSequence = 0;
+export function newCostingGroupId() {
+  groupSequence += 1;
+  return `g-${Date.now().toString(36)}-${groupSequence}`;
+}
+
+const money = (value: string) => Number(value.replace(/,/g, ''));
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+export function isBlankCostingRow(row: CostingRow) {
+  return !row.material.trim() && !row.amount.trim();
+}
+
+/** A blank row saved before costing rows existed; it belongs to no costing row and is not shown. */
+function isPlaceholderRow(row: CostingRow) {
+  return row.group === undefined && isBlankCostingRow(row);
+}
+
+/** Typed but incomplete: no name, a quantity below 1, or a unit cost of zero. */
+export function costingRowNeedsAttention(row: CostingRow) {
+  if (!hasValidCostingQuantity(row)) return true;
+  if (isBlankCostingRow(row)) return false;
+  const unitCost = money(row.amount);
+  return !row.material.trim() || !Number.isFinite(unitCost) || unitCost <= 0;
+}
+
+export interface CostingGroupView {
+  key: string;
+  name: string;
+  /** Indexes into the full row list. */
+  indexes: number[];
+  subtotal: number;
+  attention: number;
+}
+
+const groupKey = (row: CostingRow) => row.groupId ?? `name:${row.group ?? ''}`;
+
+/** Consecutive rows with the same costing row form one group; the fixed design fee is never in a group. */
+export function groupCostingRows(rows: CostingRow[]): CostingGroupView[] {
+  const groups: CostingGroupView[] = [];
+  rows.forEach((row, index) => {
+    if (isDesignFeeRow(row) || isPlaceholderRow(row)) return;
+    const key = groupKey(row);
+    let group = groups[groups.length - 1];
+    if (!group || group.key !== key) {
+      group = { key, name: row.group ?? '', indexes: [], subtotal: 0, attention: 0 };
+      groups.push(group);
+    }
+    group.indexes.push(index);
+    if (costingRowNeedsAttention(row)) group.attention += 1;
+    else group.subtotal += costingRowTotal(row);
+  });
+  // Two groups that share a key but are apart (e.g. after a delete) get their own keys.
+  const seen = new Map<string, number>();
+  return groups.map((group) => {
+    const count = seen.get(group.key) ?? 0;
+    seen.set(group.key, count + 1);
+    return count ? { ...group, key: `${group.key}#${count}` } : group;
+  });
+}
+
+/**
+ * Gives saved rows (which carry only the costing row name) a client id per costing row, so a
+ * costing row keeps its place while it is renamed. Returns the same array when nothing changes.
+ */
+export function withCostingGroupIds(rows: CostingRow[]): CostingRow[] {
+  if (!rows.some((row) => !row.groupId && !isDesignFeeRow(row) && !isPlaceholderRow(row))) return rows;
+  let previous: CostingRow | undefined;
+  let currentId = '';
+  return rows.map((row) => {
+    if (isDesignFeeRow(row) || isPlaceholderRow(row)) return row;
+    if (row.groupId) {
+      previous = row;
+      return row;
+    }
+    const sameRun = previous && !previous.groupId && (previous.group ?? '') === (row.group ?? '');
+    if (!sameRun) currentId = newCostingGroupId();
+    previous = row;
+    return { ...row, groupId: currentId };
+  });
+}
+
+/** Item rows the engineer edits (no design fee, no hidden placeholders). */
+export function editableCostingRowCount(rows: CostingRow[]) {
+  return rows.filter((row) => !isDesignFeeRow(row) && !isPlaceholderRow(row)).length;
+}
+
+export function costingAttentionCount(rows: CostingRow[]) {
+  return rows.filter((row) => !isDesignFeeRow(row) && costingRowNeedsAttention(row)).length;
+}
+
+export function vatIncludedIn(total: number) {
+  return total > 0 ? round2(total - total / (1 + VAT_RATE)) : 0;
+}
+
+export interface CostingSummaryValues {
+  directCost: number;
+  designFee: number;
+  otherFees: number;
+  subtotal: number;
+  vatIncluded: number;
+  grandTotal: number;
+  excludedRows: number;
+}
+
+/** Engineer form totals: rows that need attention are left out. VAT is already in the prices. */
+export function costingSummaryFromRows(rows: CostingRow[], otherFees = 0): CostingSummaryValues {
+  let directCost = 0;
+  let designFee = 0;
+  let excludedRows = 0;
+  for (const row of rows) {
+    if (costingRowNeedsAttention(row)) {
+      if (!isDesignFeeRow(row)) excludedRows += 1;
+      continue;
+    }
+    if (isDesignFeeRow(row)) designFee += costingRowTotal(row);
+    else directCost += costingRowTotal(row);
+  }
+  const subtotal = round2(directCost + designFee + otherFees);
+  return {
+    directCost: round2(directCost),
+    designFee: round2(designFee),
+    otherFees: round2(otherFees),
+    subtotal,
+    vatIncluded: vatIncludedIn(subtotal),
+    grandTotal: subtotal,
+    excludedRows,
+  };
+}
+
+/** Adds an empty, unnamed costing row (group) with one blank item at the end, before the design fee. */
+export function addCostingGroup(rows: CostingRow[], groupId = newCostingGroupId()): CostingRow[] {
+  const blank: CostingRow = { material: '', quantity: '1', amount: '', group: '', unit: '', groupId };
+  const kept = rows.filter((row) => !isPlaceholderRow(row));
+  const feeIndex = kept.findIndex(isDesignFeeRow);
+  if (feeIndex < 0) return [...kept, blank];
+  return [...kept.slice(0, feeIndex), blank, ...kept.slice(feeIndex)];
+}
+
+/** Adds a blank item at the end of a costing row. */
+export function addCostingGroupItem(rows: CostingRow[], group: CostingGroupView): CostingRow[] {
+  const last = rows[group.indexes[group.indexes.length - 1]!]!;
+  const blank: CostingRow = {
+    material: '', quantity: '1', amount: '', group: last.group ?? '', unit: '',
+    ...(last.groupId ? { groupId: last.groupId } : {}),
+  };
+  const at = group.indexes[group.indexes.length - 1]! + 1;
+  return [...rows.slice(0, at), blank, ...rows.slice(at)];
+}
+
+export function renameCostingGroup(rows: CostingRow[], group: CostingGroupView, name: string): CostingRow[] {
+  const members = new Set(group.indexes);
+  const groupId = rows[group.indexes[0]!]?.groupId ?? newCostingGroupId();
+  return rows.map((row, index) => (members.has(index) ? { ...row, group: name, groupId } : row));
+}
+
+export function removeCostingGroup(rows: CostingRow[], group: CostingGroupView): CostingRow[] {
+  const members = new Set(group.indexes);
+  return rows.filter((_, index) => !members.has(index));
+}
+
+function valueText(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'string') return value.trim();
+  return '';
+}
+
+export interface PremadeCostingSource {
+  serviceType?: string;
+  selectedDesignTemplateId?: string;
+  specifications?: ServiceSpecifications;
+}
+
+/**
+ * Starting costing rows for an item picked from the portfolio (pre-made): the item's
+ * "Materials & Design" values as material rows, plus the standard costing rows. Returns
+ * null for a custom item (no portfolio design), which starts with no costing rows.
+ */
+export function premadeCostingRows(item?: PremadeCostingSource | null): CostingRow[] | null {
+  const designId = item?.selectedDesignTemplateId?.trim();
+  if (!item || !designId) return null;
+  const fields = getServiceSpecificationSchema(item.serviceType).sections
+    .find((section) => section.key === 'materialsDesign')?.fields ?? [];
+  const fromItem = item.specifications?.materialsDesign;
+  const hasItemValues = fields.some((field) => valueText(fromItem?.[field.key]));
+  const values = hasItemValues
+    ? fromItem
+    : getDesignTemplates(item.serviceType).find((template) => template.id === designId)
+      ?.suggestedSpecifications?.materialsDesign;
+  const entries = fields
+    .map((field) => ({ field, value: valueText(values?.[field.key]) }))
+    .filter((entry) => entry.value);
+  const material = entries.find(({ field }) => /material|grade/i.test(field.key))?.value;
+  const finish = entries.find(({ field }) => /finish|coating/i.test(field.key))?.value;
+  const materialsName = [material, finish].filter(Boolean).length
+    ? `Materials (${[material, finish].filter(Boolean).join(', ')})`
+    : 'Materials';
+
+  const row = (group: string, groupId: string, material = ''): CostingRow => ({
+    material, quantity: '1', amount: '', group, unit: '', groupId,
+  });
+  const materialsId = newCostingGroupId();
+  const materialRows = entries.length
+    ? entries.map(({ field, value }) => row(materialsName, materialsId, `${field.label}: ${value}`))
+    : [row(materialsName, materialsId)];
+  return [
+    row(STANDARD_COSTING_GROUPS.general, newCostingGroupId()),
+    ...materialRows,
+    row(STANDARD_COSTING_GROUPS.fabrication, newCostingGroupId()),
+    row(STANDARD_COSTING_GROUPS.installation, newCostingGroupId()),
+  ];
+}
+
+/**
+ * A brand-new costing (nothing typed yet): a pre-made item gets its portfolio materials and the
+ * first item gets the design fee. Anything already typed is returned unchanged.
+ */
+export function seedNewCostingRows(
+  items: CostingRow[],
+  source: PremadeCostingSource | null | undefined,
+  options: { firstItem: boolean; designFee: number },
+): CostingRow[] {
+  if (items.some((item) => item.material.trim() || item.amount)) return items;
+  const seeded = premadeCostingRows(source) ?? items;
+  // withFixedDesignFee keeps the blank pre-made rows (withDesignFeeCosting would drop them).
+  return options.firstItem ? withFixedDesignFee(seeded, options.designFee) : seeded;
+}

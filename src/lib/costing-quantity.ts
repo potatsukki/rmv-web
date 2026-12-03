@@ -19,6 +19,8 @@ export function costingRowTotal(row: BlueprintMaterialCostCache) {
 export function costingDraftLineItems(rows: BlueprintMaterialCostCache[]) {
   return rows.map((row) => ({
     label: row.material, quantity: costingQuantity(row), materials: row.amount, labor: '',
+    ...(row.group !== undefined ? { group: row.group } : {}),
+    ...(row.unit ? { unit: row.unit } : {}),
   }));
 }
 
@@ -28,5 +30,7 @@ export function costingRowsFromDraft(lines: NonNullable<BlueprintDraft['quotatio
     material: line.label,
     quantity: String(line.quantity ?? 1),
     amount: String(money(line.materials) + money(line.labor) || ''),
+    ...(line.group !== undefined ? { group: line.group } : {}),
+    ...(line.unit ? { unit: line.unit } : {}),
   }));
 }

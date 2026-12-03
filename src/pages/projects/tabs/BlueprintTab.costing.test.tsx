@@ -61,23 +61,25 @@ beforeEach(() => {
 });
 
 describe('customer Costing tab', () => {
-  it('gives the assigned engineer Qty, Unit Price and Amount with one Total label', () => {
+  it('gives the assigned engineer costing rows with Add costing row and the Costing Summary', () => {
     state.role = 'engineer';
     state.blueprint = undefined;
-    const html = renderToStaticMarkup(<MemoryRouter><BlueprintTab projectId="p1" mode="costing" /></MemoryRouter>);
-    const result = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    expect(html).toMatch(/aria-label="Quantity for item 1"[^>]*value="1"/);
-    expect(html).toContain('aria-label="Unit price for item 1"');
-    expect(result).toContain('Qty Unit Price Amount');
-    expect(result).toContain('Total: ₱0.00');
+    const result = page();
+    expect(result).toContain('0 editable items Direct Cost = Quantity × Unit Cost');
+    expect(result).toContain('Add costing row');
+    expect(result).toContain('No costing rows yet');
+    expect(result).toContain('Costing Summary Direct cost ₱0.00');
+    expect(result).toContain('Grand Total VAT inclusive ₱0.00');
+    expect(result).not.toContain('OCM');
     expect(result).not.toContain('Quotation total');
-    expect(result).not.toContain('Materials &amp; work');
+    expect(result).toContain('Work duration Days Weeks Days count Monday to Saturday. 1 week = 7 days.');
   });
 
   it('shows released items and fees next to the unchanged total before billing approval', () => {
     const result = page();
-    expect(result).toContain('Stainless railing 1 ₱4,000.00');
-    expect(result).toContain('Design Fee (Layout &amp; Blueprint) 1 ₱1,000.00');
+    expect(result).toContain('Stainless railing 1 ₱4,000.00 ₱4,000.00');
+    expect(result).toContain('Fixed design fee ₱1,000.00');
+    expect(result).toContain('Grand Total VAT inclusive ₱5,000.00');
     expect(result).toContain('Total Billing ₱5,000.00');
     expect(result).toContain('Estimated Completion Time: 2-3 Weeks');
     expect(result).toContain('Approve Billing');
@@ -90,6 +92,7 @@ describe('customer Costing tab', () => {
     expect(result).toContain('The quotation has not been released');
     expect(result).not.toContain('Stainless railing');
     expect(result).not.toContain('Design Fee (Layout');
+    expect(result).not.toContain('Fixed design fee');
   });
 
   it('includes each approved project item breakdown and preserves the combined total', () => {
@@ -106,7 +109,21 @@ describe('customer Costing tab', () => {
     expect(result).toContain('Gate project item');
     expect(result).toContain('Stainless railing 1 ₱4,000.00');
     expect(result).toContain('Stainless gate 1 ₱2,000.00');
-    expect(result.match(/Design Fee \(Layout/g)).toHaveLength(1);
+    expect(result.match(/Fixed design fee/g)).toHaveLength(1);
     expect(result).toContain('Combined Total Billing ₱7,000.00');
+  });
+
+  it.each(['admin', 'engineer'])('shows the sent costing rows and summary to %s, view only', (role) => {
+    state.role = role;
+    state.blueprint = blueprint({ quotation: { total: 5000, subtotal: 5000, lineItems: [
+      { label: 'Tube Material: SS304', quantity: 2, materials: 2000, labor: 0, amount: 4000, group: 'Materials (SS304, Brushed)', unit: 'length' },
+      { label: 'Design Fee (Layout & Blueprint)', quantity: 1, materials: 1000, labor: 0, amount: 1000 },
+    ] } });
+    const result = page();
+    expect(result).toContain(role === 'admin' ? 'Costing Sheet' : 'Costing Pending Review');
+    expect(result).toContain('Materials (SS304, Brushed) ₱4,000.00 Tube Material: SS304 2 length ₱2,000.00 ₱4,000.00');
+    expect(result).toContain('Fixed design fee ₱1,000.00');
+    expect(result).toContain('Grand Total VAT inclusive ₱5,000.00');
+    expect(result).not.toContain('Add costing row');
   });
 });

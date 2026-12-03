@@ -691,6 +691,9 @@ export interface Blueprint {
       materials: number;
       labor: number;
       amount: number;
+      /** Costing row (group) name; older quotations have none. */
+      group?: string;
+      unit?: string;
     }[];
     breakdown?: string;
   };
@@ -737,6 +740,8 @@ export interface BlueprintDraft {
       quantity: number;
       materials: string;
       labor: string;
+      group?: string;
+      unit?: string;
     }[];
     fees?: string;
     deliveryFee?: DraftDeliveryFee;

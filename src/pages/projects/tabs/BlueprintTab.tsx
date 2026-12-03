@@ -52,8 +52,17 @@ import {
   type BlueprintTabDraftCache,
 } from '@/lib/blueprint-draft-cache';
 import { QUOTATION_COPY } from '@/lib/quotation-copy';
-import { isDesignFeeRow, withDesignFeeCosting, withFixedDesignFee } from '@/lib/design-fee-costing';
+import { withFixedDesignFee } from '@/lib/design-fee-costing';
 import { costingDraftLineItems, costingRowsFromDraft, costingRowTotal, hasValidCostingQuantity } from '@/lib/costing-quantity';
+import { costingAttentionCount, costingSummaryFromRows, seedNewCostingRows } from '@/lib/costing-groups';
+import {
+  formatManilaToday,
+  formatWorkDurationDate,
+  previewTargetFinish,
+  weeksDurationText,
+  weeksFromDuration,
+  type WorkDurationUnit,
+} from '@/lib/work-duration';
 import { submitLatestBlueprintDraft } from '@/lib/blueprint-draft-submission';
 import {
   DEFAULT_FREE_REVISIONS, EMPTY_DRAFT_DELIVERY_FEE, getBlueprintDraftChanges, getRevisionAllowance, getRevisionQuotation,
@@ -61,6 +70,8 @@ import {
 import type { Blueprint, BlueprintDraft, DraftDeliveryFee, QuotationComplexity, QuotationInternalCosts } from '@/lib/types';
 import { DeliveryFeeSummary } from './DeliveryFeeSection';
 import { QuotationCostBreakdown } from './QuotationCostBreakdown';
+import { CostingGroupsEditor } from './CostingGroupsEditor';
+import { CostingSummary } from './CostingSummary';
 import { resolveBlueprintWorkflowStatus } from '@/lib/workflow-status';
 
 interface BlueprintTabProps {
@@ -656,6 +667,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     );
   })();
   const activeProjectItem = project?.items?.find((item) => item._id === projectItemId);
+  // Pre-made (portfolio) items start their costing with their Materials & Design; custom items start empty.
+  const costingSourceItem = activeProjectItem ?? (!projectItemId ? project?.items?.[0] : undefined);
   const approvedInitialDesignKey = useMemo(() => {
     const itemStatus = activeProjectItem?.designReviewStatus;
     const projectStatus = project?.designReviewStatus;
@@ -760,6 +773,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   const [quotValidityDays, setQuotValidityDays] = useState('30');
   const [quotSystemDuration, setQuotSystemDuration] = useState('');
   const [quotWorkingDays, setQuotWorkingDays] = useState('');
+  const [quotDurationUnit, setQuotDurationUnit] = useState<WorkDurationUnit>('days');
   // Transport / Delivery was removed from the costing form (user decision 2026-12-02): new
   // quotations carry no delivery fee. Old quotations still show theirs (DeliveryFeeSummary).
   const quotDeliveryFee = NO_DELIVERY_FEE;
@@ -779,6 +793,11 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   const quotDeliveryBilled = 0;
   const quotGrandTotal = quotSubtotal + quotDeliveryBilled;
   const quotEstimatedDuration = quotSystemDuration;
+  const workDurationPreview = previewTargetFinish(quotWorkingDays, quotDurationUnit, quotSystemDuration);
+  const quotWeeksCount = Number(quotWorkingDays.trim());
+  const quotWeeksDuration = quotDurationUnit === 'weeks' && Number.isSafeInteger(quotWeeksCount) && quotWeeksCount > 0
+    ? weeksDurationText(quotWeeksCount)
+    : '';
   const resolvedPreviewUrl = previewFile?.key?.startsWith('http') ? previewFile.key : previewFileUrl;
   const previewName = previewFile?.name || 'File';
   const previewType = (previewFile?.type || '').toLowerCase();
@@ -799,10 +818,11 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     deliveryFee: quotDeliveryFee,
     validityDays: quotValidityDays,
     // The server turns working days into the duration text ("10 working days") when set.
-    workingDays: quotWorkingDays.trim(),
+    // Days: working days (the server writes "N working days"). Weeks: "N Weeks" = N x 7 days.
+    workingDays: quotDurationUnit === 'days' ? quotWorkingDays.trim() : '',
     systemEstimatedDuration: quotSystemDuration,
-    adjustedEstimatedDuration: '',
-    estimatedDuration: quotEstimatedDuration,
+    adjustedEstimatedDuration: quotWeeksDuration,
+    estimatedDuration: quotWeeksDuration || quotEstimatedDuration,
     inclusions: '',
     exclusions: '',
     engineerNotes: '',
@@ -818,6 +838,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     quotSystemDuration,
     quotValidityDays,
     quotWorkingDays,
+    quotDurationUnit,
+    quotWeeksDuration,
   ]);
 
   const lastSavedQuotation = useRef(currentQuotation);
@@ -855,6 +877,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     setQuotValidityDays(cached.quotValidityDays);
     setQuotSystemDuration(cached.quotSystemDuration);
     setQuotWorkingDays(cached.quotWorkingDays);
+    setQuotDurationUnit(cached.quotDurationUnit ?? 'days');
     setPreviewFile(null);
     lastSavedQuotation.current = emptyQuotation;
     setQuotInitialized(false);
@@ -873,6 +896,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       quotValidityDays,
       quotSystemDuration,
       quotWorkingDays,
+      quotDurationUnit,
       quotDeliveryFee,
     };
     sessionStorage.setItem(draftCacheKey, JSON.stringify(payload));
@@ -888,6 +912,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     quotSystemDuration,
     quotValidityDays,
     quotWorkingDays,
+    quotDurationUnit,
   ]);
 
   // Payment dialogs still use the live config to show surcharge details.
@@ -903,6 +928,12 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     const c = configs?.find(cfg => cfg.key === 'installment_stage_descriptions');
     return Array.isArray(c?.value) ? (c.value as string[]) : ['Initial payment before fabrication', 'Due before installation starts', 'Due before the project is marked done'];
   })();
+
+  // A brand-new costing (nothing typed yet): pre-made items get their portfolio materials, and the
+  // first item gets the design fee. Saved drafts, sent quotations and revisions are never re-seeded.
+  const seedNewCosting = (items: MaterialCost[]) => seedNewCostingRows(items, costingSourceItem, {
+    firstItem: firstCostingItem, designFee: suggestedDesignFee,
+  });
 
   // Hydrate from DB Draft
   useEffect(() => {
@@ -930,22 +961,27 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
         const savedCosts = nextQuotation.lineItems.length > 0
             ? costingRowsFromDraft(nextQuotation.lineItems)
             : [{ material: '', amount: '' }];
-        setQuotMaterialCosts(isCostingMode && firstCostingItem && !isRevisionRequested && !blueprint?.quotation
-          && !savedCosts.some((item) => item.material.trim() || item.amount)
-          ? withDesignFeeCosting(savedCosts, suggestedDesignFee)
+        setQuotMaterialCosts(isCostingMode && !isRevisionRequested && !blueprint?.quotation
+          ? seedNewCosting(savedCosts)
           : savedCosts);
         setQuotValidityDays(nextQuotation.validityDays || '30');
         setQuotSystemDuration(nextQuotation.systemEstimatedDuration);
-        setQuotWorkingDays(nextQuotation.workingDays);
-      } else if (isCostingMode && firstCostingItem && !isRevisionRequested && !blueprint?.quotation) {
-        setQuotMaterialCosts((items) => items.some((item) => item.material.trim() || item.amount)
-          ? items
-          : withDesignFeeCosting(items, suggestedDesignFee));
+        // A duration saved in weeks ("1 Week") comes back as Weeks; working days stay Days.
+        const savedWeeks = nextQuotation.workingDays ? null : (
+          weeksFromDuration(nextQuotation.adjustedEstimatedDuration)
+          ?? (nextQuotation.estimatedDuration !== nextQuotation.systemEstimatedDuration
+            ? weeksFromDuration(nextQuotation.estimatedDuration)
+            : null)
+        );
+        setQuotDurationUnit(savedWeeks ? 'weeks' : 'days');
+        setQuotWorkingDays(savedWeeks ? String(savedWeeks) : nextQuotation.workingDays);
+      } else if (isCostingMode && !isRevisionRequested && !blueprint?.quotation) {
+        setQuotMaterialCosts(seedNewCosting);
       }
       lastSavedQuotation.current = nextQuotation;
       setQuotInitialized(true);
     }
-  }, [blueprint, costingServiceType, dbDraft, isBlueprintPending, isRevisionRequested, projectItemId, quotInitialized, project?._id, isCostingMode, firstCostingItem, suggestedDesignFee]);
+  }, [blueprint, costingServiceType, dbDraft, isBlueprintPending, isRevisionRequested, projectItemId, quotInitialized, project?._id, isCostingMode, firstCostingItem, suggestedDesignFee, costingSourceItem]);
 
   // The design fee is a fixed line with the Settings amount (first costing item only): never
   // typed, edited, removed or added by hand.
@@ -1058,24 +1094,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
     setPreviewFile(file);
   };
 
-  const updateMaterialCost = (index: number, field: keyof MaterialCost, value: string) => {
-    setQuotMaterialCosts((items) => items.map((item, itemIndex) => (
-      itemIndex === index ? { ...item, [field]: value } : item
-    )));
-  };
-
-  const addMaterialCost = () => {
-    setQuotMaterialCosts((items) => [...items, { material: '', amount: '' }]);
-  };
-
-  const removeMaterialCost = (index: number) => {
-    setQuotMaterialCosts((items) => (
-      items.length === 1
-        ? [{ material: '', amount: '' }]
-        : items.filter((_, itemIndex) => itemIndex !== index)
-    ));
-  };
-
   const inputCls = `w-full h-9 rounded-lg border px-3 text-sm transition-colors focus:outline-none focus:ring-2 ${isDark ? 'border-slate-700 bg-slate-950/70 text-slate-100 placeholder:text-slate-500 focus:border-sky-400/70 focus:ring-sky-400/25' : 'border-[#d2d2d7] bg-[#f5f5f7]/50 focus:border-[#b8b8bd] focus:ring-[#6e6e73]'}`;
   const uploadActionButtonClass = isDark
     ? 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-300/70 bg-[linear-gradient(180deg,#f8fafc_0%,#e2e8f0_100%)] px-3 text-sm font-medium text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.88),0_12px_28px_rgba(2,6,23,0.28)] transition-[background,color,border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-[linear-gradient(180deg,#ffffff_0%,#edf2f7_100%)] disabled:cursor-not-allowed disabled:opacity-100 disabled:border-slate-600 disabled:bg-[#94a3b8] disabled:text-slate-800 disabled:shadow-none'
@@ -1182,9 +1200,9 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   );
 
   const enteredMaterialCosts = quotMaterialCosts.filter((item) => item.material.trim() || item.amount);
-  const hasValidMaterialCosts = hasValidQuantities && enteredMaterialCosts.length > 0 && enteredMaterialCosts.every((item) => (
-    item.material.trim().length > 0 && asMoney(item.amount) > 0 && hasValidCostingQuantity(item)
-  ));
+  // Same rule as before, per costing row: every typed row needs a name, a quantity of 1+ and a unit cost.
+  const hasValidMaterialCosts = hasValidQuantities && enteredMaterialCosts.length > 0
+    && costingAttentionCount(quotMaterialCosts) === 0;
 
   // Shared quotation form used in both first-upload and revision-upload
   const quotationFormJSX = (
@@ -1197,109 +1215,66 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Project Costing</p>
               <Badge variant="outline" className={isDark ? 'border-sky-300/40 text-sky-200' : 'border-sky-300 text-sky-700'}>Included in Customer Quotation</Badge>
             </div>
-            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List materials, work and fees here. The fixed design fee is added automatically. Customers can view this breakdown once the quotation is sent. These amounts are included in the project payment plan.</p>
+            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Add a costing row for each part of the work (you can rename it), then list its materials, work and fees. The fixed design fee is added automatically. Customers see these costing rows and the summary once the quotation is sent. These amounts are included in the project payment plan.</p>
           </div>
         </div>
-        <div className="mt-4 space-y-3">
-          {quotMaterialCosts.map((item, index) => hasFixedDesignFee && isDesignFeeRow(item) ? (
-            <div key={index} className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 ${isDark ? 'border-slate-700 bg-slate-900/60' : 'border-[#d2d2d7] bg-white'}`}>
-              <div>
-                <p className={`text-sm font-medium ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{item.material}</p>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Qty: 1 · Fixed design fee (set in Settings)</p>
-              </div>
-              <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{formatCurrency(Number(item.amount) || 0)}</p>
-            </div>
-          ) : (
-            <div key={index} className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1fr)_80px_minmax(110px,0.4fr)_minmax(110px,0.4fr)_auto]">
-              <label className="col-span-2 block xl:col-span-1">
-                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Item / Work / Fee</span>
-                <input
-                  type="text"
-                  value={item.material}
-                  disabled={uploading}
-                  onChange={(e) => updateMaterialCost(index, 'material', e.target.value)}
-                  placeholder="Enter material, work or fee"
-                  className={inputCls}
-                />
-              </label>
-              <label className="block">
-                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Qty</span>
-                <input
-                  type="number"
-                  min={1}
-                  step="any"
-                  value={item.quantity ?? '1'}
-                  disabled={uploading}
-                  onChange={(e) => updateMaterialCost(index, 'quantity', e.target.value)}
-                  aria-label={`Quantity for item ${index + 1}`}
-                  aria-invalid={!hasValidCostingQuantity(item)}
-                  className={inputCls}
-                />
-              </label>
-              <label className="block">
-                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Unit Price</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  value={item.amount}
-                  disabled={uploading}
-                  onChange={(e) => updateMaterialCost(index, 'amount', e.target.value)}
-                  placeholder="0.00"
-                  aria-label={`Unit price for item ${index + 1}`}
-                  className={inputCls}
-                />
-              </label>
-              <div>
-                <span className={`mb-1 block text-xs ${isDark ? 'text-slate-300' : 'text-[#6e6e73]'}`}>Amount</span>
-                <output className={`flex h-9 items-center text-sm font-medium tabular-nums ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>{formatCurrency(costingRowTotal(item))}</output>
-              </div>
-              <button
-                type="button"
-                onClick={() => removeMaterialCost(index)}
-                disabled={uploading}
-                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${isDark ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-[#d2d2d7] text-[#6e6e73] hover:bg-[#e8e8ed]'}`}
-                aria-label={`Remove material ${index + 1}`}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-          {!hasValidQuantities && <p role="alert" className="text-xs text-red-600 dark:text-red-300">Enter a quantity of at least 1 for each item.</p>}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <button
-              type="button"
-              onClick={addMaterialCost}
-              disabled={uploading}
-              className={`text-sm font-medium ${isDark ? 'text-sky-300 hover:text-sky-200' : 'text-blue-700 hover:text-blue-800'}`}
-            >
-              + Add material
-            </button>
-            <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>
-              Total: {formatCurrency(quotSubtotal)}
-            </p>
-          </div>
+        <div className="mt-4">
+          <CostingGroupsEditor
+            rows={quotMaterialCosts}
+            onChange={setQuotMaterialCosts}
+            disabled={uploading}
+            isDark={isDark}
+            fixedDesignFee={hasFixedDesignFee}
+          />
         </div>
       </section>
+      <div className="lg:ml-auto lg:max-w-md">
+        <CostingSummary values={costingSummaryFromRows(quotMaterialCosts)} isDark={isDark} showExcluded />
+      </div>
       <section className={`rounded-xl border p-4 ${isDark ? 'border-slate-700/70 bg-slate-950/45' : 'border-[#d2d2d7] bg-white/70'}`}>
-        <label className="block max-w-xs">
-          <span className={`mb-1 block text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Working days (work duration)</span>
+        <span id="work-duration-label" className={`mb-1 block text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Work duration</span>
+        <div className="flex max-w-sm items-center gap-2">
           <input
             type="number"
             min={1}
-            max={365}
+            max={quotDurationUnit === 'weeks' ? 52 : 365}
             step={1}
             inputMode="numeric"
+            aria-labelledby="work-duration-label"
             value={quotWorkingDays}
             disabled={uploading}
             onChange={(e) => setQuotWorkingDays(e.target.value.replace(/[^\d]/g, ''))}
             placeholder={quotSystemDuration ? `Suggested: ${quotSystemDuration}` : 'e.g. 10'}
             className={inputCls}
           />
-        </label>
+          <div role="group" aria-label="Work duration unit" className={`flex shrink-0 rounded-lg border p-0.5 ${isDark ? 'border-slate-700 bg-slate-950/70' : 'border-[#d2d2d7] bg-[#f5f5f7]'}`}>
+            {(['days', 'weeks'] as const).map((unit) => {
+              const active = quotDurationUnit === unit;
+              return (
+                <button
+                  key={unit}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={uploading}
+                  onClick={() => setQuotDurationUnit(unit)}
+                  className={`h-8 rounded-md px-3 text-sm font-medium transition-colors disabled:opacity-60 ${active
+                    ? (isDark ? 'bg-sky-500/20 text-sky-100' : 'bg-white text-[#1d1d1f] shadow-sm')
+                    : (isDark ? 'text-slate-400 hover:text-slate-200' : 'text-[#6e6e73] hover:text-[#1d1d1f]')}`}
+                >
+                  {unit === 'days' ? 'Days' : 'Weeks'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>
-          Monday to Saturday. The customer sees this as the estimated completion time, and the target finish date is set when fabrication starts. Leave blank to show the suggested duration.
+          Days count Monday to Saturday. 1 week = 7 days. The customer sees this as the estimated completion time, and the target finish date is set when fabrication starts. Leave blank to use the suggested duration.
         </p>
+        {workDurationPreview && (
+          <p className={`mt-2 text-sm ${isDark ? 'text-sky-200' : 'text-[#1d1d1f]'}`}>
+            If fabrication starts today ({formatManilaToday()}), target finish: <span className="font-semibold">{formatWorkDurationDate(workDurationPreview)}</span>
+          </p>
+        )}
       </section>
     </div>
   );
@@ -1467,6 +1442,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
       setQuotMaterialCosts([{ material: '', amount: '' }]);
       setQuotValidityDays('30');
       setQuotWorkingDays('');
+      setQuotDurationUnit('days');
       setQuotInitialized(false);
       sessionStorage.removeItem(draftCacheKey);
       lastSavedQuotation.current = currentQuotation;
@@ -1647,6 +1623,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                           ) : null}
                         </div>
                       )}
+                      {/* The costing rows and summary the customer sees (view only). */}
+                      <QuotationCostBreakdown quotation={blueprint.quotation} isDark={isDark} />
                     </CardContent>
                   </Card>
                 )}
@@ -2198,18 +2176,22 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                     )}
                   </div>
                 ) : canViewInternalCosting ? (
-                  bp.costingKey ? (
-                    <div className="space-y-3">
+                  <div className="space-y-3">
+                    {bp.costingKey ? (
+                      <>
+                        <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
+                          The costing sheet contains the detailed pricing basis that supports the quotation shown to the customer.
+                        </p>
+                        <FilePreviewThumb fileKey={bp.costingKey} label="Costing Sheet" />
+                      </>
+                    ) : (
                       <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
-                        The costing sheet contains the detailed pricing basis that supports the quotation shown to the customer.
+                        This costing package uses the quotation details entered by engineering. No separate costing file was uploaded.
                       </p>
-                      <FilePreviewThumb fileKey={bp.costingKey} label="Costing Sheet" />
-                    </div>
-                  ) : (
-                    <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
-                      This costing package uses the quotation details entered by engineering. No separate costing file was uploaded.
-                    </p>
-                  )
+                    )}
+                    {/* Same costing rows and summary the customer sees (view only). */}
+                    <QuotationCostBreakdown quotation={bp.quotation} isDark={isDark} />
+                  </div>
                 ) : (
                   <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
                     The customer-facing quotation summary is available for this item.
