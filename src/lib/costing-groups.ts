@@ -7,7 +7,7 @@ import type { ServiceSpecifications } from './types';
 
 type CostingRow = BlueprintMaterialCostCache;
 
-export const COSTING_UNITS = ['pcs', 'set', 'lot', 'm', 'length', 'sheet', 'kg', 'sq.m'] as const;
+export const COSTING_UNITS = ['pcs', 'set', 'lot', 'm', 'length', 'sheet', 'kg', 'sq.m', 'trip'] as const;
 export const STANDARD_COSTING_GROUPS = {
   general: 'General Requirements',
   fabrication: 'Fabrication Works',
@@ -187,6 +187,35 @@ export interface PremadeCostingSource {
   serviceType?: string;
   selectedDesignTemplateId?: string;
   specifications?: ServiceSpecifications;
+  /** "Material Type" / "Finish / Color" entered when the project was created. */
+  materials?: string;
+  finishes?: string;
+}
+
+interface MaterialEntry { key: string; label: string; value: string }
+
+/** "bodyMaterial" -> "Body Material". */
+function keyLabel(key: string) {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+/** Filled Materials & Design values: the service's fields first (with their labels), then any other key. */
+function materialsDesignEntries(
+  values: Record<string, unknown> | undefined,
+  fields: Array<{ key: string; label: string }>,
+): MaterialEntry[] {
+  if (!values) return [];
+  const known = new Set(fields.map((field) => field.key));
+  return [
+    ...fields.map((field) => ({ key: field.key, label: field.label, value: valueText(values[field.key]) })),
+    ...Object.keys(values)
+      .filter((key) => !known.has(key))
+      .map((key) => ({ key, label: keyLabel(key), value: valueText(values[key]) })),
+  ].filter((entry) => entry.value);
 }
 
 /**
@@ -199,17 +228,19 @@ export function premadeCostingRows(item?: PremadeCostingSource | null): CostingR
   if (!item || !designId) return null;
   const fields = getServiceSpecificationSchema(item.serviceType).sections
     .find((section) => section.key === 'materialsDesign')?.fields ?? [];
-  const fromItem = item.specifications?.materialsDesign;
-  const hasItemValues = fields.some((field) => valueText(fromItem?.[field.key]));
-  const values = hasItemValues
-    ? fromItem
-    : getDesignTemplates(item.serviceType).find((template) => template.id === designId)
-      ?.suggestedSpecifications?.materialsDesign;
-  const entries = fields
-    .map((field) => ({ field, value: valueText(values?.[field.key]) }))
-    .filter((entry) => entry.value);
-  const material = entries.find(({ field }) => /material|grade/i.test(field.key))?.value;
-  const finish = entries.find(({ field }) => /finish|coating/i.test(field.key))?.value;
+  const fromItem = materialsDesignEntries(item.specifications?.materialsDesign, fields);
+  const typedOnProject = [
+    { key: 'materials', label: 'Material', value: valueText(item.materials) },
+    { key: 'finishes', label: 'Finish', value: valueText(item.finishes) },
+  ].filter((entry) => entry.value
+    && !fromItem.some((existing) => existing.value.toLowerCase() === entry.value.toLowerCase()));
+  let entries = [...fromItem, ...typedOnProject];
+  if (!entries.length) {
+    const design = getDesignTemplates(item.serviceType).find((template) => template.id === designId);
+    entries = materialsDesignEntries(design?.suggestedSpecifications?.materialsDesign, fields);
+  }
+  const material = entries.find((entry) => /material|grade/i.test(entry.key))?.value;
+  const finish = entries.find((entry) => /finish|coating/i.test(entry.key))?.value;
   const materialsName = [material, finish].filter(Boolean).length
     ? `Materials (${[material, finish].filter(Boolean).join(', ')})`
     : 'Materials';
@@ -219,7 +250,7 @@ export function premadeCostingRows(item?: PremadeCostingSource | null): CostingR
   });
   const materialsId = newCostingGroupId();
   const materialRows = entries.length
-    ? entries.map(({ field, value }) => row(materialsName, materialsId, `${field.label}: ${value}`))
+    ? entries.map(({ label, value }) => row(materialsName, materialsId, `${label}: ${value}`))
     : [row(materialsName, materialsId)];
   return [
     row(STANDARD_COSTING_GROUPS.general, newCostingGroupId()),
@@ -230,16 +261,19 @@ export function premadeCostingRows(item?: PremadeCostingSource | null): CostingR
 }
 
 /**
- * A brand-new costing (nothing typed yet): a pre-made item gets its portfolio materials and the
- * first item gets the design fee. Anything already typed is returned unchanged.
+ * A brand-new costing (nothing typed yet besides the fixed design fee): a pre-made item gets its
+ * portfolio materials and the first item gets the design fee. Anything already typed is returned unchanged.
  */
 export function seedNewCostingRows(
   items: CostingRow[],
   source: PremadeCostingSource | null | undefined,
   options: { firstItem: boolean; designFee: number },
 ): CostingRow[] {
-  if (items.some((item) => item.material.trim() || item.amount)) return items;
-  const seeded = premadeCostingRows(source) ?? items;
+  // The design fee is added automatically, so it does not count as typed (a draft saved
+  // before pre-made rows existed holds only blank rows and the fee).
+  if (items.some((item) => !isDesignFeeRow(item) && (item.material.trim() || item.amount))) return items;
+  const premade = premadeCostingRows(source);
+  const seeded = premade ? [...premade, ...items.filter(isDesignFeeRow)] : items;
   // withFixedDesignFee keeps the blank pre-made rows (withDesignFeeCosting would drop them).
   return options.firstItem ? withFixedDesignFee(seeded, options.designFee) : seeded;
 }

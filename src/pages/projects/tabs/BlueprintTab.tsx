@@ -668,7 +668,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
   })();
   const activeProjectItem = project?.items?.find((item) => item._id === projectItemId);
   // Pre-made (portfolio) items start their costing with their Materials & Design; custom items start empty.
-  const costingSourceItem = activeProjectItem ?? (!projectItemId ? project?.items?.[0] : undefined);
+  // An older project with no items keeps its design on the project itself.
+  const costingSourceItem = activeProjectItem ?? (!projectItemId ? (project?.items?.[0] ?? project) : undefined);
   const approvedInitialDesignKey = useMemo(() => {
     const itemStatus = activeProjectItem?.designReviewStatus;
     const projectStatus = project?.designReviewStatus;

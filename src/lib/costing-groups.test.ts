@@ -150,6 +150,56 @@ describe('pre-made (portfolio) starting rows', () => {
     expect(seedNewCostingRows(typed, railing, { firstItem: true, designFee: 1000 })).toBe(typed);
   });
 
+  it('fills a saved draft that has only blank rows and the design fee', () => {
+    const draft = [
+      { material: '', quantity: '1', amount: '', group: 'Materials', unit: '' },
+      { material: '', quantity: '1', amount: '', group: 'Materials', unit: '' },
+      fee,
+    ];
+    const seeded = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
+    expect(groupCostingRows(seeded).map((group) => group.name)).toEqual([
+      'General Requirements',
+      'Materials (Stainless steel 304 tubular frame, Brushed satin finish)',
+      'Fabrication Works',
+      'Installation Works',
+    ]);
+    expect(seeded.filter((row) => row.material.startsWith('Design Fee'))).toEqual([fee]);
+    expect(seeded.at(-1)).toEqual(fee);
+    // A custom item keeps its saved rows.
+    expect(seedNewCostingRows(draft, { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 })).toBe(draft);
+  });
+
+  it('fills a pre-made custom item\'s Material and Finish Preference', () => {
+    const design = getDesignTemplates(ServiceType.CUSTOM)[0]!;
+    const rows = premadeCostingRows({
+      serviceType: ServiceType.CUSTOM,
+      selectedDesignTemplateId: design.id,
+      specifications: { materialsDesign: { materialPreference: 'Stainless 304', finishPreference: 'Hairline / Brushed' } },
+    })!;
+    const materials = groupCostingRows(rows)[1]!;
+    expect(materials.name).toBe('Materials (Stainless 304, Hairline / Brushed)');
+    expect(materials.indexes.map((index) => rows[index]!.material)).toEqual([
+      'Material Preference: Stainless 304',
+      'Finish Preference: Hairline / Brushed',
+    ]);
+  });
+
+  it('keeps Materials & Design values the service form does not list, and the project\'s material and finish', () => {
+    const rows = premadeCostingRows({
+      ...railing,
+      specifications: { materialsDesign: { tubeMaterial: 'Stainless 316', glassPanelType: '10mm tempered', anchorBolts: true } },
+      materials: 'Stainless 316',
+      finishes: 'Mirror / Polished',
+    })!;
+    const materials = groupCostingRows(rows)[1]!;
+    expect(materials.name).toBe('Materials (Stainless 316, Mirror / Polished)');
+    expect(materials.indexes.map((index) => rows[index]!.material)).toEqual([
+      'Tube Material: Stainless 316',
+      'Glass Panel Type: 10mm tempered',
+      'Finish: Mirror / Polished',
+    ]);
+  });
+
   it('gives saved rows one client id per costing row so renaming keeps them together', () => {
     const rows = withCostingGroupIds([
       { material: 'A', amount: '1', group: '' },
