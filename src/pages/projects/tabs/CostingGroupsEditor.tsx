@@ -7,7 +7,6 @@ import {
   addCostingGroupItem,
   costingAttentionCount,
   costingRowNeedsAttention,
-  editableCostingRowCount,
   groupCostingRows,
   isBlankCostingRow,
   newCostingGroupId,
@@ -30,7 +29,6 @@ type Props = {
 };
 
 const peso = (value: number) => `₱${value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const groupDomId = (index: number) => `costing-row-${index}`;
 
 /** Engineer costing: named costing rows (groups), each with its own items. */
 export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDesignFee }: Props) {
@@ -41,7 +39,6 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
   }, [rows, onChange]);
   const groups = groupCostingRows(rows);
   const attention = costingAttentionCount(rows);
-  const itemCount = editableCostingRowCount(rows);
   const feeRows = rows.map((row, index) => ({ row, index })).filter(({ row }) => isDesignFeeRow(row));
 
   const muted = isDark ? 'text-slate-400' : 'text-[#6e6e73]';
@@ -58,15 +55,11 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
     itemIndex === index ? { ...item, ...patch } : item
   )));
   const removeRow = (index: number) => onChange((items) => items.filter((_, itemIndex) => itemIndex !== index));
-  const toggle = (key: string, open?: boolean) => setCollapsed((current) => {
+  const toggle = (key: string) => setCollapsed((current) => {
     const next = new Set(current);
-    if (open ?? next.has(key)) next.delete(key); else next.add(key);
+    if (next.has(key)) next.delete(key); else next.add(key);
     return next;
   });
-  const jumpTo = (group: CostingGroupView, index: number) => {
-    toggle(group.key, true);
-    document.getElementById(groupDomId(index))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
   const addGroup = () => {
     const groupId = newCostingGroupId();
     onChange((items) => addCostingGroup(items, groupId));
@@ -81,11 +74,7 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className={`text-sm font-semibold ${strong}`}>{itemCount} editable {itemCount === 1 ? 'item' : 'items'}</p>
-          <p className={`text-xs ${muted}`}>Direct Cost = Quantity × Unit Cost</p>
-        </div>
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={addGroup}
@@ -95,22 +84,6 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
           <Plus className="h-4 w-4" /> Add costing row
         </button>
       </div>
-
-      {groups.length > 0 && (
-        <div className={`flex gap-2 overflow-x-auto rounded-xl border p-1.5 ${border}`} role="list" aria-label="Costing rows">
-          {groups.map((group, groupIndex) => (
-            <button
-              key={group.key}
-              type="button"
-              role="listitem"
-              onClick={() => jumpTo(group, groupIndex)}
-              className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isDark ? 'text-slate-200 hover:bg-sky-500/15 hover:text-sky-200' : 'text-[#3a3a3e] hover:bg-sky-50 hover:text-sky-800'}`}
-            >
-              {group.name.trim() || 'Untitled costing row'}
-            </button>
-          ))}
-        </div>
-      )}
 
       {attention > 0 && (
         <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-sm text-red-700 dark:text-red-200">
@@ -129,7 +102,7 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
         const open = !collapsed.has(group.key);
         const first = rows[group.indexes[0]!]!;
         return (
-          <section key={group.key} id={groupDomId(groupIndex)} className={`scroll-mt-24 rounded-xl border ${border} ${isDark ? 'bg-slate-900/40' : 'bg-white/70'}`}>
+          <section key={group.key} className={`rounded-xl border ${border} ${isDark ? 'bg-slate-900/40' : 'bg-white/70'}`}>
             <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:flex-nowrap sm:px-4">
               <button type="button" onClick={() => toggle(group.key)} className={`${muted} shrink-0`} aria-expanded={open} aria-label={open ? 'Collapse costing row' : 'Expand costing row'}>
                 {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}

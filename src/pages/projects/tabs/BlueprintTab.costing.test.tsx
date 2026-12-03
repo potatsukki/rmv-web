@@ -65,7 +65,7 @@ describe('customer Costing tab', () => {
     state.role = 'engineer';
     state.blueprint = undefined;
     const result = page();
-    expect(result).toContain('0 editable items Direct Cost = Quantity × Unit Cost');
+    expect(result).not.toContain('editable items');
     expect(result).toContain('Add costing row');
     expect(result).toContain('No costing rows yet');
     expect(result).toContain('Costing Summary Direct cost ₱0.00');

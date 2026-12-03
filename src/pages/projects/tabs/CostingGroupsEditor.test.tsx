@@ -21,8 +21,10 @@ describe('engineer costing rows editor', () => {
       specifications: { materialsDesign: { tubeMaterial: 'Stainless steel 304 tubular frame', finishType: 'Brushed satin finish' } },
     })!, fee];
     const { html, text } = render(rows);
-    expect(text).toContain('5 editable items');
-    expect(text).toContain('General Requirements Materials (Stainless steel 304 tubular frame, Brushed satin finish) Fabrication Works Installation Works');
+    expect(text).not.toContain('Direct Cost = Quantity');
+    expect(html).toContain('value="General Requirements"');
+    expect(html).toContain('value="Fabrication Works"');
+    expect(html).not.toContain('aria-label="Costing rows"');
     expect(html).toContain('value="Tube Material: Stainless steel 304 tubular frame"');
     expect(html).toContain('value="Finish Type: Brushed satin finish"');
     expect(text).toContain('2 rows need attention. Complete the highlighted fields with values greater than zero.');
