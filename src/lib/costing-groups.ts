@@ -8,6 +8,7 @@ import type { ServiceSpecifications } from './types';
 type CostingRow = BlueprintMaterialCostCache;
 
 export const COSTING_UNITS = ['pcs', 'set', 'lot', 'm', 'length', 'sheet', 'kg', 'sq.m', 'trip'] as const;
+/** Costing rows earlier versions added to every pre-made item; blank ones are removed when opened. */
 export const STANDARD_COSTING_GROUPS = {
   general: 'General Requirements',
   fabrication: 'Fabrication Works',
@@ -219,8 +220,8 @@ function materialsDesignEntries(
 }
 
 /**
- * Starting costing rows for an item picked from the portfolio (pre-made): the item's
- * "Materials & Design" values as material rows, plus the standard costing rows. Returns
+ * Starting costing rows for an item picked from the portfolio (pre-made): one Materials costing
+ * row with the item's "Materials & Design" values (no prices yet). Returns
  * null for a custom item (no portfolio design), which starts with no costing rows.
  */
 export function premadeCostingRows(item?: PremadeCostingSource | null): CostingRow[] | null {
@@ -252,12 +253,29 @@ export function premadeCostingRows(item?: PremadeCostingSource | null): CostingR
   const materialRows = entries.length
     ? entries.map(({ label, value }) => row(materialsName, materialsId, `${label}: ${value}`))
     : [row(materialsName, materialsId)];
-  return [
-    row(STANDARD_COSTING_GROUPS.general, newCostingGroupId()),
-    ...materialRows,
-    row(STANDARD_COSTING_GROUPS.fabrication, newCostingGroupId()),
-    row(STANDARD_COSTING_GROUPS.installation, newCostingGroupId()),
-  ];
+  return materialRows;
+}
+
+const standardGroupNames = new Set<string>(Object.values(STANDARD_COSTING_GROUPS));
+
+/** Drops blank rows of the standard costing rows earlier versions added. Same array when nothing goes. */
+export function withoutBlankStandardGroups(rows: CostingRow[]): CostingRow[] {
+  const kept = rows.filter((row) => !(isBlankCostingRow(row) && standardGroupNames.has(row.group ?? '')));
+  return kept.length === rows.length ? rows : kept;
+}
+
+/**
+ * Swaps a costing row (with all its items) with the one above (-1) or below (+1). Rows outside
+ * every costing row (the design fee, hidden placeholders) stay at the end. Same array at the edges.
+ */
+export function moveCostingGroup(rows: CostingRow[], groupIndex: number, direction: -1 | 1): CostingRow[] {
+  const groups = groupCostingRows(rows);
+  const target = groupIndex + direction;
+  if (!groups[groupIndex] || !groups[target]) return rows;
+  const order = groups.map((group) => group.indexes);
+  [order[groupIndex], order[target]] = [order[target]!, order[groupIndex]!];
+  const grouped = new Set(order.flat());
+  return [...order.flat().map((index) => rows[index]!), ...rows.filter((_, index) => !grouped.has(index))];
 }
 
 /**
@@ -269,11 +287,13 @@ export function seedNewCostingRows(
   source: PremadeCostingSource | null | undefined,
   options: { firstItem: boolean; designFee: number },
 ): CostingRow[] {
+  const premade = premadeCostingRows(source);
+  // Pre-made drafts seeded by an earlier version may still hold blank standard costing rows.
+  const current = premade ? withoutBlankStandardGroups(items) : items;
   // The design fee is added automatically, so it does not count as typed (a draft saved
   // before pre-made rows existed holds only blank rows and the fee).
-  if (items.some((item) => !isDesignFeeRow(item) && (item.material.trim() || item.amount))) return items;
-  const premade = premadeCostingRows(source);
-  const seeded = premade ? [...premade, ...items.filter(isDesignFeeRow)] : items;
+  if (current.some((item) => !isDesignFeeRow(item) && (item.material.trim() || item.amount))) return current;
+  const seeded = premade ? [...premade, ...current.filter(isDesignFeeRow)] : current;
   // withFixedDesignFee keeps the blank pre-made rows (withDesignFeeCosting would drop them).
   return options.firstItem ? withFixedDesignFee(seeded, options.designFee) : seeded;
 }

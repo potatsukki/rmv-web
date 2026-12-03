@@ -22,8 +22,8 @@ describe('engineer costing rows editor', () => {
     })!, fee];
     const { html, text } = render(rows);
     expect(text).not.toContain('Direct Cost = Quantity');
-    expect(html).toContain('value="General Requirements"');
-    expect(html).toContain('value="Fabrication Works"');
+    expect(html).not.toContain('value="General Requirements"');
+    expect(html).not.toContain('value="Fabrication Works"');
     expect(html).not.toContain('aria-label="Costing rows"');
     expect(html).toContain('value="Tube Material: Stainless steel 304 tubular frame"');
     expect(html).toContain('value="Finish Type: Brushed satin finish"');
@@ -42,6 +42,20 @@ describe('engineer costing rows editor', () => {
     expect(html).toContain('data-costing-group-id="g-1"');
     expect(text).toContain('+ Add item');
     expect(text).not.toContain('need attention');
+    // One costing row: nothing to arrange.
+    expect(html).not.toContain('Move costing row');
+  });
+
+  it('lets the engineer move costing rows up and down', () => {
+    const { html } = render([
+      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials', groupId: 'g-1' },
+      { material: 'Welding', quantity: '1', amount: '500', group: 'Labor', groupId: 'g-2' },
+      fee,
+    ]);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Move costing row 1 up"/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*aria-label="Move costing row 1 down"/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*aria-label="Move costing row 2 up"/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Move costing row 2 down"/);
   });
 
   it('totals a complete row and shows an empty state when there are no costing rows', () => {

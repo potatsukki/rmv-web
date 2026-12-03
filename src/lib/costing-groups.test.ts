@@ -9,7 +9,9 @@ import {
   premadeCostingRows,
   removeCostingGroup,
   renameCostingGroup,
+  moveCostingGroup,
   seedNewCostingRows,
+  withoutBlankStandardGroups,
   vatIncludedIn,
   withCostingGroupIds,
 } from './costing-groups';
@@ -107,12 +109,9 @@ describe('pre-made (portfolio) starting rows', () => {
     const rows = premadeCostingRows(railing)!;
     const groups = groupCostingRows(rows);
     expect(groups.map((group) => group.name)).toEqual([
-      'General Requirements',
       'Materials (Stainless steel 304 tubular frame, Brushed satin finish)',
-      'Fabrication Works',
-      'Installation Works',
     ]);
-    expect(groups[1]!.indexes.map((index) => rows[index]!.material)).toEqual([
+    expect(groups[0]!.indexes.map((index) => rows[index]!.material)).toEqual([
       'Tube Material: Stainless steel 304 tubular frame',
       'Finish Type: Brushed satin finish',
       'Handrail Style: Commercial Stainless Guardrail',
@@ -126,7 +125,7 @@ describe('pre-made (portfolio) starting rows', () => {
   it('falls back to the portfolio design\'s own Materials & Design when the item has none', () => {
     const design = getDesignTemplates(ServiceType.RAILINGS)[0]!;
     const rows = premadeCostingRows({ serviceType: ServiceType.RAILINGS, selectedDesignTemplateId: design.id })!;
-    const materials = groupCostingRows(rows)[1]!;
+    const materials = groupCostingRows(rows)[0]!;
     expect(materials.name).toMatch(/^Materials \(/);
     expect(materials.indexes.length).toBeGreaterThan(0);
     expect(rows[materials.indexes[0]!]!.material).toMatch(/^Tube Material: /);
@@ -142,7 +141,7 @@ describe('pre-made (portfolio) starting rows', () => {
 
   it('seeds only a brand-new costing: pre-made rows plus the design fee on the first item', () => {
     const seeded = seedNewCostingRows([{ material: '', amount: '' }], railing, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(seeded)).toHaveLength(4);
+    expect(groupCostingRows(seeded).map((group) => group.name)).toEqual(['Materials (Stainless steel 304 tubular frame, Brushed satin finish)']);
     expect(seeded.at(-1)).toEqual(fee);
     const otherItem = seedNewCostingRows([], railing, { firstItem: false, designFee: 1000 });
     expect(otherItem.some((row) => row.material.startsWith('Design Fee'))).toBe(false);
@@ -158,15 +157,46 @@ describe('pre-made (portfolio) starting rows', () => {
     ];
     const seeded = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
     expect(groupCostingRows(seeded).map((group) => group.name)).toEqual([
-      'General Requirements',
       'Materials (Stainless steel 304 tubular frame, Brushed satin finish)',
-      'Fabrication Works',
-      'Installation Works',
     ]);
     expect(seeded.filter((row) => row.material.startsWith('Design Fee'))).toEqual([fee]);
     expect(seeded.at(-1)).toEqual(fee);
     // A custom item keeps its saved rows.
     expect(seedNewCostingRows(draft, { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 })).toBe(draft);
+  });
+
+  it('removes blank standard costing rows an earlier version added to a pre-made draft', () => {
+    const draft = [
+      { material: '', quantity: '1', amount: '', group: 'General Requirements', unit: '' },
+      { material: 'Material: Stainless 304', quantity: '1', amount: '', group: 'Materials (Stainless 304)', unit: '' },
+      { material: '', quantity: '1', amount: '', group: 'Fabrication Works', unit: '' },
+      { material: 'Welding', quantity: '1', amount: '800', group: 'Installation Works', unit: '' },
+      fee,
+    ];
+    const cleaned = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
+    expect(groupCostingRows(cleaned).map((group) => group.name)).toEqual(['Materials (Stainless 304)', 'Installation Works']);
+    expect(cleaned.at(-1)).toEqual(fee);
+    // Only pre-made items had them added, so a custom item keeps everything.
+    expect(seedNewCostingRows(draft, { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 })).toBe(draft);
+    expect(withoutBlankStandardGroups(cleaned)).toBe(cleaned);
+  });
+
+  it('moves a whole costing row up or down, keeping the design fee last', () => {
+    const rows = [
+      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials', groupId: 'g-1' },
+      { material: 'Plate', quantity: '1', amount: '50', group: 'Materials', groupId: 'g-1' },
+      { material: 'Welding', quantity: '1', amount: '500', group: 'Labor', groupId: 'g-2' },
+      { material: 'Truck', quantity: '1', amount: '300', group: 'Delivery', groupId: 'g-3' },
+      fee,
+    ];
+    const names = (items: typeof rows) => groupCostingRows(items).map((group) => group.name);
+    const down = moveCostingGroup(rows, 0, 1);
+    expect(names(down)).toEqual(['Labor', 'Materials', 'Delivery']);
+    expect(down.map((row) => row.material)).toEqual(['Welding', 'Tube', 'Plate', 'Truck', fee.material]);
+    expect(names(moveCostingGroup(rows, 2, -1))).toEqual(['Materials', 'Delivery', 'Labor']);
+    expect(moveCostingGroup(rows, 0, -1)).toBe(rows);
+    expect(moveCostingGroup(rows, 2, 1)).toBe(rows);
+    expect(costingSummaryFromRows(down)).toEqual(costingSummaryFromRows(rows));
   });
 
   it('fills a pre-made custom item\'s Material and Finish Preference', () => {
@@ -176,7 +206,7 @@ describe('pre-made (portfolio) starting rows', () => {
       selectedDesignTemplateId: design.id,
       specifications: { materialsDesign: { materialPreference: 'Stainless 304', finishPreference: 'Hairline / Brushed' } },
     })!;
-    const materials = groupCostingRows(rows)[1]!;
+    const materials = groupCostingRows(rows)[0]!;
     expect(materials.name).toBe('Materials (Stainless 304, Hairline / Brushed)');
     expect(materials.indexes.map((index) => rows[index]!.material)).toEqual([
       'Material Preference: Stainless 304',
@@ -191,7 +221,7 @@ describe('pre-made (portfolio) starting rows', () => {
       materials: 'Stainless 316',
       finishes: 'Mirror / Polished',
     })!;
-    const materials = groupCostingRows(rows)[1]!;
+    const materials = groupCostingRows(rows)[0]!;
     expect(materials.name).toBe('Materials (Stainless 316, Mirror / Polished)');
     expect(materials.indexes.map((index) => rows[index]!.material)).toEqual([
       'Tube Material: Stainless 316',

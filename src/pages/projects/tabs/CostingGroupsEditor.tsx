@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { AlertCircle, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import type { BlueprintMaterialCostCache } from '@/lib/blueprint-draft-cache';
 import {
   COSTING_UNITS,
@@ -9,6 +9,7 @@ import {
   costingRowNeedsAttention,
   groupCostingRows,
   isBlankCostingRow,
+  moveCostingGroup,
   newCostingGroupId,
   removeCostingGroup,
   renameCostingGroup,
@@ -120,6 +121,30 @@ export function CostingGroupsEditor({ rows, onChange, disabled, isDark, fixedDes
               />
               <span className={`rounded-full px-2 py-0.5 text-xs ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-[#e8e8ed] text-[#3a3a3e]'}`}>{group.indexes.length}</span>
               <span className={`ml-auto text-sm font-semibold tabular-nums ${strong}`}>{peso(group.subtotal)}</span>
+              {groups.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onChange((items) => moveCostingGroup(items, groupIndex, -1))}
+                    disabled={disabled || groupIndex === 0}
+                    className={iconButton}
+                    aria-label={`Move costing row ${groupIndex + 1} up`}
+                    title="Move up"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange((items) => moveCostingGroup(items, groupIndex, 1))}
+                    disabled={disabled || groupIndex === groups.length - 1}
+                    className={iconButton}
+                    aria-label={`Move costing row ${groupIndex + 1} down`}
+                    title="Move down"
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                </>
+              )}
               <button type="button" onClick={() => removeGroup(group)} disabled={disabled} className={iconButton} aria-label={`Remove costing row ${groupIndex + 1}`}>
                 <Trash2 className="h-4 w-4" />
               </button>
