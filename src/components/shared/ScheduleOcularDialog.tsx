@@ -13,7 +13,7 @@ import { useScheduleProjectOcular } from '@/hooks/useProjects';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
 import { cn, extractErrorMessage } from '@/lib/utils';
 import { conflictForSelection, getCustomerScheduleConflict, type CustomerScheduleConflict } from '@/lib/schedule-conflict';
-import { staffBusySlotLabel, staffScheduleLine } from '@/lib/staff-busy';
+import { staffScheduleLine, takenSlotLabel } from '@/lib/staff-busy';
 import { ScheduleConflictAlert } from '@/components/shared/ScheduleConflictAlert';
 import { MIN_BOOKING_LEAD_DAYS, OCULAR_MIN_DAYS_AFTER_CONSULTATION } from '@/lib/constants';
 
@@ -365,7 +365,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
               <SelectContent className="max-w-[calc(100vw-2rem)]">
                 {slots.data?.slots.map((slot) => (
                   <SelectItem key={slot.slotCode} value={slot.slotCode} disabled={!slot.available}>
-                    {formatSlotTime(slot.slotCode)}{!slot.available && ` — ${slot.customerBooked ? 'Customer already booked' : slot.blocked ? 'Blocked' : staffBusySlotLabel(slot.staffBusy)}`}
+                    {formatSlotTime(slot.slotCode)}{!slot.available && ` — ${takenSlotLabel(slot)}`}
                   </SelectItem>
                 ))}
               </SelectContent>

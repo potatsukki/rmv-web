@@ -15,6 +15,17 @@ export const STANDARD_COSTING_GROUPS = {
   fabrication: 'Fabrication Works',
   installation: 'Installation Works',
 } as const;
+/**
+ * The fixed costing rows of the RMV costing sheet (rmvcos.xlsx): A. Materials, B. Fabrication,
+ * C. Installation, D. Others. The engineer cannot add, rename, move or remove them (2026-12-03).
+ */
+export const FIXED_COSTING_SECTIONS = [
+  { key: 'materials', name: 'Materials' },
+  { key: 'fabrication', name: 'Fabrication' },
+  { key: 'installation', name: 'Installation' },
+  { key: 'others', name: 'Others' },
+] as const;
+export type FixedCostingSectionKey = (typeof FIXED_COSTING_SECTIONS)[number]['key'];
 /** Prices are VAT-inclusive, like the Official Receipt (VATable = gross / 1.12). */
 export const VAT_RATE = 0.12;
 
@@ -91,24 +102,78 @@ export function groupCostingRows(rows: CostingRow[]): CostingGroupView[] {
 }
 
 /**
- * Gives saved rows (which carry only the costing row name) a client id per costing row, so a
- * costing row keeps its place while it is renamed. Returns the same array when nothing changes.
+ * The fixed costing row a saved costing row name belongs to. Names from before the fixed rows:
+ * "Materials (SS304, …)" → Materials, "Fabrication Works" → Fabrication, "Installation Works" →
+ * Installation; anything else (no name, "General Requirements", "Labor", …) → Others.
  */
-export function withCostingGroupIds(rows: CostingRow[]): CostingRow[] {
-  if (!rows.some((row) => !row.groupId && !isDesignFeeRow(row) && !isPlaceholderRow(row))) return rows;
-  let previous: CostingRow | undefined;
-  let currentId = '';
-  return rows.map((row) => {
-    if (isDesignFeeRow(row) || isPlaceholderRow(row)) return row;
-    if (row.groupId) {
-      previous = row;
-      return row;
-    }
-    const sameRun = previous && !previous.groupId && (previous.group ?? '') === (row.group ?? '');
-    if (!sameRun) currentId = newCostingGroupId();
-    previous = row;
-    return { ...row, groupId: currentId };
+export function fixedCostingSectionKey(group?: string): FixedCostingSectionKey {
+  const name = group?.trim() ?? '';
+  if (/\bmaterials?\b/i.test(name)) return 'materials';
+  if (/\bfabricat/i.test(name)) return 'fabrication';
+  if (/\binstall/i.test(name)) return 'installation';
+  return 'others';
+}
+
+const sectionIndex = (key: FixedCostingSectionKey) => FIXED_COSTING_SECTIONS.findIndex((section) => section.key === key);
+const sectionName = (key: FixedCostingSectionKey) => FIXED_COSTING_SECTIONS[sectionIndex(key)]!.name;
+
+export interface FixedCostingSectionView {
+  key: FixedCostingSectionKey;
+  name: string;
+  /** Indexes into the full row list. */
+  indexes: number[];
+  subtotal: number;
+  attention: number;
+}
+
+/** The four fixed costing rows with their items (always all four, even when empty). */
+export function fixedCostingSectionViews(rows: CostingRow[]): FixedCostingSectionView[] {
+  const views: FixedCostingSectionView[] = FIXED_COSTING_SECTIONS.map((section) => ({
+    key: section.key, name: section.name, indexes: [], subtotal: 0, attention: 0,
+  }));
+  rows.forEach((row, index) => {
+    if (isDesignFeeRow(row) || isPlaceholderRow(row)) return;
+    const view = views[sectionIndex(fixedCostingSectionKey(row.group))]!;
+    view.indexes.push(index);
+    if (costingRowNeedsAttention(row)) view.attention += 1;
+    else view.subtotal += costingRowTotal(row);
   });
+  return views;
+}
+
+/**
+ * Puts every item under its fixed costing row name, in A–D order (stable), drops hidden blank
+ * placeholders and keeps the design fee last. Returns the same array when nothing changes.
+ */
+export function withFixedCostingSections(rows: CostingRow[]): CostingRow[] {
+  const items: Array<{ row: CostingRow; order: number }> = [];
+  const fees: CostingRow[] = [];
+  rows.forEach((row) => {
+    if (isDesignFeeRow(row)) { fees.push(row); return; }
+    if (isPlaceholderRow(row)) return;
+    const key = fixedCostingSectionKey(row.group);
+    const name = sectionName(key);
+    if (row.group === name && row.groupId === undefined) {
+      items.push({ row, order: sectionIndex(key) });
+      return;
+    }
+    const { groupId: _clientId, ...rest } = row;
+    items.push({ row: { ...rest, group: name }, order: sectionIndex(key) });
+  });
+  const next = [...items.sort((a, b) => a.order - b.order).map(({ row }) => row), ...fees];
+  return next.length === rows.length && next.every((row, index) => row === rows[index]) ? rows : next;
+}
+
+/** Adds a blank item at the end of a fixed costing row (before the next costing rows and the design fee). */
+export function addFixedSectionItem(rows: CostingRow[], key: FixedCostingSectionKey): CostingRow[] {
+  const order = sectionIndex(key);
+  const blank: CostingRow = { material: '', quantity: '1', amount: '', group: sectionName(key), unit: '' };
+  let at = 0;
+  rows.forEach((row, index) => {
+    if (isDesignFeeRow(row) || isPlaceholderRow(row)) return;
+    if (sectionIndex(fixedCostingSectionKey(row.group)) <= order) at = index + 1;
+  });
+  return [...rows.slice(0, at), blank, ...rows.slice(at)];
 }
 
 /** Item rows the engineer edits (no design fee, no hidden placeholders). */
@@ -157,37 +222,6 @@ export function costingSummaryFromRows(rows: CostingRow[], otherFees = 0): Costi
     grandTotal: subtotal,
     excludedRows,
   };
-}
-
-/** Adds an empty, unnamed costing row (group) with one blank item at the end, before the design fee. */
-export function addCostingGroup(rows: CostingRow[], groupId = newCostingGroupId()): CostingRow[] {
-  const blank: CostingRow = { material: '', quantity: '1', amount: '', group: '', unit: '', groupId };
-  const kept = rows.filter((row) => !isPlaceholderRow(row));
-  const feeIndex = kept.findIndex(isDesignFeeRow);
-  if (feeIndex < 0) return [...kept, blank];
-  return [...kept.slice(0, feeIndex), blank, ...kept.slice(feeIndex)];
-}
-
-/** Adds a blank item at the end of a costing row. */
-export function addCostingGroupItem(rows: CostingRow[], group: CostingGroupView): CostingRow[] {
-  const last = rows[group.indexes[group.indexes.length - 1]!]!;
-  const blank: CostingRow = {
-    material: '', quantity: '1', amount: '', group: last.group ?? '', unit: '',
-    ...(last.groupId ? { groupId: last.groupId } : {}),
-  };
-  const at = group.indexes[group.indexes.length - 1]! + 1;
-  return [...rows.slice(0, at), blank, ...rows.slice(at)];
-}
-
-export function renameCostingGroup(rows: CostingRow[], group: CostingGroupView, name: string): CostingRow[] {
-  const members = new Set(group.indexes);
-  const groupId = rows[group.indexes[0]!]?.groupId ?? newCostingGroupId();
-  return rows.map((row, index) => (members.has(index) ? { ...row, group: name, groupId } : row));
-}
-
-export function removeCostingGroup(rows: CostingRow[], group: CostingGroupView): CostingRow[] {
-  const members = new Set(group.indexes);
-  return rows.filter((_, index) => !members.has(index));
 }
 
 function valueText(value: unknown) {
@@ -292,23 +326,9 @@ export function withoutAutoFilledRows(rows: CostingRow[], source: PremadeCosting
 }
 
 /**
- * Swaps a costing row (with all its items) with the one above (-1) or below (+1). Rows outside
- * every costing row (the design fee, hidden placeholders) stay at the end. Same array at the edges.
- */
-export function moveCostingGroup(rows: CostingRow[], groupIndex: number, direction: -1 | 1): CostingRow[] {
-  const groups = groupCostingRows(rows);
-  const target = groupIndex + direction;
-  if (!groups[groupIndex] || !groups[target]) return rows;
-  const order = groups.map((group) => group.indexes);
-  [order[groupIndex], order[target]] = [order[target]!, order[groupIndex]!];
-  const grouped = new Set(order.flat());
-  return [...order.flat().map((index) => rows[index]!), ...rows.filter((_, index) => !grouped.has(index))];
-}
-
-/**
- * A brand-new costing (nothing typed yet besides the fixed design fee) starts with no costing rows;
- * the first item gets the design fee. Anything already typed is returned unchanged, after removing
- * untouched auto-filled rows from an earlier version (auto-fill is off for now).
+ * A brand-new costing (nothing typed yet besides the fixed design fee) starts with one blank item in
+ * each fixed costing row; the first item gets the design fee. Anything already typed is returned
+ * unchanged, after removing untouched auto-filled rows from an earlier version (auto-fill is off).
  */
 export function seedNewCostingRows(
   items: CostingRow[],
@@ -318,5 +338,9 @@ export function seedNewCostingRows(
   const current = withoutAutoFilledRows(items, source);
   // The design fee is added automatically, so it does not count as typed.
   if (current.some((item) => !isDesignFeeRow(item) && (item.material.trim() || item.amount))) return current;
-  return options.firstItem ? withFixedDesignFee(current, options.designFee) : current;
+  const blanks: CostingRow[] = FIXED_COSTING_SECTIONS.map((section) => ({
+    material: '', quantity: '1', amount: '', group: section.name, unit: '',
+  }));
+  const seeded = [...blanks, ...current.filter(isDesignFeeRow)];
+  return options.firstItem ? withFixedDesignFee(seeded, options.designFee) : seeded;
 }

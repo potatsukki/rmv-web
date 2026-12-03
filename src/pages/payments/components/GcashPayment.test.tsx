@@ -3,13 +3,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GcashContext } from '@/hooks/useGcash';
 
-const { context } = vi.hoisted(() => ({ context: { data: null as unknown } }));
+const { context } = vi.hoisted(() => ({ context: { data: null as unknown, checkStatus: 'idle' } }));
 
 vi.mock('@/hooks/useGcash', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/hooks/useGcash')>(),
   useGcashContext: () => ({ data: context.data, isLoading: false, isError: false, refetch: vi.fn() }),
   useGcashSubmission: () => ({ mutateAsync: vi.fn() }),
-  useGcashReferenceCheck: () => ({ status: 'idle', retry: vi.fn() }),
+  useGcashReferenceCheck: () => ({ status: context.checkStatus, retry: vi.fn() }),
 }));
 vi.mock('@/hooks/useUploads', () => ({
   useAuthenticatedUrl: (key?: string | null) => ({ url: key ? `https://r2.example.test/${key}` : null, isLoading: false, error: false }),
@@ -19,7 +19,7 @@ vi.mock('@/hooks/useUploads', () => ({
 }));
 
 import { GcashPayment } from './GcashPayment';
-import { REFERENCE_REVIEW_REMINDER } from './gcash-receipt-form';
+import { RECEIPT_SCREENSHOT_TIP, REFERENCE_CHECK_MESSAGES, REFERENCE_REVIEW_REMINDER } from './gcash-receipt-form';
 
 function gcashContext(overrides: Partial<GcashContext> = {}): GcashContext {
   return {
@@ -45,6 +45,7 @@ const order = (html: string, markers: string[]) => markers.map((marker) => html.
 
 beforeEach(() => {
   context.data = gcashContext();
+  context.checkStatus = 'idle';
 });
 
 describe('GcashPayment form (2026-12-01: receipt preview, OCR, live duplicate check)', () => {
@@ -70,21 +71,31 @@ describe('GcashPayment form (2026-12-01: receipt preview, OCR, live duplicate ch
     expect(html).toContain('accept="image/png,image/jpeg,image/webp"');
   });
 
-  it('always shows the review reminder under the reference field, and keeps the field editable', () => {
+  it('always shows the review reminder and screenshot tip under the reference field, and keeps the field editable', () => {
     const html = render();
     expect(html).toContain(REFERENCE_REVIEW_REMINDER);
+    expect(html).toContain(RECEIPT_SCREENSHOT_TIP.replace("'", '&#x27;'));
     expect(html).toMatch(/<input[^>]*id="gcash-reference"[^>]*>/);
     expect(html).not.toMatch(/<input[^>]*id="gcash-reference"[^>]*readonly/i);
     expect(html).toContain('aria-describedby="gcash-reference-reminder gcash-reference-check gcash-reference-help"');
   });
 
-  it('explains the new steps (screenshot → read → check → submit → cashier verifies)', () => {
+  it('no longer shows the in-person note or the "How to pay with GCash" steps', () => {
     const html = render();
-    expect(html).toContain('take a screenshot of your GCash receipt');
-    expect(html).toContain('We read the reference number for you');
-    expect(html).toContain('Check that the reference number matches your receipt, or type it yourself');
-    expect(html).toContain('The cashier verifies your payment before it counts as paid');
-    expect(html).not.toContain('Copy your GCash reference number');
+    expect(html).not.toContain('How to pay with GCash');
+    expect(html).not.toContain('Or pay in person');
+  });
+
+  it('reports a used reference number in the status box above the field, not under it', () => {
+    context.checkStatus = 'duplicate';
+    const html = render();
+    expect(html.split(REFERENCE_CHECK_MESSAGES.duplicate)).toHaveLength(2);
+    const status = html.indexOf('id="gcash-reference-status"');
+    const message = html.indexOf(REFERENCE_CHECK_MESSAGES.duplicate);
+    expect(status).toBeGreaterThanOrEqual(0);
+    expect(message).toBeGreaterThan(status);
+    expect(message).toBeLessThan(html.indexOf('GCash Reference Number'));
+    expect(html).toContain('aria-describedby="gcash-reference-status gcash-reference-reminder gcash-reference-check gcash-reference-help"');
   });
 
   it('shows the saved receipt in the history, or "No receipt image attached." for a GCash attempt without one', () => {

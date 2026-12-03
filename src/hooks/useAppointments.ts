@@ -158,7 +158,7 @@ export function useAvailableSlots(
       const { data } = await api.get<
         ApiResponse<{
           date: string;
-          slots: { slotCode: SlotCode; time: string; available: boolean; remaining: number; blocked: boolean; customerBooked?: boolean; customerBooking?: CustomerSlotBooking; staffBusy?: StaffBusyReason }[];
+          slots: { slotCode: SlotCode; time: string; available: boolean; remaining: number; blocked: boolean; customerBooked?: boolean; customerBooking?: CustomerSlotBooking; staffBusy?: StaffBusyReason; heldForWaitingBooking?: boolean }[];
           /** With salesStaffId: that staff member's own schedules on the date. */
           staffSchedule?: StaffScheduleEntry[];
         }>

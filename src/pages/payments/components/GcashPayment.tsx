@@ -10,7 +10,6 @@ import { useAuthenticatedUrl, useGetUploadUrl, uploadFileToR2 } from '@/hooks/us
 import { isValidGcashReference, normalizeGcashReference } from '@/lib/gcash-reference';
 import { extractErrorMessage } from '@/lib/utils';
 import {
-  inPersonPaymentNote,
   ONLINE_METHOD_LABELS,
   onlinePaymentMethods,
   paymentMethodLabel,
@@ -27,7 +26,7 @@ function actorName(actor: string | { firstName: string; lastName: string } | nul
 
 /**
  * The customer's payment card for every fee. There is no "cash or GCash" choice: the customer pays
- * online now (GCash, or QR Ph where offered), or pays in person and RMV records it.
+ * online now (GCash, or QR Ph where offered).
  */
 export function GcashPayment({ target, onQrPhCheckout, requireNonRefundableAck = false, nonRefundableNotice }: {
   target: GcashTarget;
@@ -132,20 +131,9 @@ export function GcashPayment({ target, onQrPhCheckout, requireNonRefundableAck =
           {submissionError && <p role="alert" className="text-sm text-destructive">{submissionError}</p>}
           {/* 8. The customer always submits; nothing is sent automatically. */}
           <Button type="submit" disabled={sending || (method === 'gcash' && (!configured || Boolean(receipt.blockReason))) || (requireNonRefundableAck && !nonRefundableAck)} className="h-auto min-h-10 w-full whitespace-normal sm:w-auto">{sending ? (method === 'qrph' ? 'Opening QR Ph…' : 'Submitting…') : method === 'qrph' ? 'Pay with QR Ph' : 'Submit Payment for Verification'}</Button>
-          <p className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">{inPersonPaymentNote(target)}</p>
           </form>}
           </div>}
         </div>
-        {!waiting && !paid && method === 'gcash' && <details className="rounded-xl border p-4 text-sm">
-          <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">How to pay with GCash</summary>
-          <ol className="mt-3 list-decimal space-y-1 pl-5 text-muted-foreground">
-            <li>Open your GCash app and scan the RMV QR code, or send {money(data.amountRequired)} to the GCash number in the payment details.</li>
-            <li>Complete the payment and take a screenshot of your GCash receipt.</li>
-            <li>Come back to this form and upload the screenshot (optional). We read the reference number for you.</li>
-            <li>Check that the reference number matches your receipt, or type it yourself.</li>
-            <li>Tap Submit Payment for Verification. The cashier verifies your payment before it counts as paid.</li>
-          </ol>
-        </details>}
       </CardContent>
     </Card>
     {data.attempts.length > 0 && <Card className="metal-panel rounded-2xl"><CardHeader><CardTitle>Payment Verification History</CardTitle></CardHeader><CardContent className="space-y-4">{data.attempts.map((attempt) => <div key={attempt._id} className="rounded-xl border p-4 space-y-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-semibold">{money(attempt.amountPaid)} · {paymentMethodLabel(attempt.method)}</span><StatusBadge status={attempt.paymentStatus || attempt.status} /></div><p>Submitted: {new Date(attempt.createdAt).toLocaleString('en-PH')}</p>{attempt.referenceNumber && <p className="break-all">Reference: {attempt.referenceNumber}</p>}{attempt.verifiedAt && <p>Verified: {new Date(attempt.verifiedAt).toLocaleString('en-PH')} · Cashier: {actorName(attempt.verifiedBy)}</p>}{attempt.rejectedAt && <p>Rejected: {new Date(attempt.rejectedAt).toLocaleString('en-PH')} · Rejected By: {attempt.rejectionSource === 'system' ? 'System validation' : actorName(attempt.rejectedBy)}</p>}{attempt.duplicateReference && <p className="font-semibold text-destructive">Duplicate reference number - flagged</p>}{(attempt.rejectionReason || attempt.declineReason) && <p>Reason: {attempt.rejectionReason || attempt.declineReason}</p>}{(attempt.method === 'gcash' || attempt.proofKey) && <div className="space-y-1"><p className="text-muted-foreground">GCash receipt</p><SavedReceipt fileKey={attempt.proofKey} label="Your GCash receipt" compact /></div>}</div>)}</CardContent></Card>}

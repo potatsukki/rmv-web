@@ -405,6 +405,8 @@ export interface CustomerQueueStatus {
 export interface Project {
   ocularAppointmentId?: string;
   ocularVisitStatus?: string;
+  /** Payment plan the customer chose (list + detail API); null before a plan is chosen. */
+  paymentType?: 'full' | 'installment' | null;
   /** Public ID (APT-…) of the source consultation; project detail only. */
   appointmentNumber?: string;
   /** Public ID (APT-…) of the ocular visit; project detail only. */

@@ -12,71 +12,80 @@ const render = (rows: Rows, fixedDesignFee = true) => {
   );
   return { html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') };
 };
+/** The markup of one fixed costing row (A. Materials … D. Others). */
+const section = (html: string, label: string) => {
+  const start = html.indexOf(`aria-label="${label}"`);
+  const end = html.indexOf('<section', start + 1);
+  return html.slice(start, end < 0 ? undefined : end);
+};
 
 describe('engineer costing rows editor', () => {
-  it('shows a pre-made item\'s Materials & Design with blank prices and flags them for attention', () => {
+  it('always shows the fixed A. Materials, B. Fabrication, C. Installation and D. Others (rmvcos.xlsx)', () => {
+    const { html, text } = render([fee]);
+    expect(text).toContain('A. Materials 0 ₱0.00 No items yet. + Add item');
+    expect(text).toContain('B. Fabrication 0 ₱0.00 No items yet. + Add item');
+    expect(text).toContain('C. Installation 0 ₱0.00 No items yet. + Add item');
+    expect(text).toContain('D. Others 1 ₱1,000.00');
+    expect(html).toContain('aria-label="Add item to Installation"');
+    // Fixed: no adding, renaming, moving or removing a costing row.
+    expect(text).not.toContain('Add costing row');
+    expect(text).not.toContain('No costing rows yet');
+    expect(html).not.toContain('Untitled costing row');
+    expect(html).not.toContain('Move costing row');
+    expect(html).not.toContain('Remove costing row');
+  });
+
+  it('auto-fills Shop Drawing inside D. Others, not editable and not removable', () => {
+    const { html, text } = render([{ material: '', quantity: '1', amount: '', group: 'Others', unit: '' }, fee]);
+    const others = section(html, 'D. Others');
+    expect(others).toMatch(/<input type="text" readOnly="" aria-label="Description for shop drawing"[^>]*value="Shop Drawing"/);
+    expect(others).toContain('value="lot"');
+    expect(others).toContain('value="1000"');
+    expect(others).toContain('₱1,000.00');
+    expect(others).toContain('placeholder="Enter description"');
+    expect(text).not.toContain('auto-filled from Settings');
+    expect(text).not.toContain('Fixed shop drawing fee');
+    expect(html).not.toContain('aria-label="Remove shop drawing"');
+    // Another item of the project may still drop an older shop drawing line.
+    expect(render([fee], false).html).toContain('aria-label="Remove shop drawing"');
+  });
+
+  it('puts a pre-made item\'s Materials & Design under A. Materials and flags blank prices', () => {
     const rows = [...premadeCostingRows({
       serviceType: ServiceType.RAILINGS,
       selectedDesignTemplateId: 'railings-commercial-stainless-guardrail',
       specifications: { materialsDesign: { tubeMaterial: 'Stainless steel 304 tubular frame', finishType: 'Brushed satin finish' } },
     })!, fee];
     const { html, text } = render(rows);
-    expect(text).not.toContain('Direct Cost = Quantity');
-    expect(html).not.toContain('value="General Requirements"');
-    expect(html).not.toContain('value="Fabrication Works"');
-    expect(html).not.toContain('aria-label="Costing rows"');
-    expect(html).toContain('value="Tube Material: Stainless steel 304 tubular frame"');
-    expect(html).toContain('value="Finish Type: Brushed satin finish"');
+    const materials = section(html, 'A. Materials');
+    expect(materials).toContain('value="Tube Material: Stainless steel 304 tubular frame"');
+    expect(materials).toContain('value="Finish Type: Brushed satin finish"');
     expect(text).toContain('2 rows need attention. Complete the highlighted fields with values greater than zero.');
     expect(html.match(/aria-invalid="true"/g)).toHaveLength(2);
-    // Same columns and lettering as the RMV costing sheet (QA #8, 2026-12-03).
     expect(text).toContain('Description Qty Unit Unit Price Amount');
-    expect(html).toMatch(/>A\.<\/span><input[^>]*value="Materials \(Stainless steel 304 tubular frame, Brushed satin finish\)"/);
     expect(html).toContain('>Select unit</option><option value="pcs">pcs</option>');
     expect(html).toContain('<option value="lin.m.">lin.m.</option>');
     expect(html).toContain('<option value="holes">holes</option>');
-    expect(html).toContain('aria-label="Unit price for item 1 of Materials (Stainless steel 304 tubular frame, Brushed satin finish)"');
-    expect(text).toContain('Shop Drawing Qty: 1 · Fixed shop drawing fee (set in Settings) ₱1,000.00');
-    expect(html).not.toContain('aria-label="Remove shop drawing"');
+    expect(html).toContain('aria-label="Unit price for item 1 of Materials"');
   });
 
-  it('letters each costing row A., B., … and shows an older design fee row as Shop Drawing', () => {
+  it('shows older costing row names under their fixed costing row and an older design fee as Shop Drawing', () => {
     const { html, text } = render([
-      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials', groupId: 'g-1' },
-      { material: 'Welding', quantity: '1', amount: '500', group: 'Labor', groupId: 'g-2' },
+      { material: 'Welding', quantity: '1', amount: '500', group: 'Fabrication Works' },
+      { material: 'Sealant', quantity: '2', amount: '150', group: 'Labor' },
+      { material: 'Anchor drilling', quantity: '4', amount: '80', group: 'Installation Works' },
       { material: 'Design Fee (Layout & Blueprint)', amount: '1000' },
     ]);
-    expect(html).toMatch(/>A\.<\/span><input[^>]*value="Materials"/);
-    expect(html).toMatch(/>B\.<\/span><input[^>]*value="Labor"/);
-    expect(text).toContain('Shop Drawing Qty: 1');
-    expect(text).not.toContain('Design Fee');
+    expect(section(html, 'B. Fabrication')).toContain('value="Welding"');
+    expect(section(html, 'C. Installation')).toContain('value="Anchor drilling"');
+    expect(section(html, 'D. Others')).toContain('value="Sealant"');
+    expect(section(html, 'D. Others')).toContain('value="Shop Drawing"');
+    expect(text).toContain('D. Others 2 ₱1,300.00');
+    expect(html).not.toContain('Design Fee');
   });
 
-  it('shows a new unnamed costing row ready to rename, with its own Add item', () => {
-    const { html, text } = render([{ material: '', quantity: '1', amount: '', group: '', unit: '', groupId: 'g-1' }, fee]);
-    expect(html).toContain('placeholder="Untitled costing row"');
-    expect(html).toContain('data-costing-group-id="g-1"');
-    expect(text).toContain('+ Add item');
-    expect(text).not.toContain('need attention');
-    // One costing row: nothing to arrange.
-    expect(html).not.toContain('Move costing row');
-  });
-
-  it('lets the engineer move costing rows up and down', () => {
-    const { html } = render([
-      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials', groupId: 'g-1' },
-      { material: 'Welding', quantity: '1', amount: '500', group: 'Labor', groupId: 'g-2' },
-      fee,
-    ]);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Move costing row 1 up"/);
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*aria-label="Move costing row 1 down"/);
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*aria-label="Move costing row 2 up"/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Move costing row 2 down"/);
-  });
-
-  it('totals a complete row and shows an empty state when there are no costing rows', () => {
+  it('totals a complete row in its costing row', () => {
     const { text } = render([{ material: 'Base plate', quantity: '4', amount: '250', group: 'Materials', unit: 'pcs' }]);
-    expect(text).toContain('₱1,000.00');
-    expect(render([fee]).text).toContain('No costing rows yet. Click Add costing row to start.');
+    expect(text).toContain('A. Materials 1 ₱1,000.00');
   });
 });

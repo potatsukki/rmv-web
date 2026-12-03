@@ -918,6 +918,8 @@ export function ProjectDetailPage() {
     item: activeProjectItemRecord,
     blueprint,
     initialPaymentVerified: isInitialPaymentVerified(paymentPlan ? [paymentPlan] : []),
+    // The loaded plan wins over project.paymentType (a cache sync may briefly lack it).
+    paymentType: paymentPlan?.stages?.length ? (paymentPlan.isPayInFull ? 'full' : 'installment') : undefined,
   });
   // Payment progress has its own badge next to the project status once a plan exists.
   const paymentWorkflowStatus = paymentPlan?.stages?.length ? resolvePaymentWorkflowStatus([paymentPlan]) : null;

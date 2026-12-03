@@ -56,8 +56,9 @@ describe('project status', () => {
   it.each([
     ['submitted', 'For Review', 'review'],
     ['blueprint', 'For Blueprint & Costing', 'design'],
-    ['approved', 'For Down Payment', 'billing'],
-    ['payment_pending', 'For Down Payment', 'billing'],
+    // No payment plan chosen yet (QA 2026-12-03).
+    ['approved', 'For Payment', 'billing'],
+    ['payment_pending', 'For Payment', 'billing'],
     ['fabrication', 'For Fabrication', 'fabrication'],
     ['completed', 'Completed', 'completed'],
   ])('labels a %s project as %s', (status, label, stage) => {
@@ -107,10 +108,41 @@ describe('project stage after the down payment (QA: For Down Payment while Fully
   });
 
   it('keeps For Down Payment until the first payment is verified, and For Fabrication once fabrication starts', () => {
-    expect(resolveProjectWorkflowStatus({ project: { status: 'payment_pending', contractStatus: 'uploaded' }, initialPaymentVerified: false }))
+    expect(resolveProjectWorkflowStatus({ project: { status: 'payment_pending', contractStatus: 'uploaded', paymentType: 'installment' }, initialPaymentVerified: false }))
       .toMatchObject({ label: 'For Down Payment' });
     expect(resolveProjectWorkflowStatus({ project: { status: 'fabrication', contractStatus: 'uploaded' }, initialPaymentVerified: true }))
       .toMatchObject({ label: 'For Fabrication' });
+  });
+});
+
+describe('payment label follows the chosen plan (QA 2026-12-03: Full Payment showed For Down Payment)', () => {
+  it.each([
+    ['full', 'for_full_payment', 'For Full Payment'],
+    ['installment', 'for_down_payment', 'For Down Payment'],
+    [null, 'for_payment', 'For Payment'],
+    [undefined, 'for_payment', 'For Payment'],
+  ] as const)('a %s plan shows %s', (paymentType, key, label) => {
+    for (const status of ['approved', 'payment_pending']) {
+      expect(resolveProjectWorkflowStatus({ project: { status, contractStatus: 'uploaded', paymentType } }))
+        .toMatchObject({ key, label, tone: 'yellow', stage: 'billing', isTerminal: false });
+    }
+  });
+
+  it('still shows the fabrication team assignment once the full payment is verified', () => {
+    expect(resolveProjectWorkflowStatus({ project: { status: 'payment_pending', paymentType: 'full' }, initialPaymentVerified: true }))
+      .toMatchObject({ key: 'for_fabrication_team' });
+  });
+
+  it('uses the loaded plan over project.paymentType, and project.paymentType when no plan is loaded', () => {
+    const project = { status: 'payment_pending', paymentType: 'installment' as const };
+    expect(resolveProjectWorkflowStatus({ project, paymentType: 'full' })).toMatchObject({ label: 'For Full Payment' });
+    expect(resolveProjectWorkflowStatus({ project, paymentType: undefined })).toMatchObject({ label: 'For Down Payment' });
+  });
+
+  it('keeps every payment label under the Billing filter', () => {
+    for (const paymentType of ['full', 'installment', null] as const) {
+      expect(resolveProjectWorkflowStatus({ project: { status: 'approved', paymentType } }).stage).toBe('billing');
+    }
   });
 });
 

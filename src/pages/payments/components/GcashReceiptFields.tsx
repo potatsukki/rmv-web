@@ -9,6 +9,7 @@ import {
   detectedNumberToOffer,
   GCASH_REFERENCE_INPUT_MAX_LENGTH,
   OCR_STATUS_MESSAGES,
+  RECEIPT_SCREENSHOT_TIP,
   REFERENCE_CHECK_MESSAGES,
   REFERENCE_REVIEW_REMINDER,
 } from './gcash-receipt-form';
@@ -21,12 +22,12 @@ const OCR_TONE = {
   found: 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-100',
   not_found: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100',
   failed: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100',
+  duplicate: 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200',
 } as const;
 
 const CHECK_TONE = {
   checking: 'text-slate-600 dark:text-slate-300',
   available: 'text-emerald-700 dark:text-emerald-300',
-  duplicate: 'text-red-700 dark:text-red-300',
   error: 'text-red-700 dark:text-red-300',
 } as const;
 
@@ -39,6 +40,10 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
   const fileInput = useRef<HTMLInputElement>(null);
   const { state, check } = form;
   const offer = detectedNumberToOffer(state);
+  // A used reference number is reported in the status box above the field, in place of the OCR
+  // message, also when the customer typed it without uploading a receipt (2026-12-03).
+  const duplicate = check.status === 'duplicate';
+  const statusTone = duplicate ? 'duplicate' : state.ocrStatus === 'idle' ? null : state.ocrStatus;
   const chooseFile = () => fileInput.current?.click();
 
   return (
@@ -82,16 +87,16 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
         )}
       </section>
 
-      {/* 3. OCR status */}
-      {state.ocrStatus !== 'idle' && (
-        <div role="status" aria-live="polite" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${OCR_TONE[state.ocrStatus]}`}>
-          {state.ocrStatus === 'processing'
+      {/* 3. OCR status, or "already used" when the reference number was used before */}
+      {statusTone && (
+        <div id="gcash-reference-status" role="status" aria-live="polite" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${OCR_TONE[statusTone]}`}>
+          {statusTone === 'processing'
             ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-            : state.ocrStatus === 'found'
+            : statusTone === 'found'
               ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
           <div className="space-y-2">
-            <p>{OCR_STATUS_MESSAGES[state.ocrStatus]}</p>
+            <p className={duplicate ? 'font-medium' : undefined}>{statusTone === 'duplicate' ? REFERENCE_CHECK_MESSAGES.duplicate : OCR_STATUS_MESSAGES[statusTone]}</p>
             {offer && (
               <p className="flex flex-wrap items-center gap-2">
                 <span>Your typed number was kept. The receipt shows <span className="font-mono font-semibold">{offer}</span>.</span>
@@ -126,22 +131,25 @@ export function GcashReceiptFields({ form, amountLabel }: { form: GcashReceiptFo
           maxLength={GCASH_REFERENCE_INPUT_MAX_LENGTH}
           className="min-w-0 text-base"
           aria-invalid={check.status === 'duplicate' || undefined}
-          aria-describedby="gcash-reference-reminder gcash-reference-check gcash-reference-help"
+          aria-describedby={`${statusTone ? 'gcash-reference-status ' : ''}gcash-reference-reminder gcash-reference-check gcash-reference-help`}
         />
 
-        {/* 5. Persistent review reminder: always shown, separate from the OCR and duplicate messages. */}
-        <p id="gcash-reference-reminder" className="flex items-start gap-2 rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950 dark:border-sky-400/30 dark:bg-sky-500/10 dark:text-sky-100">
+        {/* 5. Persistent review reminder and screenshot tip: always shown, separate from the OCR and duplicate messages. */}
+        <div id="gcash-reference-reminder" className="flex items-start gap-2 rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950 dark:border-sky-400/30 dark:bg-sky-500/10 dark:text-sky-100">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{REFERENCE_REVIEW_REMINDER}</span>
-        </p>
+          <div className="space-y-1">
+            <p>{REFERENCE_REVIEW_REMINDER}</p>
+            <p className="font-medium">{RECEIPT_SCREENSHOT_TIP}</p>
+          </div>
+        </div>
 
-        {/* 6. Duplicate-check status */}
+        {/* 6. Reference check status (a used number is shown in the status box above instead) */}
         <div id="gcash-reference-check" role="status" aria-live="polite" className="min-h-[1.25rem] text-sm">
-          {check.status !== 'idle' && (
+          {check.status !== 'idle' && check.status !== 'duplicate' && (
             <p className={`flex flex-wrap items-center gap-2 font-medium ${CHECK_TONE[check.status]}`}>
               {check.status === 'checking' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {check.status === 'available' && <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-              {(check.status === 'duplicate' || check.status === 'error') && <AlertTriangle className="h-4 w-4" aria-hidden="true" />}
+              {check.status === 'error' && <AlertTriangle className="h-4 w-4" aria-hidden="true" />}
               <span>{REFERENCE_CHECK_MESSAGES[check.status]}</span>
               {check.status === 'error' && <Button type="button" size="sm" variant="outline" onClick={check.retry}>Retry</Button>}
             </p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { staffBusySlotLabel, staffScheduleLine, type StaffBusyReason } from './staff-busy';
+import { HELD_FOR_WAITING_BOOKING_LABEL, staffBusySlotLabel, staffScheduleLine, takenSlotLabel, type StaffBusyReason } from './staff-busy';
 
 // 2026-12-03 (Kendl, Dec 7): a taken time says why instead of only "Staff unavailable".
 const kendl: StaffBusyReason = {
@@ -27,6 +27,19 @@ describe('staffBusySlotLabel', () => {
 
   it('falls back to "Staff unavailable" when an older server gives no reason', () => {
     expect(staffBusySlotLabel(undefined)).toBe('Staff unavailable');
+  });
+});
+
+describe('takenSlotLabel', () => {
+  it('says the time is kept for a customer booking that still needs a sales staff (QA OQ-F1)', () => {
+    expect(takenSlotLabel({ heldForWaitingBooking: true })).toBe(HELD_FOR_WAITING_BOOKING_LABEL);
+  });
+
+  it('keeps the existing order: customer booked, then blocked, then the staff reason', () => {
+    expect(takenSlotLabel({ customerBooked: true, blocked: true, heldForWaitingBooking: true })).toBe('Customer already booked');
+    expect(takenSlotLabel({ blocked: true, heldForWaitingBooking: true })).toBe('Blocked');
+    expect(takenSlotLabel({ staffBusy: kendl })).toBe('Needs 10:45 AM–4:30 PM; busy until 1:00 PM');
+    expect(takenSlotLabel({})).toBe('Staff unavailable');
   });
 });
 

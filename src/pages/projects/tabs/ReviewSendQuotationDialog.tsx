@@ -8,7 +8,7 @@ import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
 import type { BlueprintMaterialCostCache } from '@/lib/blueprint-draft-cache';
 import { costingQuantity, costingRowTotal } from '@/lib/costing-quantity';
 import type { Blueprint } from '@/lib/types';
-import { QuotationDocument, type QuotationDocumentDetails } from './QuotationDocument';
+import { QuotationCostBreakdown } from './QuotationCostBreakdown';
 
 export const REVIEW_SEND_NOTE = 'Sending approves the design and billing. The customer can view the quotation and choose a payment plan, or request a revision before choosing one.';
 export const REVIEW_CHECKBOX_LABEL = 'I reviewed the blueprint, costing and materials.';
@@ -41,18 +41,17 @@ export function previewQuotationFromRows(
 }
 
 /**
- * The engineer's last step (QA #8/#9, 2026-12-03): review the blueprint, design and the quotation
- * exactly as the customer will see it, confirm, then approve and send. The cashier is not involved.
+ * The engineer's last step (QA #8/#9, 2026-12-03): review the blueprint, design and costing (the
+ * customer sees only its total), confirm, then approve and send. The cashier is not involved.
  */
 export function ReviewSendQuotationDialog({
-  open, onOpenChange, onSend, sending, quotation, details, files, costingUnchanged, isDark,
+  open, onOpenChange, onSend, sending, quotation, files, costingUnchanged, isDark,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSend: () => void;
   sending: boolean;
   quotation?: Blueprint['quotation'];
-  details: QuotationDocumentDetails;
   files: Array<{ label: string; name?: string }>;
   /** A blueprint-only revision: the sent costing stays as it is. */
   costingUnchanged?: boolean;
@@ -71,7 +70,7 @@ export function ReviewSendQuotationDialog({
         <DialogHeader>
           <DialogTitle className="text-gray-900 dark:text-slate-100">Review &amp; Send Quotation</DialogTitle>
           <DialogDescription className="text-gray-500 dark:text-slate-400">
-            Check the blueprint, design and quotation below. This is what the customer will see.
+            Check the blueprint, design and costing below. The customer sees the billing summary (items and totals).
           </DialogDescription>
         </DialogHeader>
 
@@ -93,7 +92,7 @@ export function ReviewSendQuotationDialog({
           </p>
         )}
 
-        <QuotationDocument quotation={quotation} details={details} isDark={isDark} />
+        <QuotationCostBreakdown quotation={quotation} isDark={isDark} />
 
         <p className={`text-sm ${muted}`}>{REVIEW_SEND_NOTE}</p>
         <label className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${isDark ? 'border-slate-700 text-slate-200' : 'border-[#d2d2d7] text-[#1d1d1f]'}`}>
@@ -112,7 +111,7 @@ export function ReviewSendQuotationDialog({
           </Button>
           <Button type="button" className={PROCEED_BUTTON_CLASS} disabled={!reviewed || sending} onClick={onSend}>
             {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />}
-            Approve &amp; Send to Customer
+            Complete &amp; Send to Customer
           </Button>
         </DialogFooter>
       </DialogContent>

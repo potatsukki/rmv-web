@@ -1,22 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addCostingGroup,
-  addCostingGroupItem,
+  FIXED_COSTING_SECTIONS,
+  addFixedSectionItem,
   costingAttentionCount,
   costingSummaryFromRows,
   editableCostingRowCount,
+  fixedCostingSectionKey,
+  fixedCostingSectionViews,
   groupCostingRows,
   premadeCostingRows,
-  removeCostingGroup,
-  renameCostingGroup,
-  moveCostingGroup,
   seedNewCostingRows,
+  withFixedCostingSections,
   withoutAutoFilledRows,
   vatIncludedIn,
-  withCostingGroupIds,
 } from './costing-groups';
 import { costingDraftLineItems, costingRowsFromDraft } from './costing-quantity';
-import { withFixedDesignFee } from './design-fee-costing';
 import { getDesignTemplates } from './design-templates';
 import { ServiceType } from './constants';
 
@@ -43,25 +41,6 @@ describe('costing rows (groups)', () => {
     expect(groupCostingRows(rows).map((group) => [group.name, group.indexes])).toEqual([['', [1]]]);
   });
 
-  it('adds a blank, unnamed costing row before the design fee and keeps two unnamed rows apart', () => {
-    const custom = withFixedDesignFee([], 1000);
-    const once = addCostingGroup(custom, 'g-1');
-    expect(once).toEqual([{ material: '', quantity: '1', amount: '', group: '', unit: '', groupId: 'g-1' }, fee]);
-    const twice = addCostingGroup(once, 'g-2');
-    expect(groupCostingRows(twice).map((group) => group.indexes)).toEqual([[0], [1]]);
-    expect(withFixedDesignFee(twice, 1000)).toBe(twice);
-  });
-
-  it('renames, adds items inside, and removes a costing row', () => {
-    let rows = addCostingGroup([fee], 'g-1');
-    rows = renameCostingGroup(rows, groupCostingRows(rows)[0]!, 'Additional Items');
-    rows = addCostingGroupItem(rows, groupCostingRows(rows)[0]!);
-    rows = rows.map((row, index) => (index === 1 ? { ...row, material: 'Sealant', amount: '300' } : row));
-    const [group] = groupCostingRows(rows);
-    expect(group).toMatchObject({ name: 'Additional Items', indexes: [0, 1], subtotal: 300 });
-    expect(removeCostingGroup(rows, group!)).toEqual([fee]);
-  });
-
   it('flags typed rows with no name, quantity below 1 or no unit cost, and ignores blank rows', () => {
     const rows = [
       { material: '', quantity: '1', amount: '', group: 'G' },
@@ -81,6 +60,57 @@ describe('costing rows (groups)', () => {
     expect(vatIncludedIn(1000)).toBe(107.14);
     expect(costingSummaryFromRows([fee])).toMatchObject({ subtotal: 1000, vatIncluded: 107.14, grandTotal: 1000 });
     expect(costingSummaryFromRows([], 1800).grandTotal).toBe(1800);
+  });
+
+  it('puts older costing row names under the fixed Materials, Fabrication, Installation and Others', () => {
+    expect(fixedCostingSectionKey('Materials (SS304, Hairline)')).toBe('materials');
+    expect(fixedCostingSectionKey('material')).toBe('materials');
+    expect(fixedCostingSectionKey('Fabrication Works')).toBe('fabrication');
+    expect(fixedCostingSectionKey('INSTALLATION')).toBe('installation');
+    expect(fixedCostingSectionKey('General Requirements')).toBe('others');
+    expect(fixedCostingSectionKey('Labor')).toBe('others');
+    expect(fixedCostingSectionKey('')).toBe('others');
+    expect(fixedCostingSectionKey(undefined)).toBe('others');
+  });
+
+  it('renames and orders items A–D, drops the hidden placeholder and keeps the fee last', () => {
+    const rows = [
+      { material: '', amount: '' },
+      { material: 'Welding', quantity: '1', amount: '500', group: 'Fabrication Works', groupId: 'g-2' },
+      { material: 'Sealant', quantity: '1', amount: '300', group: 'Labor' },
+      fee,
+      { material: 'Tube', quantity: '2', amount: '100', group: 'Materials (SS304)', unit: 'pcs', groupId: 'g-1' },
+      { material: 'Anchor drilling', quantity: '4', amount: '80', group: 'Installation Works' },
+      { material: 'Gate', amount: '5000' },
+    ];
+    const fixed = withFixedCostingSections(rows);
+    expect(fixed).toEqual([
+      { material: 'Tube', quantity: '2', amount: '100', group: 'Materials', unit: 'pcs' },
+      { material: 'Welding', quantity: '1', amount: '500', group: 'Fabrication' },
+      { material: 'Anchor drilling', quantity: '4', amount: '80', group: 'Installation' },
+      { material: 'Sealant', quantity: '1', amount: '300', group: 'Others' },
+      { material: 'Gate', amount: '5000', group: 'Others' },
+      fee,
+    ]);
+    expect(withFixedCostingSections(fixed)).toBe(fixed);
+    expect(costingSummaryFromRows(fixed)).toEqual(costingSummaryFromRows(rows));
+    expect(fixedCostingSectionViews(fixed).map((view) => [view.name, view.indexes, view.subtotal])).toEqual([
+      ['Materials', [0], 200], ['Fabrication', [1], 500], ['Installation', [2], 320], ['Others', [3, 4], 5300],
+    ]);
+  });
+
+  it('adds an item at the end of its fixed costing row, even when that row is empty', () => {
+    const rows = [
+      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials' },
+      { material: 'Sealant', quantity: '1', amount: '300', group: 'Others' },
+      fee,
+    ];
+    const blank = (group: string) => ({ material: '', quantity: '1', amount: '', group, unit: '' });
+    expect(addFixedSectionItem(rows, 'materials').map((row) => row.material)).toEqual(['Tube', '', 'Sealant', fee.material]);
+    expect(addFixedSectionItem(rows, 'installation')[1]).toEqual(blank('Installation'));
+    expect(addFixedSectionItem(rows, 'others')[2]).toEqual(blank('Others'));
+    expect(addFixedSectionItem([fee], 'fabrication')).toEqual([blank('Fabrication'), fee]);
+    expect(fixedCostingSectionViews([fee]).map((view) => view.indexes)).toEqual([[], [], [], []]);
   });
 
   it('saves the costing row name and unit, but never the client-only id', () => {
@@ -131,20 +161,24 @@ describe('pre-made (portfolio) starting rows', () => {
     expect(rows[materials.indexes[0]!]!.material).toMatch(/^Tube Material: /);
   });
 
-  it('starts a custom item (no portfolio design) with no costing rows', () => {
+  const blankSections = FIXED_COSTING_SECTIONS.map((section) => ({
+    material: '', quantity: '1', amount: '', group: section.name, unit: '',
+  }));
+
+  it('starts a custom item (no portfolio design) with one blank item in each fixed costing row', () => {
     expect(premadeCostingRows({ serviceType: ServiceType.CUSTOM })).toBeNull();
     expect(premadeCostingRows(null)).toBeNull();
     const custom = seedNewCostingRows([{ material: '', amount: '' }], { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(custom)).toEqual([]);
-    expect(custom.at(-1)).toEqual(fee);
+    expect(custom).toEqual([...blankSections, fee]);
   });
 
-  it('starts every new costing with no costing rows (auto-fill is off for now)', () => {
+  it('starts every new costing with blank Materials, Fabrication, Installation and Others (auto-fill is off for now)', () => {
     const seeded = seedNewCostingRows([{ material: '', amount: '' }], railing, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(seeded)).toEqual([]);
-    expect(seeded.at(-1)).toEqual(fee);
+    expect(seeded).toEqual([...blankSections, fee]);
+    expect(withFixedCostingSections(seeded)).toBe(seeded);
+    expect(costingAttentionCount(seeded)).toBe(0);
     const otherItem = seedNewCostingRows([], railing, { firstItem: false, designFee: 1000 });
-    expect(otherItem).toEqual([]);
+    expect(otherItem).toEqual(blankSections);
     const typed = [{ material: 'Gate', amount: '5000' }];
     expect(seedNewCostingRows(typed, railing, { firstItem: true, designFee: 1000 })).toBe(typed);
   });
@@ -158,8 +192,7 @@ describe('pre-made (portfolio) starting rows', () => {
       fee,
     ];
     const cleaned = seedNewCostingRows(draft, railing, { firstItem: true, designFee: 1000 });
-    expect(groupCostingRows(cleaned)).toEqual([]);
-    expect(cleaned.filter((row) => row.material === fee.material)).toEqual([fee]);
+    expect(cleaned).toEqual([...blankSections, fee]);
   });
 
   it('keeps auto-filled rows the engineer changed, and leaves custom items alone', () => {
@@ -182,24 +215,6 @@ describe('pre-made (portfolio) starting rows', () => {
     ]);
     expect(withoutAutoFilledRows(cleaned, railing)).toBe(cleaned);
     expect(seedNewCostingRows(draft, { serviceType: ServiceType.CUSTOM }, { firstItem: true, designFee: 1000 })).toBe(draft);
-  });
-
-  it('moves a whole costing row up or down, keeping the design fee last', () => {
-    const rows = [
-      { material: 'Tube', quantity: '1', amount: '100', group: 'Materials', groupId: 'g-1' },
-      { material: 'Plate', quantity: '1', amount: '50', group: 'Materials', groupId: 'g-1' },
-      { material: 'Welding', quantity: '1', amount: '500', group: 'Labor', groupId: 'g-2' },
-      { material: 'Truck', quantity: '1', amount: '300', group: 'Delivery', groupId: 'g-3' },
-      fee,
-    ];
-    const names = (items: typeof rows) => groupCostingRows(items).map((group) => group.name);
-    const down = moveCostingGroup(rows, 0, 1);
-    expect(names(down)).toEqual(['Labor', 'Materials', 'Delivery']);
-    expect(down.map((row) => row.material)).toEqual(['Welding', 'Tube', 'Plate', 'Truck', fee.material]);
-    expect(names(moveCostingGroup(rows, 2, -1))).toEqual(['Materials', 'Delivery', 'Labor']);
-    expect(moveCostingGroup(rows, 0, -1)).toBe(rows);
-    expect(moveCostingGroup(rows, 2, 1)).toBe(rows);
-    expect(costingSummaryFromRows(down)).toEqual(costingSummaryFromRows(rows));
   });
 
   it('fills a pre-made custom item\'s Material and Finish Preference', () => {
@@ -233,16 +248,4 @@ describe('pre-made (portfolio) starting rows', () => {
     ]);
   });
 
-  it('gives saved rows one client id per costing row so renaming keeps them together', () => {
-    const rows = withCostingGroupIds([
-      { material: 'A', amount: '1', group: '' },
-      { material: 'B', amount: '1', group: '' },
-      { material: 'C', amount: '1', group: 'Fabrication Works' },
-      fee,
-    ]);
-    expect(rows[0]!.groupId).toBe(rows[1]!.groupId);
-    expect(rows[2]!.groupId).not.toBe(rows[0]!.groupId);
-    expect(rows[3]).toBe(fee);
-    expect(withCostingGroupIds(rows)).toBe(rows);
-  });
 });

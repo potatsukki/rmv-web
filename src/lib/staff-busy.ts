@@ -38,6 +38,17 @@ export function staffBusySlotLabel(busy: StaffBusyReason | undefined): string {
   return busy.busyFirst ? `${needs}busy until ${busy.busyUntil}` : `${needs}busy from ${busy.busyFrom}`;
 }
 
+/** The staff is free, but the only staff left is needed by a customer booking with no staff yet (QA OQ-F1). */
+export const HELD_FOR_WAITING_BOOKING_LABEL = 'Kept for a customer booking that needs a sales staff';
+
+/** Why a time in the Schedule Ocular list can't be picked. */
+export function takenSlotLabel(slot: { customerBooked?: boolean; blocked?: boolean; heldForWaitingBooking?: boolean; staffBusy?: StaffBusyReason }): string {
+  if (slot.customerBooked) return 'Customer already booked';
+  if (slot.blocked) return 'Blocked';
+  if (slot.heldForWaitingBooking) return HELD_FOR_WAITING_BOOKING_LABEL;
+  return staffBusySlotLabel(slot.staffBusy);
+}
+
 /** "Ocular visit APT-… at 10:00 AM: busy 8:15 AM–1:00 PM (prep and travel included)". */
 export function staffScheduleLine(entry: StaffScheduleEntry): string {
   const ocular = entry.type === 'ocular';

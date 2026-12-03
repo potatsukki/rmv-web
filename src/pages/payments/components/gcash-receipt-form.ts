@@ -40,6 +40,8 @@ export const REFERENCE_CHECK_MESSAGES: Record<Exclude<ReferenceCheckStatus, 'idl
 };
 
 export const REFERENCE_REVIEW_REMINDER = 'Please make sure this matches the reference number on your GCash receipt. Automatic scanning may read some digits incorrectly. You can edit this field before submitting.';
+// OCR reads app screenshots only; a phone photo of a screen is not read (2026-12-03).
+export const RECEIPT_SCREENSHOT_TIP = 'Tip: Upload a screenshot from your GCash app, not a photo of your screen. Photos can\'t be read.';
 
 export interface ReceiptFormState {
   file: File | null;

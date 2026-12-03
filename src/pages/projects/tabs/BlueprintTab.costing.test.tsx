@@ -66,13 +66,16 @@ beforeEach(() => {
 const engineerApproved = (overrides: Partial<Blueprint> = {}) => blueprint({ costingApproved: true, status: 'approved', ...overrides });
 
 describe('customer Costing tab', () => {
-  it('gives the assigned engineer costing rows with Add costing row and the Costing Summary', () => {
+  it('gives the assigned engineer the fixed costing rows A. Materials … D. Others and the Costing Summary', () => {
     state.role = 'engineer';
     state.blueprint = undefined;
     const result = page();
     expect(result).not.toContain('editable items');
-    expect(result).toContain('Add costing row');
-    expect(result).toContain('No costing rows yet');
+    expect(result).toContain('List the materials, work and fees under A. Materials, B. Fabrication, C. Installation and D. Others. Shop Drawing is auto-filled in D. Others.');
+    expect(result).toContain('A. Materials 0 ₱0.00 No items yet. + Add item B. Fabrication 0 ₱0.00');
+    expect(result).toContain('C. Installation 0 ₱0.00 No items yet. + Add item D. Others');
+    expect(result).not.toContain('Add costing row');
+    expect(result).not.toContain('No costing rows yet');
     expect(result).toContain('Costing Summary Direct cost ₱0.00');
     expect(result).toContain('Grand Total VAT inclusive ₱0.00');
     expect(result).not.toContain('OCM');
@@ -80,17 +83,22 @@ describe('customer Costing tab', () => {
     expect(result).toContain('Work duration weeks 1 week = 7 days.');
   });
 
-  it('shows the engineer-approved quotation like the costing sheet, then Choose Payment Plan with no Approve step (QA #8/#9)', () => {
+  it('shows the customer the billing summary table (items and totals, no quotation header), then Choose Payment Plan with no Approve step (QA #8/#9)', () => {
     state.blueprint = engineerApproved();
     const result = page();
     expect(result).toContain('Your quotation, reviewed and approved by the engineer.');
-    expect(result).toContain('RMV STAINLESS STEEL FABRICATION');
-    expect(result).toContain('Quote No.: RMV-V1');
-    expect(result).toContain('Scope: Project · Estimated completion: 2-3 Weeks');
-    expect(result).toContain('No. Description Qty Unit Unit Price Amount 1 Stainless railing 1 — ₱4,000.00 ₱4,000.00');
-    expect(result).toContain('A. OTHERS 2 Shop Drawing 1 lot ₱1,000.00 ₱1,000.00');
-    expect(result).toContain('Subtotal ₱5,000.00 VAT 12% (included) ₱535.71 TOTAL ₱5,000.00 VAT inclusive');
-    expect(result).toContain('Prepared, reviewed &amp; approved by:');
+    // Billing summary table only (2026-12-03): items and totals, no quotation title/details/signatures.
+    expect(result).toContain('Billing Summary Completed');
+    expect(result).toContain('No. Description Qty Unit Unit Price Amount');
+    expect(result).toContain('Stainless railing 1 — ₱4,000.00 ₱4,000.00');
+    expect(result).toContain('D. OTHERS');
+    expect(result).toContain('Shop Drawing 1 lot ₱1,000.00 ₱1,000.00');
+    expect(result).toContain('TOTAL ₱5,000.00 VAT inclusive');
+    expect(result).not.toContain('Total Amount');
+    expect(result).not.toContain('Costing Summary');
+    expect(result).not.toContain('QUOTATION');
+    expect(result).not.toContain('Quote No.');
+    expect(result).not.toContain('Conforme');
     expect(result).toContain('Design &amp; Billing Approved');
     expect(result).toContain('Choose Payment Plan');
     expect(result).toContain('Request Revision');
@@ -104,7 +112,6 @@ describe('customer Costing tab', () => {
     state.blueprint = engineerApproved();
     state.plan = { _id: 'pp1', createdAt: '2026-12-03T00:00:00Z', stages: [] };
     const result = page();
-    expect(result).toContain('Conforme: — Payment plan chosen Dec 3, 2026');
     expect(result).toContain('Payment Plan Ready');
     expect(result).not.toContain('Request Revision');
     expect(result).not.toContain('Choose Payment Plan');
@@ -124,7 +131,10 @@ describe('customer Costing tab', () => {
     state.blueprint = engineerApproved();
     const result = page();
     expect(result).toContain('Read-only copy for payment verification. The engineer prepares, reviews and approves the quotation.');
-    expect(result).toContain('TOTAL ₱5,000.00');
+    // The cashier keeps the costing breakdown (only the customer sees just the total).
+    expect(result).toContain('Billing Summary Completed');
+    expect(result).toContain('Description Stainless railing Qty 1');
+    expect(result).toContain('Grand Total VAT inclusive ₱5,000.00');
     expect(result).not.toContain('Choose Payment Plan');
     expect(result).not.toContain('Request Revision');
     expect(result).not.toContain('Approve Design');
@@ -139,7 +149,8 @@ describe('customer Costing tab', () => {
     expect(result).not.toContain('Shop Drawing');
   });
 
-  it('includes each approved project item breakdown and preserves the combined total', () => {
+  it.each(['customer', 'cashier'])('shows each approved project item total and the combined total to the %s', (role) => {
+    state.role = role;
     state.items = [
       { _id: 'i1', title: 'Railing project item', serviceType: 'railings' },
       { _id: 'i2', title: 'Gate project item', serviceType: 'gates' },
@@ -149,12 +160,22 @@ describe('customer Costing tab', () => {
       total: 2000, lineItems: [{ label: 'Stainless gate', quantity: 1, materials: 2000, labor: 0, amount: 2000 }],
     } })];
     const result = page();
-    expect(result).toContain('Railing project item');
-    expect(result).toContain('Gate project item');
-    expect(result).toContain('Stainless railing 1 ₱4,000.00');
-    expect(result).toContain('Stainless gate 1 ₱2,000.00');
-    expect(result.match(/Shop Drawing/g)).toHaveLength(1);
+    expect(result).toContain('Railing project item Estimated Completion Time: 2-3 Weeks ₱5,000.00');
+    expect(result).toContain('Gate project item ₱2,000.00');
     expect(result).toContain('Combined Total Billing ₱7,000.00');
+    if (role === 'customer') {
+      // The customer sees each item's billing summary table (2026-12-03).
+      expect(result).toContain('Project Billing Summary');
+      expect(result).toContain('Stainless railing 1 — ₱4,000.00 ₱4,000.00');
+      expect(result).toContain('Stainless gate 1 — ₱2,000.00 ₱2,000.00');
+      expect(result).not.toContain('Costing Summary');
+    } else {
+      expect(result).toContain('Project Billing Summary');
+      expect(result).toContain('Stainless railing Qty 1 Unit — Unit Price ₱4,000.00');
+      expect(result).toContain('Stainless gate Qty 1 Unit — Unit Price ₱2,000.00');
+      // Only the first item has Shop Drawing: its row in D. Others and its summary line.
+      expect(result.match(/Shop Drawing/g)).toHaveLength(2);
+    }
   });
 
   it.each(['admin', 'engineer'])('shows the sent costing rows and summary to %s, view only', (role) => {
@@ -164,10 +185,10 @@ describe('customer Costing tab', () => {
       { label: 'Design Fee (Layout & Blueprint)', quantity: 1, materials: 1000, labor: 0, amount: 1000 },
     ] } });
     const result = page();
-    expect(result).toContain(role === 'admin' ? 'Costing Sheet Approved' : 'Design &amp; Billing Approved Costing Approved');
-    expect(result).toContain('A. MATERIALS (SS304, BRUSHED) 1 Tube Material: SS304 2 length ₱2,000.00 ₱4,000.00');
-    expect(result).toContain('B. OTHERS 2 Shop Drawing 1 lot ₱1,000.00 ₱1,000.00');
-    expect(result).toContain('TOTAL ₱5,000.00 VAT inclusive');
+    expect(result).toContain(role === 'admin' ? 'Costing Sheet Completed' : 'Design &amp; Billing Approved Costing Completed');
+    expect(result).toContain('A. Materials 1 ₱4,000.00 Description Qty Unit Unit Price Amount Description Tube Material: SS304 Qty 2 Unit length Unit Price ₱2,000.00 Amount ₱4,000.00');
+    expect(result).toContain('D. Others 1 ₱1,000.00 Description Qty Unit Unit Price Amount Description Shop Drawing Qty 1 Unit lot');
+    expect(result).toContain('Grand Total VAT inclusive ₱5,000.00');
     expect(result).not.toContain('Pending Review');
     expect(result).not.toContain('Add costing row');
   });

@@ -70,7 +70,7 @@ import {
 import type { Blueprint, BlueprintDraft, DraftDeliveryFee, QuotationComplexity, QuotationInternalCosts } from '@/lib/types';
 import { DeliveryFeeSummary } from './DeliveryFeeSection';
 import { QuotationCostBreakdown } from './QuotationCostBreakdown';
-import { QuotationDocument, quotationDocumentDetails } from './QuotationDocument';
+import { BillingSummaryTable } from './BillingSummaryTable';
 import { ReviewSendQuotationDialog, previewQuotationFromRows } from './ReviewSendQuotationDialog';
 import { CostingGroupsEditor } from './CostingGroupsEditor';
 import { CostingSummary } from './CostingSummary';
@@ -1225,7 +1225,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-[#1d1d1f]'}`}>Project Costing</p>
               <Badge variant="outline" className={isDark ? 'border-sky-300/40 text-sky-200' : 'border-sky-300 text-sky-700'}>Included in Customer Quotation</Badge>
             </div>
-            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>Add a costing row for each part of the work (you can rename it), then list its materials, work and fees. The fixed Shop Drawing line is added automatically. Customers see these costing rows and the summary once the quotation is sent. These amounts are included in the project payment plan.</p>
+            <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-[#6e6e73]'}`}>List the materials, work and fees under A. Materials, B. Fabrication, C. Installation and D. Others. Shop Drawing is auto-filled in D. Others. Customers see the billing summary (items and totals) once the quotation is sent. These amounts are included in the project payment plan.</p>
           </div>
         </div>
         <div className="mt-4">
@@ -1565,7 +1565,7 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                       </div>
                       {blueprint.costingApproved ? (
                         <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700 shadow-none hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/25">
-                          <CheckCircle className="mr-1 h-3 w-3" /> Approved
+                          <CheckCircle className="mr-1 h-3 w-3" /> Completed
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
@@ -1615,8 +1615,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                           ) : null}
                         </div>
                       )}
-                      {/* The quotation exactly as the customer sees it (view only, QA #8). */}
-                      <QuotationDocument quotation={blueprint.quotation} details={quotationDocumentDetails(project, blueprint, { itemLabel: activeProjectItem?.title })} isDark={isDark} />
+                      {/* The costing as sent (view only); the customer sees only its total. */}
+                      <QuotationCostBreakdown quotation={blueprint.quotation} isDark={isDark} />
                     </CardContent>
                   </Card>
                 )}
@@ -1821,11 +1821,6 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
           quotation={isCostingMode
             ? previewQuotationFromRows(quotMaterialCosts, { validityDays: quotValidityDays, estimatedDuration: quotWeeksDuration || quotEstimatedDuration })
             : blueprint?.quotation}
-          details={quotationDocumentDetails(project, blueprint, {
-            itemLabel: activeProjectItem?.title,
-            preview: true,
-            preparedBy: [user?.firstName, user?.lastName].filter(Boolean).join(' ') || undefined,
-          })}
           files={[
             { label: 'Blueprint', name: blueprintFileMeta?.name ?? fileNameFromKey(effectiveBlueprintKey) },
             { label: 'Design', name: effectiveDesignFileMeta?.name ?? fileNameFromKey(effectiveDesignKey) },
@@ -2122,11 +2117,13 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
               <CardHeader className={`${isDark ? 'bg-slate-900/70' : 'bg-[color:var(--color-muted)]/55'} flex flex-row items-center justify-between border-b border-[color:var(--color-border)]/55 px-4 pb-3 sm:rounded-t-xl sm:px-6 dark:border-slate-700`}>
                 <div className="flex items-center gap-2">
                   <Info className={`h-5 w-5 ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-muted-color)]'}`} />
-                  <h3 className={`font-semibold ${isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}`}>{canReviewBlueprint || isCashier ? (allItemsBillingApproved ? 'Project Billing Summary' : 'Billing Summary') : 'Costing Sheet'}</h3>
+                  <h3 className={`font-semibold ${isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}`}>{isCashier || canReviewBlueprint
+                    ? (allItemsBillingApproved ? 'Project Billing Summary' : 'Billing Summary')
+                    : 'Costing Sheet'}</h3>
                 </div>
                 {bp.costingApproved ? (
                   <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700 shadow-none hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/25">
-                    <CheckCircle className="mr-1 h-3 w-3" /> Approved
+                    <CheckCircle className="mr-1 h-3 w-3" /> Completed
                   </Badge>
                 ) : bp.quotationReviewStatus !== 'sent_to_customer' ? (
                   <Badge variant="outline" className="h-5 rounded-full border-sky-400/45 bg-sky-500/10 px-1.5 text-[10px] font-medium tracking-[0.01em] text-sky-200 shadow-none">
@@ -2158,7 +2155,10 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                                 </div>
                                 <p className={`shrink-0 text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>{formatCurrency(getPayableQuotationTotal(item.blueprint))}</p>
                               </div>
-                              <QuotationCostBreakdown quotation={item.blueprint?.quotation} isDark={isDark} />
+                              {/* The cashier keeps the costing template; the customer sees the billing summary table (2026-12-03). */}
+                              {isCashier
+                                ? <QuotationCostBreakdown quotation={item.blueprint?.quotation} isDark={isDark} />
+                                : <BillingSummaryTable quotation={item.blueprint?.quotation} isDark={isDark} />}
                             </div>
                           ))}
                         </div>
@@ -2180,14 +2180,13 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                               ? 'Your quotation, reviewed and approved by the engineer.'
                               : 'Your quotation from the engineer. Approve it, or request a revision.'}
                         </p>
-                        <QuotationDocument
-                          quotation={bp.quotation}
-                          details={quotationDocumentDetails(project, bp, {
-                            itemLabel: activeProjectItem?.title,
-                            conformeNote: paymentPlan?.createdAt ? `Payment plan chosen ${format(new Date(paymentPlan.createdAt), 'MMM d, yyyy')}` : undefined,
-                          })}
-                          isDark={isDark}
-                        />
+                        {isCashier ? (
+                          /* Same template as the engineer's costing form, read only (2026-12-03). */
+                          <QuotationCostBreakdown quotation={bp.quotation} isDark={isDark} />
+                        ) : (
+                          /* The customer sees the billing summary: items and totals, no quotation header (2026-12-03). */
+                          <BillingSummaryTable quotation={bp.quotation} isDark={isDark} />
+                        )}
                       </div>
                     )}
                   </div>
@@ -2205,8 +2204,8 @@ export function BlueprintTab({ projectId, projectItemId, mode = 'blueprint' }: B
                         This costing package uses the quotation details entered by engineering. No separate costing file was uploaded.
                       </p>
                     )}
-                    {/* The quotation the customer sees (view only, QA #8). */}
-                    <QuotationDocument quotation={bp.quotation} details={quotationDocumentDetails(project, bp, { itemLabel: activeProjectItem?.title })} isDark={isDark} />
+                    {/* The costing the customer sees (view only). */}
+                    <QuotationCostBreakdown quotation={bp.quotation} isDark={isDark} />
                   </div>
                 ) : (
                   <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>

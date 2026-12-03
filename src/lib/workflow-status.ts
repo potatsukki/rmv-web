@@ -215,15 +215,18 @@ export function resolveOcularVisitStatus(appointment: AppointmentWorkflowInput):
 
 /**
  * Project progress from the project status alone; payment progress is shown separately by
- * resolvePaymentWorkflowStatus. For Ocular, For Review, For Blueprint & Costing, For Down Payment,
- * For Fabrication (down payment verified and a team assigned), then Completed.
+ * resolvePaymentWorkflowStatus. For Ocular, For Review, For Blueprint & Costing, then the payment
+ * the customer owes (For Payment before a plan is chosen, For Full Payment or For Down Payment),
+ * For Fabrication (first payment verified and a team assigned), then Completed.
  */
 export function resolveProjectWorkflowStatus(input: {
-  project?: Pick<Project, 'status' | 'contractStatus' | 'items' | 'ocularAppointmentId' | 'ocularVisitStatus'> | null;
+  project?: Pick<Project, 'status' | 'contractStatus' | 'items' | 'ocularAppointmentId' | 'ocularVisitStatus' | 'paymentType'> | null;
   item?: Pick<ProjectItem, 'status'> | null;
   blueprint?: Pick<Blueprint, 'status'> | null;
   /** Down payment (or full payment) verified; pass it where the payment plan is loaded. */
   initialPaymentVerified?: boolean;
+  /** The chosen plan, where the payment plan is loaded; defaults to project.paymentType. */
+  paymentType?: Project['paymentType'];
 }): WorkflowStatus {
   const projectStatus = String(input.item?.status || input.project?.status || '');
   const itemStatuses = input.project?.items?.map((item) => String(item.status)) || [];
@@ -254,7 +257,15 @@ export function resolveProjectWorkflowStatus(input: {
     if (input.initialPaymentVerified) {
       return { key: 'for_fabrication_team', label: 'For Fabrication Team Assignment', tone: 'cyan', stage: 'billing', isTerminal: false };
     }
-    return { key: 'for_down_payment', label: 'For Down Payment', tone: 'yellow', stage: 'billing', isTerminal: false };
+    // QA 2026-12-03: the label follows the plan the customer chose.
+    const paymentType = input.paymentType ?? input.project?.paymentType;
+    if (paymentType === 'full') {
+      return { key: 'for_full_payment', label: 'For Full Payment', tone: 'yellow', stage: 'billing', isTerminal: false };
+    }
+    if (paymentType === 'installment') {
+      return { key: 'for_down_payment', label: 'For Down Payment', tone: 'yellow', stage: 'billing', isTerminal: false };
+    }
+    return { key: 'for_payment', label: 'For Payment', tone: 'yellow', stage: 'billing', isTerminal: false };
   }
 
   if (input.blueprint?.status === 'revision_requested') {
