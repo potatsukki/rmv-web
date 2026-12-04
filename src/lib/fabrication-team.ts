@@ -1,8 +1,9 @@
 import { ProjectStatus } from '@/lib/constants';
 import type { Project } from '@/lib/types';
 
-// Panel note 2026-11-27: the system assigns the lead (a free fabricator, otherwise the one whose
-// project has the earliest eligible deadline or reached Quality Check), the lead adds assistants, and the engineer / admin can change it.
+// Panel note 2026-11-27: the system assigns the lead (a free fabricator, otherwise one whose project
+// has every item at Quality Check, furthest along first; lifecycle only since 2026-12-04, no due
+// date), the lead adds assistants, and the engineer / admin can change it.
 
 type TeamProject = Pick<Project, 'status' | 'fabricationLeadId' | 'fabricationAssistantIds' | 'fabricationAutoAssignedAt'>;
 type PersonRef = string | { _id: string; firstName?: string; lastName?: string } | null | undefined;
@@ -44,8 +45,8 @@ export function canChangeFabricationTeam(
 /** The assign card's text while the project has no lead yet (the paid card's title says "Waiting for a fabricator"). */
 export function fabricationTeamWaitingText(paymentVerified: boolean) {
   return paymentVerified
-    ? 'This project is in line for the next fabricator. Every fabricator is away or already has a paid project next, so the system assigns a lead as soon as one is free or has no next project: a free fabricator first, otherwise the busy one whose current project has the nearest deadline. You can also choose the team now, even a busy lead: the project then waits for them.'
-    : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise it is reserved for the busy fabricator whose current project has the nearest deadline (it starts on that deadline or at Quality Check). To have a specific fabricator build it, reserve them now, even if they are busy: the project waits for the payment and becomes their next project.';
+    ? 'This project is in line for the next fabricator. Every fabricator is away or already has a paid project next, so the system assigns a lead as soon as one is free or has no next project: a free fabricator first, otherwise the assigned fabricator whose current project is furthest along. You can also choose the team now, even a busy lead: the project then waits for them.'
+    : 'A lead is assigned automatically once the required downpayment or full payment is verified: a free fabricator first, otherwise it is reserved for the assigned fabricator whose current project is furthest along (it starts once every item of that project reaches Quality Check). To have a specific fabricator build it, reserve them now, even if they are busy: the project waits for the payment and becomes their next project.';
 }
 
 // QA 2026-11-30 (Gene): "pila + ipakita ang posisyon", and a team chosen before the start is a
@@ -58,19 +59,17 @@ export interface QueueProjectInfo {
   currentStage: string | null;
   stageIndex: number;
   stageCount: number;
+  /** All items together; 100 only when every item is Done. */
+  progressPercent?: number;
   estimatedCompletionDate: string | null;
 }
 
 const stageText = (stage: string) => stage.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
-const dayText = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(new Date(value));
-
-/** "PRJ-2026-00001, Finishing 5/8, target Dec 3" (parts left out when unknown). */
+/** "PRJ-2026-00001, Welding (stage 3 of 8), 38% complete" (lifecycle only; parts left out when unknown). */
 export function queueProjectText(project: QueueProjectInfo) {
   const parts = [project.projectNumber || project.title || 'their current project'];
-  if (project.currentStage && project.stageCount) parts.push(`${stageText(project.currentStage)} ${project.stageIndex}/${project.stageCount}`);
-  if (project.estimatedCompletionDate && Number.isFinite(Date.parse(project.estimatedCompletionDate))) {
-    parts.push(`target ${dayText(project.estimatedCompletionDate)}`);
-  }
+  if (project.currentStage && project.stageCount) parts.push(`${stageText(project.currentStage)} (stage ${project.stageIndex} of ${project.stageCount})`);
+  if (typeof project.progressPercent === 'number') parts.push(`${project.progressPercent}% complete`);
   return parts.join(', ');
 }
 
@@ -104,12 +103,12 @@ export function reservationStatusText(queue: {
     : '';
   if (!queue.paid) {
     return `On hold — waiting for the downpayment or full payment.${queue.blocking
-      ? ` Then it waits for ${queue.lead.name}'s ${queueProjectText(queue.blocking)} to reach its target completion date or reach Quality Check.`
+      ? ` Then it waits until every item of ${queue.lead.name}'s current project reaches Quality Check (${queueProjectText(queue.blocking)}).`
       : ''}${away}`;
   }
   if (!queue.blocking) return `Paid — starting with ${queue.lead.name} now.${away}`;
   const place = queue.position ? ` · #${queue.position} of ${queue.lead.name}'s next projects` : '';
-  return `Paid — starts when ${queue.lead.name}'s ${queueProjectText(queue.blocking)} reaches its target completion date or reaches Quality Check${place}.${away}`;
+  return `Paid — starts when every item of ${queue.lead.name}'s current project reaches Quality Check (${queueProjectText(queue.blocking)})${place}.${away}`;
 }
 
 /**
@@ -120,10 +119,10 @@ export function fabricationOnHoldNotice(options: { started: boolean; paid: boole
   const { started, paid, leadName, leadBusyOn } = options;
   if (started || !leadName) return null;
   if (!paid && leadBusyOn) {
-    return `On hold until the downpayment or full payment is verified and ${leadName}'s ${leadBusyOn} reaches its target completion date or reaches Quality Check. This project is reserved as their next one.`;
+    return `On hold until the downpayment or full payment is verified and every item of ${leadName}'s ${leadBusyOn} reaches Quality Check. This project is reserved as their next one.`;
   }
   if (!paid) return `On hold until the downpayment or full payment is verified. Then it starts with ${leadName}.`;
-  if (leadBusyOn) return `${leadName} is on ${leadBusyOn} in the workshop. This project waits for them and starts when ${leadBusyOn} reaches its target completion date or reaches Quality Check.`;
+  if (leadBusyOn) return `${leadName} is on ${leadBusyOn} in the workshop. This project waits for them and starts when every item of ${leadBusyOn} reaches Quality Check.`;
   return null;
 }
 
@@ -131,7 +130,7 @@ export function fabricationOnHoldNotice(options: { started: boolean; paid: boole
 export function leadReservationText(options: { paid: boolean; busyOn: string | null }) {
   if (!options.paid) return 'Reserved for you. It waits for the customer\'s downpayment or full payment.';
   return options.busyOn
-    ? `Reserved for you and paid: it is your next project and starts automatically when ${options.busyOn} reaches its target completion date or reaches Quality Check.`
+    ? `Reserved for you and paid: it is your next project and starts automatically when every item of ${options.busyOn} reaches Quality Check.`
     : 'Reserved for you and paid: it starts now.';
 }
 

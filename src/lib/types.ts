@@ -75,6 +75,16 @@ export type FabricationWorkloadStatus = 'available' | 'busy' | 'on_leave' | 'una
 /** Workshop load from lead / assistant work: free, finishing (all at Quality Check or later) or busy. */
 export type FabricationTeamStatus = 'free' | 'finishing' | 'busy';
 
+/** One item's place in the fabrication lifecycle (picker stepper). */
+export interface FabricationWorkloadTrack {
+  itemId: string | null;
+  title: string | null;
+  currentStage: string | null;
+  stageIndex: number;
+  stageCount: number;
+  progressPercent?: number;
+}
+
 /** One fabrication staff member and the projects they are currently on (engineer's and lead's pickers). */
 export interface FabricationStaffWorkload {
   _id: string;
@@ -88,22 +98,29 @@ export interface FabricationStaffWorkload {
     projectNumber?: string;
     title: string;
     status: string;
+    deliveryType?: string | null;
     roles: Array<'lead' | 'assistant' | 'delivery_crew'>;
     /** Stage of the project's slowest part. */
     currentStage?: string | null;
     stageIndex?: number;
     stageCount?: number;
     progressPercent?: number;
-    /** Engineer's target completion date reached OR every part reached Quality Check. */
+    /** All items together (each stage reached / stage count); 100 only when every item is Done. */
+    averagePercent?: number;
+    /** One lifecycle per item (or one project-level track when it has no items). */
+    tracks?: FabricationWorkloadTrack[];
+    /** Every item reached Quality Check or later (lifecycle only, 2026-12-04; no due date). */
     nearCompletion?: boolean;
     estimatedCompletionDate?: string | null;
-    freeFrom?: string | null;
   }>;
   /** When their lead / assistant projects are expected to finish (null if unknown or none). */
   freeAt?: string | null;
   lowestProgressPercent?: number;
   hasTeamProject?: boolean;
   teamStatus?: FabricationTeamStatus;
+  /** The one lead / assistant project they are on now (one at a time), and how far it is overall. */
+  currentProjectId?: string | null;
+  progressPercent?: number | null;
   /** Upcoming delivery / installation days (YYYY-MM-DD) this person is on the crew for. */
   deliveryDates?: Array<{ projectId: string; projectNumber?: string; date: string }>;
   /**
@@ -122,6 +139,8 @@ export interface FabricationQueueProject {
   currentStage: string | null;
   stageIndex: number;
   stageCount: number;
+  /** All items together; 100 only when every item is Done. */
+  progressPercent?: number;
   estimatedCompletionDate: string | null;
 }
 

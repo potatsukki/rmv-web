@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  FabricationStaffPicker, busyElsewhereLabel, crewBusyReason, deliveryConflict, effectiveWorkload, fabricatorRecommendation, latestTargetFinish,
-  projectProgressLabel, reservationInfo, reservedProjectsLabel, sortForSchedule, targetFinishLabel, teamConflict, workloadWarnings,
+  FabricationStaffPicker, STATUS_LABEL, busyElsewhereLabel, crewBusyReason, currentTeamProject, deliveryConflict, effectiveWorkload,
+  fabricatorRecommendation, latestTargetFinish, projectPercent, projectTracks, reservationInfo, reservedProjectsLabel, sortForSchedule,
+  targetFinishLabel, teamConflict, teamDisplayStatus, teamPickerSections, trackStageName, workloadWarnings,
 } from './FabricationStaffPicker';
 import type { FabricationStaffWorkload } from '@/lib/types';
 
@@ -39,7 +40,7 @@ describe('installation schedule list', () => {
   });
 
   // QA 2026-12-03: "not clickable dapat ang mga busy".
-  it('blocks Busy crew in the installation list; Available and Finishing soon stay pickable', () => {
+  it('blocks Assigned crew in the installation list; Available and Eligible for assignment stay pickable', () => {
     const free = member({ _id: 'free', firstName: 'Ana', lastName: 'Reyes' });
     const finishing = member({ _id: 'finishing', activeProjects: [{ ...projectA, nearCompletion: true }] });
     expect(crewBusyReason(staff[0])).toBe('Busy on PRJ-2026-00001');
@@ -58,15 +59,21 @@ describe('installation schedule list', () => {
     const freeRow = rows.find((row) => row.includes('Ana Reyes'))!;
     expect(busyRow).toContain('disabled=""');
     expect(busyRow).toContain('Busy on PRJ-2026-00001');
+    // QA 2026-12-04: only the pill words change in the installation list.
+    expect(busyRow).toContain('>Assigned<');
     expect(freeRow).not.toContain('disabled=""');
   });
 
-  it('preserves the server order and existing labels in the default team view', () => {
+  it('shows the lifecycle, never the target date, in the default team view', () => {
     const html = renderToStaticMarkup(createElement(FabricationStaffPicker, {
       staff, ariaLabel: 'Fabrication team',
     }));
+    // Both still in the workshop: furthest along first (Welding 38%, then not started).
     expect(html.indexOf('Jose Valdez')).toBeLessThan(html.indexOf('Alie Tyson'));
-    expect(html).toContain('finishes ~Mar 30');
+    expect(html).toContain('Not yet eligible · every item must reach Quality Check · 2');
+    expect(html).toContain('Welding</span> · stage 3 of 8');
+    expect(html).not.toContain('finishes ~');
+    expect(html).not.toContain('Mar 30');
     expect(html).not.toContain('Target finish:');
   });
 
@@ -153,7 +160,7 @@ describe('effectiveWorkload', () => {
     expect(effectiveWorkload(member({ workloadStatus: 'on_leave' })).status).toBe('on_leave');
   });
 
-  it('is finishing soon when every other team project reached Quality Check', () => {
+  it('is eligible (finishing) when every other team project reached Quality Check', () => {
     const atQc = { ...projectA, nearCompletion: true };
     const crewOnly = { _id: 'project-c', projectNumber: 'PRJ-2026-00003', title: 'Fence', status: 'fabrication', roles: ['delivery_crew' as const] };
     expect(effectiveWorkload(member({ workloadStatus: 'busy', activeProjects: [atQc, crewOnly] }), 'project-x').status).toBe('finishing');
@@ -164,18 +171,24 @@ describe('effectiveWorkload', () => {
 });
 
 describe('teamConflict (one project in the workshop per fabricator)', () => {
-  it('uses the engineer target completion date and leaves date-qualified staff pickable', () => {
-    const project = { ...projectA, estimatedCompletionDate: '2026-03-30T00:00:00+08:00', nearCompletion: false };
-    expect(teamConflict(member({ activeProjects: [project] }), 'other'))
-      .toBe('On PRJ-2026-00001 (Lead) until its target completion date (Mar 30) or Quality Check');
+  // QA 2026-12-04 (Jose Valdez: Welding 3/8, target Mar 30 already passed): lifecycle only.
+  it('ignores the target completion date: still in Welding stays locked until Quality Check', () => {
+    const project = {
+      ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8,
+      estimatedCompletionDate: '2026-03-30T00:00:00+08:00', nearCompletion: false,
+    };
+    const jose = member({ workloadStatus: 'busy', activeProjects: [project] });
+    expect(teamConflict(jose, 'other')).toBe('Still in Welding · can be assigned once it reaches Quality Check');
+    expect(teamDisplayStatus(jose, 'other')).toBe('busy');
+    expect(fabricatorRecommendation([jose], 'other')).toBeNull();
     expect(teamConflict(member({ activeProjects: [{ ...project, nearCompletion: true }] }), 'other')).toBeNull();
   });
 
   const crewOnly = { _id: 'project-c', projectNumber: 'PRJ-2026-00003', title: 'Fence', status: 'fabrication', roles: ['delivery_crew' as const] };
 
-  it('blocks a lead or assistant of another project still in the workshop, naming it', () => {
-    expect(teamConflict(member({ activeProjects: [projectA] }), 'project-x')).toBe('On PRJ-2026-00001 (Lead) until Quality Check (no deadline set)');
-    expect(teamConflict(member({ activeProjects: [projectB] }), 'project-x')).toBe('On PRJ-2026-00002 (Assistant) until Quality Check (no deadline set)');
+  it('blocks a lead or assistant of another project still in the workshop', () => {
+    expect(teamConflict(member({ activeProjects: [projectA] }), 'project-x')).toBe('Not started yet · can be assigned once it reaches Quality Check');
+    expect(teamConflict(member({ activeProjects: [projectB] }), 'project-x')).toBe('Not started yet · can be assigned once it reaches Quality Check');
   });
 
   it('does not block for this project, a project at Quality Check or later, or delivery crew duty elsewhere', () => {
@@ -191,7 +204,7 @@ describe('teamConflict (one project in the workshop per fabricator)', () => {
     expect(teamConflict(member({ activeProjects: [oldAtQc, next] }), 'project-a')).toBeNull();
     // Only delivery crew on this project does not count as being on its team.
     const crewHere = { ...projectA, roles: ['delivery_crew' as const] };
-    expect(teamConflict(member({ activeProjects: [crewHere, next] }), 'project-a')).toBe('On PRJ-2026-00009 (Lead) until Quality Check (no deadline set)');
+    expect(teamConflict(member({ activeProjects: [crewHere, next] }), 'project-a')).toBe('Not started yet · can be assigned once it reaches Quality Check');
   });
 
   it('never recommends a current member who is busy in the workshop elsewhere', () => {
@@ -218,29 +231,27 @@ describe('deliveryConflict (a delivery takes the whole day)', () => {
   });
 });
 
-describe('nearest to completion', () => {
+describe('recommendation (QA 2026-12-04: "Recommended" only for someone available)', () => {
   const atQualityCheck = {
     ...projectA, currentStage: 'quality_check', stageIndex: 6, stageCount: 8, progressPercent: 75, nearCompletion: true,
     estimatedCompletionDate: '2026-11-22T09:00:00.000Z',
   };
   const atWelding = { ...projectA, _id: 'project-w', projectNumber: 'PRJ-2026-00009', currentStage: 'welding', stageIndex: 3, stageCount: 8, nearCompletion: false };
 
-  it('shows the stage and target finish of a busy fabricator', () => {
-    expect(projectProgressLabel(atQualityCheck)).toBe('PRJ-2026-00001 (Lead) · Quality Check 6/8 · finishes ~Nov 22');
-    expect(projectProgressLabel(projectB)).toBe('PRJ-2026-00002 (Assistant) · waiting for payment');
-  });
-
-  it('recommends someone free now, otherwise the one nearest completion', () => {
-    const nearest = member({ _id: 'nearest', workloadStatus: 'busy', activeProjects: [atQualityCheck] });
+  it('recommends someone free now, and no badge for anyone else (no Nearest completion / deadline / Highest progress)', () => {
+    const eligible = member({ _id: 'eligible', workloadStatus: 'busy', activeProjects: [atQualityCheck] });
     const welding = member({ _id: 'welding', workloadStatus: 'busy', activeProjects: [atWelding] });
     const free = member({ _id: 'free' });
     const away = member({ _id: 'away', workloadStatus: 'on_leave' });
 
-    expect(fabricatorRecommendation([free, nearest, welding], 'project-x')).toEqual({ id: 'free', label: 'Recommended' });
-    // The server lists the ones whose project reached Quality Check first, nearest completion first.
-    expect(fabricatorRecommendation([nearest, welding, away], 'project-x')).toEqual({ id: 'nearest', label: 'Nearest completion' });
-    expect(fabricatorRecommendation([free, nearest], 'project-x', ['free'])).toEqual({ id: 'nearest', label: 'Nearest completion' });
+    expect(fabricatorRecommendation([free, eligible, welding], 'project-x')).toEqual({ id: 'free', label: 'Recommended' });
+    expect(fabricatorRecommendation([eligible, welding, away], 'project-x')).toBeNull();
+    expect(fabricatorRecommendation([free, eligible], 'project-x', ['free'])).toBeNull();
     expect(fabricatorRecommendation([away], 'project-x')).toBeNull();
+    const html = renderToStaticMarkup(createElement(FabricationStaffPicker, {
+      staff: [eligible, welding], ariaLabel: 'Lead', recommendation: fabricatorRecommendation([eligible, welding], 'project-x'),
+    }));
+    for (const badge of ['Nearest completion', 'Nearest deadline', 'Highest progress', 'Recommended']) expect(html).not.toContain(badge);
   });
 
   it('never puts the badge on a row that cannot be picked', () => {
@@ -249,6 +260,159 @@ describe('nearest to completion', () => {
     expect(fabricatorRecommendation([welding, waitingForPayment], 'project-x')).toBeNull();
     // The team being changed does not count against its own members.
     expect(fabricatorRecommendation([welding], 'project-w')).toEqual({ id: 'welding', label: 'Recommended' });
+  });
+});
+
+// QA 2026-12-04: lifecycle only, one project at a time, one % per person, a stepper per item.
+describe('team picker lifecycle rows', () => {
+  const shop = { status: 'fabrication', deliveryType: 'shop_fabricated' };
+  const track = (title: string | null, currentStage: string, stageIndex: number, stageCount = 8) => ({ itemId: title, title, currentStage, stageIndex, stageCount });
+  const twoItems = (gate: ReturnType<typeof track>) => ({
+    ...projectA, ...shop, roles: ['lead' as const], currentStage: gate.currentStage, stageIndex: gate.stageIndex, stageCount: 8,
+    tracks: [track('Railings', 'quality_check', 6), gate],
+    nearCompletion: gate.stageIndex >= 6,
+  });
+
+  it('labels the statuses formally, never with a lifecycle stage', () => {
+    expect(STATUS_LABEL.finishing).toBe('Eligible for assignment');
+    expect(STATUS_LABEL.busy).toBe('Assigned');
+    expect(STATUS_LABEL.available).toBe('Available');
+  });
+
+  it('needs EVERY item at Quality Check ("parehas na stage 6"): one % covers all items', () => {
+    const mark = member({ _id: 'mark', firstName: 'Mark', lastName: 'Lim', workloadStatus: 'busy', activeProjects: [twoItems(track('Gate', 'welding', 3))] });
+    expect(teamDisplayStatus(mark, 'project-x')).toBe('busy');
+    expect(teamConflict(mark, 'project-x')).toBe('Gate still in Welding · can be assigned once it reaches Quality Check');
+    expect(projectPercent(currentTeamProject(mark, 'project-x')!)).toBe(56);
+
+    const both = member({ _id: 'both', workloadStatus: 'busy', activeProjects: [twoItems(track('Gate', 'quality_check', 6))] });
+    expect(teamDisplayStatus(both, 'project-x')).toBe('finishing');
+    expect(teamConflict(both, 'project-x')).toBeNull();
+    expect(projectPercent(currentTeamProject(both, 'project-x')!)).toBe(75);
+
+    const doneBoth = { ...twoItems(track('Gate', 'done', 8)), tracks: [track('Railings', 'done', 8), track('Gate', 'done', 8)] };
+    expect(projectPercent(doneBoth)).toBe(100);
+    // The server's own % wins when it sends one.
+    expect(projectPercent({ ...doneBoth, averagePercent: 88 })).toBe(88);
+  });
+
+  it('names how many items still hold the project, or that it has not started', () => {
+    const notYet = { ...twoItems(track('Gate', 'welding', 3)), tracks: [track('Railings', 'cutting', 2), track('Gate', 'welding', 3)] };
+    expect(teamConflict(member({ activeProjects: [notYet] }), 'project-x')).toBe('2 items not yet at Quality Check · can be assigned once every item reaches Quality Check');
+    const fresh = { ...notYet, tracks: [track('Railings', 'material_prep', 0), track('Gate', 'material_prep', 0)] };
+    expect(teamConflict(member({ activeProjects: [fresh] }), 'project-x')).toBe('Not started yet · can be assigned once every item reaches Quality Check');
+  });
+
+  it('reads the on-site lifecycle: Quality Check is stage 4 of 6', () => {
+    const onSite = { ...projectA, status: 'fabrication', deliveryType: 'on_site_installation', tracks: [track(null, 'quality_check', 4, 6)], nearCompletion: true };
+    expect(trackStageName(projectTracks(onSite)[0]!, 'on_site_installation')).toBe('Quality Check');
+    expect(trackStageName(track(null, 'fabrication', 1, 6), 'on_site_installation')).toBe('Preparing Materials');
+    expect(teamDisplayStatus(member({ activeProjects: [onSite] }), 'project-x')).toBe('finishing');
+    expect(teamConflict(member({ activeProjects: [{ ...onSite, tracks: [track(null, 'finishing', 3, 6)], nearCompletion: false }] }), 'project-x'))
+      .toBe('Still in Finishing · can be assigned once it reaches Quality Check');
+  });
+
+  it('reads an older server (no tracks) as one track from the slowest stage', () => {
+    expect(projectTracks({ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 }))
+      .toEqual([{ itemId: null, title: null, currentStage: 'welding', stageIndex: 3, stageCount: 8 }]);
+    expect(projectPercent({ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 })).toBe(38);
+  });
+
+  it('shows Lead / Assistant, one %, and a stepper per item (titles only with 2+ items)', () => {
+    const mark = member({ _id: 'mark', firstName: 'Mark', lastName: 'Lim', workloadStatus: 'busy', activeProjects: [twoItems(track('Gate', 'welding', 3))] });
+    const alec = member({
+      _id: 'alec', firstName: 'Alec', lastName: 'Cruz', workloadStatus: 'busy',
+      activeProjects: [{ ...projectB, ...shop, roles: ['assistant' as const], tracks: [track('Sink', 'quality_check', 6)], nearCompletion: true }],
+    });
+    const html = renderToStaticMarkup(createElement(FabricationStaffPicker, {
+      staff: [mark, alec], ariaLabel: 'Lead', mode: 'single', onToggle: () => {}, currentProjectId: 'project-x',
+      getBlockedReason: (row: FabricationStaffWorkload) => teamConflict(row, 'project-x'),
+    }));
+    const rows = html.split('<button').slice(1);
+    const markRow = rows.find((row) => row.includes('Mark Lim'))!;
+    const alecRow = rows.find((row) => row.includes('Alec Cruz'))!;
+
+    expect(markRow).toContain('>Lead<');
+    expect(markRow).toContain('56% complete');
+    expect(markRow).toContain('>Railings<');
+    expect(markRow).toContain('>Gate<');
+    expect(markRow).toContain('data-stepper="6/8"');
+    expect(markRow).toContain('data-stepper="3/8"');
+    expect(markRow).toContain('Quality Check</span> · stage 6 of 8');
+    expect(markRow).toContain('Welding</span> · stage 3 of 8');
+    // Filled segments = stages reached (6 + 3), amber while locked.
+    expect(markRow.match(/sm:w-3 bg-amber-500/g)).toHaveLength(9);
+    expect(markRow).toContain('Gate still in Welding · can be assigned once it reaches Quality Check');
+    expect(markRow).toContain('disabled=""');
+    expect(markRow).toContain('>Assigned<');
+
+    expect(alecRow).toContain('>Assistant<');
+    expect(alecRow).toContain('75% complete');
+    expect(alecRow).not.toContain('>Sink<'); // one item: no title column
+    expect(alecRow.match(/sm:w-3 bg-emerald-500/g)).toHaveLength(6);
+    expect(alecRow).toContain('>Eligible for assignment<');
+    expect(alecRow).not.toContain('disabled=""');
+
+    expect(html).not.toContain('items at Quality Check or later');
+    expect(html).not.toContain('next:');
+  });
+
+  it('shows a free fabricator as Available + Recommended with no stepper, and older projects in one line', () => {
+    const paolo = member({ _id: 'paolo', firstName: 'Paolo', lastName: 'Santos' });
+    const crewOnly = member({
+      _id: 'crew', firstName: 'Rey', lastName: 'Dela Cruz', workloadStatus: 'busy',
+      activeProjects: [{ _id: 'project-c', projectNumber: 'PRJ-2026-00003', title: 'Fence', status: 'fabrication', roles: ['delivery_crew' as const] }],
+    });
+    const andrew = member({
+      _id: 'andrew', firstName: 'Andrew', lastName: 'Cruz', workloadStatus: 'busy',
+      activeProjects: [
+        { ...projectA, _id: 'old', ...shop, tracks: [track(null, 'done', 8)], nearCompletion: true },
+        { ...projectA, _id: 'now', projectNumber: 'PRJ-2026-00020', ...shop, tracks: [track(null, 'ready_for_delivery', 7)], nearCompletion: true },
+      ],
+    });
+    expect(currentTeamProject(andrew)?._id).toBe('now');
+    expect(teamDisplayStatus(crewOnly)).toBe('available');
+    const staffList = [paolo, crewOnly, andrew];
+    const html = renderToStaticMarkup(createElement(FabricationStaffPicker, {
+      staff: staffList, ariaLabel: 'Lead', mode: 'single', onToggle: () => {}, recommendation: fabricatorRecommendation(staffList),
+    }));
+    const rows = html.split('<button').slice(1);
+    const paoloRow = rows.find((row) => row.includes('Paolo Santos'))!;
+    expect(paoloRow).toContain('No active project');
+    expect(paoloRow).toContain('>Available<');
+    expect(paoloRow).toContain('>Recommended<');
+    expect(paoloRow).not.toContain('data-stepper');
+    expect(paoloRow).not.toContain('% complete');
+    expect(rows.find((row) => row.includes('Rey Dela Cruz'))).toContain('Delivery crew · PRJ-2026-00003');
+    const andrewRow = rows.find((row) => row.includes('Andrew Cruz'))!;
+    expect(andrewRow).toContain('PRJ-2026-00020');
+    expect(andrewRow).toContain('88% complete');
+    expect(andrewRow).toContain('+1 earlier project at Quality Check or later');
+  });
+
+  it('lists Eligible for assignment (free first, then furthest along), then Not yet eligible, then away', () => {
+    const withTrack = (id: string, stage: string, index: number, near: boolean, extra: Partial<FabricationStaffWorkload> = {}) => member({
+      _id: id, workloadStatus: 'busy',
+      activeProjects: [{ ...projectA, _id: `p-${id}`, ...shop, tracks: [track(null, stage, index)], nearCompletion: near }],
+      ...extra,
+    });
+    const staffList = [
+      withTrack('qc', 'quality_check', 6, true),
+      withTrack('weld', 'welding', 3, false),
+      member({ _id: 'leave', workloadStatus: 'on_leave' }),
+      withTrack('rfd', 'ready_for_delivery', 7, true),
+      withTrack('cut', 'cutting', 2, false),
+      member({ _id: 'free' }),
+    ];
+    expect(teamPickerSections(staffList, 'project-x').map((section) => [section.title, section.members.map((row) => row._id)])).toEqual([
+      ['Eligible for assignment', ['free', 'rfd', 'qc']],
+      ['Not yet eligible · every item must reach Quality Check', ['weld', 'cut']],
+      ['On leave or unavailable', ['leave']],
+    ]);
+    const html = renderToStaticMarkup(createElement(FabricationStaffPicker, { staff: staffList, ariaLabel: 'Lead', currentProjectId: 'project-x' }));
+    expect(html).toContain('Eligible for assignment · 3');
+    expect(html).toContain('Not yet eligible · every item must reach Quality Check · 2');
+    expect(html).toContain('On leave or unavailable · 1');
   });
 });
 
@@ -271,7 +435,7 @@ describe('workloadWarnings', () => {
     expect(workloadWarnings(undefined, ['busy'])).toEqual([]);
   });
 
-  it('has no warning for someone finishing soon (their project reached Quality Check)', () => {
+  it('has no warning for someone eligible for assignment (their project reached Quality Check)', () => {
     const finishing = member({ _id: 'finishing', workloadStatus: 'busy', activeProjects: [{ ...projectA, nearCompletion: true }] });
     expect(workloadWarnings([finishing], ['finishing'], 'project-x')).toEqual([]);
   });
@@ -294,7 +458,7 @@ describe('reserving a busy lead on a project not started yet', () => {
 
   it('names the workshop project a person is on, and notes that the project would wait for them', () => {
     expect(busyElsewhereLabel(andrew, 'project-x')).toBe('PRJ-2026-00001');
-    expect(reservationInfo(andrew, 'project-x')).toBe('Busy on PRJ-2026-00001 · this project waits for them');
+    expect(reservationInfo(andrew, 'project-x')).toBe('Assigned to PRJ-2026-00001 · this project waits for them');
     expect(reservationInfo(member({ activeProjects: [{ ...projectA, nearCompletion: true }] }), 'project-x')).toBeNull();
     expect(reservationInfo(member({}), 'project-x')).toBeNull();
   });
@@ -311,7 +475,7 @@ describe('reserving a busy lead on a project not started yet', () => {
       getBlockedReason: () => null, getInfo: (row) => reservationInfo(row, 'project-x'),
     }));
     expect(reservable).toContain('aria-disabled="false"');
-    expect(reservable).toContain('Busy on PRJ-2026-00001 · this project waits for them');
+    expect(reservable).toContain('Assigned to PRJ-2026-00001 · this project waits for them');
     expect(reservable).toContain('Next: PRJ-2026-00012 (paid)');
 
     const locked = renderToStaticMarkup(createElement(FabricationStaffPicker, {
@@ -319,19 +483,16 @@ describe('reserving a busy lead on a project not started yet', () => {
       getBlockedReason: (row) => teamConflict(row, 'project-x'), getInfo: (row) => reservationInfo(row, 'project-x'),
     }));
     expect(locked).toContain('aria-disabled="true" disabled=""');
-    expect(locked).toContain('On PRJ-2026-00001 (Lead) until Quality Check (no deadline set)');
+    expect(locked).toContain('Still in Welding · can be assigned once it reaches Quality Check');
     // A lock wins over the note: the row never says both.
     expect(locked).not.toContain('this project waits for them');
   });
 
-  it('suggests the busy lead with the nearest deadline when nobody is free, skipping one whose next project is already reserved', () => {
+  it('never badges a busy lead, even before the start; someone free is still Recommended', () => {
     const spokenFor = member({ ...andrew, _id: 'spoken', hasPaidReservation: true });
     const later = member({ _id: 'later', workloadStatus: 'busy', activeProjects: [{ ...projectA, _id: 'p-l' }] });
     const away = member({ _id: 'away', workloadStatus: 'on_leave' });
-    expect(fabricatorRecommendation([spokenFor, later, away], 'project-x', [], { allowBusy: true })).toEqual({ id: 'later', label: 'Nearest deadline' });
-    // A started project never suggests a busy person.
-    expect(fabricatorRecommendation([spokenFor, later], 'project-x')).toBeNull();
-    // Someone free still comes first.
-    expect(fabricatorRecommendation([later, member({ _id: 'free' })], 'project-x', [], { allowBusy: true })).toEqual({ id: 'free', label: 'Recommended' });
+    expect(fabricatorRecommendation([spokenFor, later, away], 'project-x')).toBeNull();
+    expect(fabricatorRecommendation([later, member({ _id: 'free' })], 'project-x')).toEqual({ id: 'free', label: 'Recommended' });
   });
 });

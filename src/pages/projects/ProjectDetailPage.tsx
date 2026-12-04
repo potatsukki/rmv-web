@@ -43,7 +43,7 @@ function ocularStaffIdOf(appointment: { salesStaffId?: string | { _id: string } 
   return typeof staff === 'string' ? staff : staff?._id;
 }
 import {
-  FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, crewBusyReason, deliveryConflict, fabricatorRecommendation,
+  FabricationLifecycleLegend, FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, crewBusyReason, deliveryConflict, fabricatorRecommendation,
   reservationInfo, teamConflict, workloadWarnings,
 } from '@/components/shared/FabricationStaffPicker';
 import { deliveryDateError, describeDeliverySchedule, formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
@@ -3335,11 +3335,14 @@ export function ProjectDetailPage() {
                   {hasFabLead ? 'Change Fabrication Team' : 'Assign Fabrication Team'}
                 </p>
 
-                <p className="text-xs text-[#6e6e73] dark:text-slate-400">
-                  Each fabricator shows whether they are available and the projects they are on. A fabricator works on one project in the workshop at a time. {fabricationStarted
-                    ? 'Anyone still leading or assisting a project that has not reached Quality Check can\'t be picked.'
-                    : 'This project has not started, so you can reserve a busy lead: it waits for them and becomes their next project. Assistants must be free.'} Finishing soon = their project reached Quality Check, so they can take this one. Recommended = free now; Nearest completion = the one furthest along{fabricationStarted ? '' : '; Finishes soonest = the busy lead expected to be free first'}. The system assigns a lead automatically once the downpayment is verified, and you can still change the team here.
-                </p>
+                <div className="text-xs text-[#6e6e73] dark:text-slate-400">
+                  <p>
+                    A fabricator handles one project in the workshop at a time and becomes eligible for a new one once every item of their current project reaches Quality Check. % complete covers all items of that project (100% when every item is Done). Recommended = available now.{fabricationStarted
+                      ? ''
+                      : ' This project has not started, so you can reserve an assigned lead: it waits for them and becomes their next project. Assistants must be eligible.'} The system assigns a lead automatically once the downpayment is verified, and you can still change the team here.
+                  </p>
+                  <FabricationLifecycleLegend />
+                </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#6e6e73] dark:text-slate-400">Lead Fabricator *</label>
@@ -3357,7 +3360,7 @@ export function ProjectDetailPage() {
                     currentProjectId={project._id}
                     getBlockedReason={(member) => (fabricationStarted ? teamConflict(member, project._id) : null)}
                     getInfo={(member) => (fabricationStarted ? null : reservationInfo(member, project._id))}
-                    recommendation={fabricatorRecommendation(fabWorkload.data, project._id, [], { allowBusy: !fabricationStarted })}
+                    recommendation={fabricatorRecommendation(fabWorkload.data, project._id)}
                   />
                 </div>
 
@@ -3471,7 +3474,7 @@ export function ProjectDetailPage() {
                 {isProjectFabricationLead && showAssistantsForm && (
                   <div className="space-y-3 border-t border-[#e8e8ed] pt-3 dark:border-slate-700">
                     <p className="text-xs text-[#6e6e73] dark:text-slate-400">
-                      Pick who helps you on this project. Anyone still leading or assisting a project that has not reached Quality Check can't be picked. Unchecking someone removes them.
+                      Pick who helps you on this project. Anyone still leading or assisting a project with an item not yet at Quality Check can't be picked. Unchecking someone removes them.
                     </p>
                     {assistantsNotice && (
                       <p role="status" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">

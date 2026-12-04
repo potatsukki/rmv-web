@@ -1,17 +1,23 @@
 import { AlertTriangle, Check, Clock, Loader2, Lock } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import type { FabricationStaffWorkload, FabricationWorkloadStatus } from '@/lib/types';
+import { FabricationStatus } from '@/lib/constants';
+import type { FabricationStaffWorkload, FabricationWorkloadStatus, FabricationWorkloadTrack } from '@/lib/types';
 import { formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
+import { getFabricationStepMarkers, ON_SITE_INSTALLATION_STEP_MARKERS, SHOP_FABRICATION_STEP_MARKERS, type FabricationStepMarker } from '@/lib/fabrication-stages';
 import { serverNow } from '@/lib/server-clock';
 
-/** Finishing soon when every team project reached its engineer target date or Quality Check. */
+/**
+ * `finishing`: every item of every team project reached Quality Check, so they can take this one.
+ * Lifecycle only (QA 2026-12-04): the engineer's target date no longer makes anyone eligible.
+ */
 export type FabricationDisplayStatus = FabricationWorkloadStatus | 'finishing';
 
-const STATUS_LABEL: Record<FabricationDisplayStatus, string> = {
+// QA 2026-12-04: formal words, not the lifecycle stage ("Finishing soon" sounded like a push).
+export const STATUS_LABEL: Record<FabricationDisplayStatus, string> = {
   available: 'Available',
-  finishing: 'Finishing soon',
-  busy: 'Busy',
+  finishing: 'Eligible for assignment',
+  busy: 'Assigned',
   on_leave: 'On leave',
   unavailable: 'Unavailable',
 };
@@ -37,7 +43,7 @@ function projectCountLabel(count: number) {
 /**
  * A person's load without the project being assigned, so re-opening this project's own team
  * never shows its members as busy because of it. On Leave / Unavailable always stays. Someone
- * whose every team project reached its target date or Quality Check can take this project.
+ * whose every team project has every item at Quality Check or later can take this project.
  */
 export function effectiveWorkload(member: FabricationStaffWorkload, currentProjectId?: string): {
   status: FabricationDisplayStatus;
@@ -95,10 +101,85 @@ function workshopProjectElsewhere(member: FabricationStaffWorkload, currentProje
     && isTeamProject(item));
 }
 
+// ── Lifecycle of the project a person is on (QA 2026-12-04: lifecycle only, one project at a time) ──
+
+const stageLabel = (stage: string) => stage.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+
+/** Stage number of Quality Check in this lifecycle (shop 6 of 8, on-site 4 of 6). */
+function qualityCheckStage(markers: FabricationStepMarker[]) {
+  return markers.findIndex((marker) => marker.key === FabricationStatus.QUALITY_CHECK) + 1;
+}
+
+/** One lifecycle per item; an older server sends only the slowest stage, read as one track. */
+export function projectTracks(project: WorkloadProject): FabricationWorkloadTrack[] {
+  if (project.tracks?.length) return project.tracks;
+  const markers = getFabricationStepMarkers(project.deliveryType);
+  return [{
+    itemId: null,
+    title: null,
+    currentStage: project.currentStage ?? null,
+    stageIndex: project.stageIndex ?? 0,
+    stageCount: project.stageCount || markers.length,
+  }];
+}
+
+/** "Quality Check", or "Not started yet" before the first stage. */
+export function trackStageName(track: FabricationWorkloadTrack, deliveryType?: string | null) {
+  if (!track.stageIndex) return 'Not started yet';
+  return getFabricationStepMarkers(deliveryType)[track.stageIndex - 1]?.label
+    ?? (track.currentStage ? stageLabel(track.currentStage) : `Stage ${track.stageIndex}`);
+}
+
+/** One % for the whole project: every item's stage reached / stage count, averaged (100 only when all Done). */
+export function projectPercent(project: WorkloadProject) {
+  if (typeof project.averagePercent === 'number') return project.averagePercent;
+  const tracks = projectTracks(project);
+  return Math.round((tracks.reduce((sum, track) => sum + (track.stageCount ? track.stageIndex / track.stageCount : 0), 0) / tracks.length) * 100);
+}
+
+/**
+ * The one lead / assistant project a person is on now (this project left out): the one with an
+ * item not yet at Quality Check, else the newest. Delivery crew duty and reservations are not it.
+ */
+export function currentTeamProject(member: FabricationStaffWorkload, currentProjectId?: string): WorkloadProject | null {
+  const team = effectiveWorkload(member, currentProjectId).projects.filter(isTeamProject);
+  return team.find((project) => !project.nearCompletion) ?? team[team.length - 1] ?? null;
+}
+
+/**
+ * Status in the team pickers: Available (no lead / assistant project; crew duty does not count),
+ * Eligible for assignment (every item of it at Quality Check or later), else Assigned.
+ */
+export function teamDisplayStatus(member: FabricationStaffWorkload, currentProjectId?: string): FabricationDisplayStatus {
+  if (member.workloadStatus === 'on_leave' || member.workloadStatus === 'unavailable') return member.workloadStatus;
+  const team = effectiveWorkload(member, currentProjectId).projects.filter(isTeamProject);
+  if (!team.length) return 'available';
+  return team.every((project) => project.nearCompletion) ? 'finishing' : 'busy';
+}
+
+/** What keeps the project in the workshop, e.g. "Gate still in Welding · can be assigned once it reaches Quality Check". */
+function notYetAtQualityCheckText(project: WorkloadProject) {
+  const tracks = projectTracks(project);
+  const markers = getFabricationStepMarkers(project.deliveryType);
+  const qc = qualityCheckStage(markers);
+  const waiting = tracks.filter((track) => track.stageIndex < qc);
+  if (waiting.length > 1) {
+    return waiting.every((track) => !track.stageIndex)
+      ? 'Not started yet · can be assigned once every item reaches Quality Check'
+      : `${waiting.length} items not yet at Quality Check · can be assigned once every item reaches Quality Check`;
+  }
+  const [track] = waiting;
+  if (!track) return 'Not yet at Quality Check · can be assigned once every item reaches Quality Check';
+  const where = track.stageIndex ? `still in ${trackStageName(track, project.deliveryType)}` : 'not started yet';
+  if (tracks.length === 1) return `${where[0]!.toUpperCase()}${where.slice(1)} · can be assigned once it reaches Quality Check`;
+  return `${track.title || '1 item'} ${where} · can be assigned once it reaches Quality Check`;
+}
+
 /**
  * Lead / assistant on another project still in the workshop. A fabricator works on one project in
- * the workshop at a time, so the team picker blocks them until that project reaches Quality Check.
- * Being on another delivery crew does not count. (An older server sends no nearCompletion: blocked.)
+ * the workshop at a time, so the team picker blocks them until EVERY item of that project reaches
+ * Quality Check (lifecycle only; the target date does not count). Being on another delivery crew
+ * does not count. (An older server sends no nearCompletion: blocked.)
  * Someone already on THIS project's team is never blocked: keeping them adds no project to their
  * load, even if they already took the next one (QA 2026-11-28, Change Team of an older project).
  */
@@ -107,12 +188,7 @@ export function teamConflict(member: FabricationStaffWorkload, currentProjectId?
     return null;
   }
   const project = workshopProjectElsewhere(member, currentProjectId);
-  if (!project) return null;
-  const role = project.roles.includes('lead') ? 'Lead' : 'Assistant';
-  const release = project.estimatedCompletionDate && Number.isFinite(Date.parse(project.estimatedCompletionDate))
-    ? `until its target completion date (${shortDate(project.estimatedCompletionDate)}) or Quality Check`
-    : 'until Quality Check (no deadline set)';
-  return `On ${project.projectNumber || project.title} (${role}) ${release}`;
+  return project ? notYetAtQualityCheckText(project) : null;
 }
 
 /** The project (number or title) a person is still on in the workshop elsewhere, or null. */
@@ -127,7 +203,7 @@ export function busyElsewhereLabel(member: FabricationStaffWorkload, currentProj
  */
 export function reservationInfo(member: FabricationStaffWorkload, currentProjectId?: string): string | null {
   const busyOn = busyElsewhereLabel(member, currentProjectId);
-  return busyOn ? `Busy on ${busyOn} · this project waits for them` : null;
+  return busyOn ? `Assigned to ${busyOn} · this project waits for them` : null;
 }
 
 /** Projects already reserved for this person (not load), e.g. "Next: PRJ-…-00012 (paid) · PRJ-…-00015 (waiting for payment)". */
@@ -140,43 +216,19 @@ export function reservedProjectsLabel(member: FabricationStaffWorkload, currentP
   ].filter(Boolean).join(', ')})`).join(' · ')}`;
 }
 
-const shortDate = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(new Date(value));
-const stageLabel = (stage: string) => stage.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
-
-/** e.g. "PRJ-2026-00051 (Lead) · Quality Check 6/8 · finishes ~Nov 22". */
-export function projectProgressLabel(project: WorkloadProject) {
-  const roles = project.roles.map((role) => ROLE_LABEL[role]).join(', ');
-  const parts = [`${project.projectNumber || project.title} (${roles})`];
-  if (project.status === 'payment_pending') parts.push('waiting for payment');
-  else if (project.currentStage && project.stageCount) parts.push(`${stageLabel(project.currentStage)} ${project.stageIndex}/${project.stageCount}`);
-  if (project.estimatedCompletionDate) parts.push(`finishes ~${shortDate(project.estimatedCompletionDate)}`);
-  return parts.join(' · ');
-}
-
 /**
- * Who to suggest for the team, among the rows that can be picked: someone free for workshop work
- * ("Recommended"), otherwise the one nearest completion ("Nearest completion": their project
- * has the earliest target completion date, or reached Quality Check). The server
- * lists the staff in that order. Nobody pickable → no badge.
+ * "Recommended" only for someone available now (no lead / assistant project; QA 2026-12-04: no
+ * "Nearest completion" / "Nearest deadline" / "Highest progress" badges). The server lists the
+ * staff free first. Nobody available → no badge.
  */
 export function fabricatorRecommendation(
   staff: FabricationStaffWorkload[] | undefined,
   currentProjectId?: string,
   excludeIds: string[] = [],
-  options: { allowBusy?: boolean } = {},
 ): { id: string; label: string } | null {
-  const present = (staff || []).filter((member) => !excludeIds.includes(member._id)
-    && member.workloadStatus !== 'on_leave' && member.workloadStatus !== 'unavailable');
-  // Never suggest someone still in the workshop elsewhere, not even a current member kept pickable.
-  const candidates = present.filter((member) => !workshopProjectElsewhere(member, currentProjectId));
-  const free = candidates.find((member) => effectiveWorkload(member, currentProjectId).status !== 'finishing');
-  if (free) return { id: free._id, label: 'Recommended' };
-  const nearest = candidates[0];
-  if (nearest) return { id: nearest._id, label: 'Nearest completion' };
-  // Lead of a project not started yet (a reservation): everyone is busy, so suggest the one the
-  // server lists first: nearest deadline, with no project reserved next already (same as auto-assign).
-  const soonest = options.allowBusy ? present.find((member) => !member.hasPaidReservation) : undefined;
-  return soonest ? { id: soonest._id, label: 'Nearest deadline' } : null;
+  const free = (staff || []).find((member) => !excludeIds.includes(member._id)
+    && teamDisplayStatus(member, currentProjectId) === 'available');
+  return free ? { id: free._id, label: 'Recommended' } : null;
 }
 
 /** Already out on another project's delivery / installation that day (a delivery takes the whole day). */
@@ -187,8 +239,8 @@ export function deliveryConflict(member: FabricationStaffWorkload, date: string,
 }
 
 /**
- * Installation crew (QA 2026-12-03, "not clickable dapat ang mga busy"): someone shown Busy
- * (still on another active project) can't be picked. Finishing soon / Available stay pickable.
+ * Installation crew (QA 2026-12-03, "not clickable dapat ang mga busy"): someone shown Assigned
+ * (still on another active project) can't be picked. Eligible for assignment / Available stay pickable.
  */
 export function crewBusyReason(member: FabricationStaffWorkload, currentProjectId?: string): string | null {
   const { status, projects } = effectiveWorkload(member, currentProjectId);
@@ -219,6 +271,156 @@ export function workloadWarnings(
     });
 }
 
+const ROLE_TAG_CLASS = {
+  lead: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-200',
+  assistant: 'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-200',
+} as const;
+
+/**
+ * One item's lifecycle: a segment per stage, filled up to the stage reached (green once the person
+ * is eligible, amber while locked), then "Quality Check · stage 6 of 8". Tooltip = stage name.
+ */
+export function LifecycleStepper({ track, deliveryType, showTitle, eligible }: {
+  track: FabricationWorkloadTrack;
+  deliveryType?: string | null;
+  showTitle: boolean;
+  eligible: boolean;
+}) {
+  const markers = getFabricationStepMarkers(deliveryType);
+  const count = track.stageCount || markers.length;
+  const name = trackStageName(track, deliveryType);
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6e6e73] dark:text-slate-400">
+      {showTitle && (
+        <span className="w-20 shrink-0 truncate font-medium text-[#434c56] dark:text-slate-300" title={track.title || undefined}>
+          {track.title || 'Item'}
+        </span>
+      )}
+      <span className="flex shrink-0 items-center gap-0.5" data-stepper={`${track.stageIndex}/${count}`}>
+        {Array.from({ length: count }, (_, index) => (
+          <span
+            key={index}
+            title={markers[index]?.label}
+            className={cn(
+              'h-1.5 w-2.5 rounded-full sm:w-3',
+              index < track.stageIndex
+                ? eligible ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'
+                : 'bg-[#e1e1e6] dark:bg-slate-700',
+            )}
+          />
+        ))}
+      </span>
+      <span className="min-w-0">
+        <span className="font-semibold text-[#1d1d1f] dark:text-slate-100">{name}</span>
+        {track.stageIndex > 0 && ` · stage ${track.stageIndex} of ${count}`}
+      </span>
+    </span>
+  );
+}
+
+/** Both lifecycles, for the team form's help text. Quality Check is where a fabricator becomes eligible. */
+export function FabricationLifecycleLegend() {
+  const line = (label: string, markers: FabricationStepMarker[]) => (
+    <span className="block">
+      <span className="font-medium text-[#434c56] dark:text-slate-300">{label}:</span>{' '}
+      {markers.map((marker, index) => (
+        <span key={marker.key}>
+          {index > 0 && ' → '}
+          <span className={marker.key === FabricationStatus.QUALITY_CHECK ? 'font-semibold text-emerald-700 dark:text-emerald-300' : undefined}>
+            {marker.label}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+  return (
+    <span className="mt-1 block space-y-0.5 text-[11px] text-[#6e6e73] dark:text-slate-400">
+      {line('Shop', SHOP_FABRICATION_STEP_MARKERS)}
+      {line('On-site', ON_SITE_INSTALLATION_STEP_MARKERS)}
+    </span>
+  );
+}
+
+/** The project part of a team picker row: number, Lead / Assistant, one %, and a stepper per item. */
+function TeamProjectDetails({ member, currentProjectId }: { member: FabricationStaffWorkload; currentProjectId?: string }) {
+  const { projects } = effectiveWorkload(member, currentProjectId);
+  const team = projects.filter(isTeamProject);
+  const crew = projects.filter((project) => !isTeamProject(project));
+  const project = currentTeamProject(member, currentProjectId);
+  const eligible = team.length > 0 && team.every((item) => item.nearCompletion);
+  const earlier = team.filter((item) => item !== project);
+  const tracks = project ? projectTracks(project) : [];
+  const role = project?.roles.includes('lead') ? 'lead' : 'assistant';
+  return (
+    <>
+      {project ? (
+        <span className="mt-1 block space-y-1">
+          <span className="flex items-center justify-between gap-2 text-xs">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-mono font-medium text-[#434c56] dark:text-slate-300">{project.projectNumber || project.title}</span>
+              <span className={cn('shrink-0 rounded-full border px-1.5 py-px text-[10px] font-semibold', ROLE_TAG_CLASS[role])}>
+                {ROLE_LABEL[role]}
+              </span>
+            </span>
+            {project.status !== 'payment_pending' && (
+              <span className={cn('shrink-0 font-semibold', eligible ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300')}>
+                {projectPercent(project)}% complete
+              </span>
+            )}
+          </span>
+          {project.status === 'payment_pending' ? (
+            <span className="block text-[11px] text-[#6e6e73] dark:text-slate-400">Waiting for payment</span>
+          ) : tracks.map((track, index) => (
+            <LifecycleStepper
+              key={track.itemId ?? index}
+              track={track}
+              deliveryType={project.deliveryType}
+              showTitle={tracks.length > 1}
+              eligible={eligible}
+            />
+          ))}
+          {earlier.length > 0 && (
+            <span className="block text-[11px] text-[#86868b] dark:text-slate-500">
+              {earlier.every((item) => item.nearCompletion)
+                ? `+${earlier.length} earlier project${earlier.length === 1 ? '' : 's'} at Quality Check or later`
+                : `+${earlier.length} other project${earlier.length === 1 ? '' : 's'}`}
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="mt-0.5 block text-xs text-[#6e6e73] dark:text-slate-400">No active project</span>
+      )}
+      {crew.length > 0 && (
+        <span className="mt-0.5 block break-words text-[11px] text-[#86868b] dark:text-slate-500">
+          Delivery crew · {crew.map((item) => item.projectNumber || item.title).join(', ')}
+        </span>
+      )}
+    </>
+  );
+}
+
+const TEAM_GROUP: Record<FabricationDisplayStatus, number> = { available: 0, finishing: 1, busy: 2, on_leave: 3, unavailable: 3 };
+
+/**
+ * Team picker order and sections: Eligible for assignment (available first, then furthest along),
+ * Not yet eligible (furthest along first), then away. Same order as the server's; ties keep it.
+ */
+export function teamPickerSections(members: FabricationStaffWorkload[], currentProjectId?: string) {
+  const rows = members.map((member, index) => {
+    const status = teamDisplayStatus(member, currentProjectId);
+    const project = currentTeamProject(member, currentProjectId);
+    return { member, index, group: TEAM_GROUP[status], percent: project ? projectPercent(project) : 0 };
+  }).sort((a, b) => a.group - b.group
+    || (a.group === 1 || a.group === 2 ? b.percent - a.percent : 0)
+    || a.index - b.index);
+  const pick = (test: (group: number) => boolean) => rows.filter((row) => test(row.group)).map((row) => row.member);
+  return [
+    { key: 'eligible', title: 'Eligible for assignment', members: pick((group) => group <= 1) },
+    { key: 'locked', title: 'Not yet eligible · every item must reach Quality Check', members: pick((group) => group === 2) },
+    { key: 'away', title: 'On leave or unavailable', members: pick((group) => group === 3) },
+  ].filter((section) => section.members.length > 0);
+}
+
 interface FabricationStaffPickerProps {
   staff: FabricationStaffWorkload[] | undefined;
   isLoading?: boolean;
@@ -243,7 +445,11 @@ interface FabricationStaffPickerProps {
   listView?: 'default' | 'schedule';
 }
 
-/** Fabrication staff with Available / Busy and their active projects. Blocked people can't be picked. */
+/**
+ * Fabrication staff and what they are on. Default (team) view, QA 2026-12-04: sections Eligible /
+ * Not yet eligible, each row with Lead / Assistant, one % and a lifecycle stepper per item.
+ * Schedule view (installation crew): target finish dates. Blocked people can't be picked.
+ */
 export function FabricationStaffPicker({
   staff,
   isLoading,
@@ -274,129 +480,157 @@ export function FabricationStaffPicker({
   }
 
   const offered = (staff || []).filter((member) => !excludeIds.includes(member._id));
-  const members = listView === 'schedule' ? sortForSchedule(offered, currentProjectId) : offered;
-  if (members.length === 0) {
+  if (offered.length === 0) {
     return <p className="text-xs text-[#86868b] dark:text-slate-400">{emptyText}</p>;
   }
+  const schedule = listView === 'schedule';
+  const sections = schedule
+    ? [{ key: 'all', title: null as string | null, members: sortForSchedule(offered, currentProjectId) }]
+    : teamPickerSections(offered, currentProjectId);
   const today = manilaToday(serverNow());
+
+  const renderRow = (member: FabricationStaffWorkload) => {
+    const { status: workloadDisplay, projects } = effectiveWorkload(member, currentProjectId);
+    const status = schedule ? workloadDisplay : teamDisplayStatus(member, currentProjectId);
+    const selected = selectedIds.includes(member._id);
+    const blockedReason = getBlockedReason?.(member) ?? null;
+    const info = blockedReason ? null : getInfo?.(member) ?? null;
+    const reserved = reservedProjectsLabel(member, currentProjectId);
+    // A blocked person who is already selected can still be unselected.
+    const disabled = Boolean(blockedReason) && !selected;
+    const away = status === 'on_leave' || status === 'unavailable';
+    const pill = (
+      <span className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold', STATUS_CLASS[status])}>
+        {STATUS_LABEL[status]}
+      </span>
+    );
+    const name = (
+      <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-[#1d1d1f] dark:text-slate-100">
+        <span className="truncate">{member.firstName} {member.lastName}</span>
+        {recommendation?.id === member._id && (
+          <span className="shrink-0 rounded-full border border-sky-300 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-200">
+            {recommendation.label}
+          </span>
+        )}
+      </span>
+    );
+    const body = (
+      <>
+        {onToggle && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'flex h-4 w-4 shrink-0 items-center justify-center border',
+              !schedule && 'mt-0.5',
+              mode === 'single' ? 'rounded-full' : 'rounded',
+              selected ? 'border-violet-500 bg-violet-500' : 'border-[#c8c8cd] dark:border-slate-600',
+            )}
+          >
+            {selected && <Check className="h-3 w-3 text-white" />}
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          {schedule ? name : (
+            <span className="flex items-start justify-between gap-2">
+              {name}
+              {pill}
+            </span>
+          )}
+          {schedule ? (
+            <span className="mt-1 block space-y-2 text-xs text-[#6e6e73] dark:text-slate-400">
+              {projects.length === 0 ? 'No active projects' : projects.map((project) => {
+                const finish = targetFinishLabel(project.estimatedCompletionDate, today);
+                return (
+                  <span key={project._id} className="block space-y-0.5">
+                    <span className="block break-words">
+                      <span className="break-all font-mono font-medium text-[#434c56] dark:text-slate-300">{project.projectNumber || project.title}</span>
+                      {' · '}{project.roles.map((role) => ROLE_LABEL[role]).join(', ')}
+                      {project.status === 'payment_pending' ? ' · Waiting for payment'
+                        : project.currentStage && project.stageCount ? ` · ${stageLabel(project.currentStage)} ${project.stageIndex}/${project.stageCount}` : ''}
+                    </span>
+                    <span className="block">
+                      {finish.text}
+                      {finish.pastTarget && <span className="font-medium text-amber-700 dark:text-amber-300"> · Past target</span>}
+                    </span>
+                  </span>
+                );
+              })}
+              {member.availabilityNote && away && (
+                <span className="block break-words">{member.availabilityNote}</span>
+              )}
+            </span>
+          ) : (
+            <>
+              <TeamProjectDetails member={member} currentProjectId={currentProjectId} />
+              {member.availabilityNote && away && (
+                <span className="mt-0.5 block break-words text-[11px] text-[#6e6e73] dark:text-slate-400">{member.availabilityNote}</span>
+              )}
+            </>
+          )}
+          {reserved && (
+            <span className="mt-0.5 block break-words text-[11px] text-[#6e6e73] dark:text-slate-400">{reserved}</span>
+          )}
+          {blockedReason && (
+            <span className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+              <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
+              {blockedReason}
+            </span>
+          )}
+          {info && (
+            <span className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+              <Clock className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
+              {info}
+            </span>
+          )}
+        </span>
+        {schedule && pill}
+      </>
+    );
+
+    return onToggle ? (
+      <button
+        key={member._id}
+        type="button"
+        role={mode === 'single' ? 'radio' : 'checkbox'}
+        aria-checked={selected}
+        aria-disabled={disabled}
+        disabled={disabled}
+        onClick={() => onToggle(member._id)}
+        className={cn(
+          'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-[#f5f5f7] dark:hover:bg-slate-800',
+          selected && 'bg-violet-50 dark:bg-violet-950/40',
+          disabled && 'cursor-not-allowed opacity-60 hover:bg-transparent dark:hover:bg-transparent',
+        )}
+      >
+        {body}
+      </button>
+    ) : (
+      <div key={member._id} role="listitem" className="flex items-start gap-3 px-3 py-3">
+        {body}
+      </div>
+    );
+  };
 
   return (
     <div
       role={onToggle ? (mode === 'single' ? 'radiogroup' : 'group') : 'list'}
       aria-label={ariaLabel}
       className={cn(
-        'max-h-64 overflow-y-auto rounded-lg border border-[#d2d2d7] bg-white divide-y divide-[#e8e8ed] dark:border-slate-700 dark:bg-slate-900 dark:divide-slate-700',
+        'overflow-y-auto rounded-lg border border-[#d2d2d7] bg-white divide-y divide-[#e8e8ed] dark:border-slate-700 dark:bg-slate-900 dark:divide-slate-700',
+        schedule ? 'max-h-64' : 'max-h-[28rem]',
         className,
       )}
     >
-      {members.map((member) => {
-        const { status, projects } = effectiveWorkload(member, currentProjectId);
-        const selected = selectedIds.includes(member._id);
-        const blockedReason = getBlockedReason?.(member) ?? null;
-        const info = blockedReason ? null : getInfo?.(member) ?? null;
-        const reserved = reservedProjectsLabel(member, currentProjectId);
-        // A blocked person who is already selected can still be unselected.
-        const disabled = Boolean(blockedReason) && !selected;
-        const body = (
-          <>
-            {onToggle && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'flex h-4 w-4 shrink-0 items-center justify-center border',
-                  mode === 'single' ? 'rounded-full' : 'rounded',
-                  selected ? 'border-violet-500 bg-violet-500' : 'border-[#c8c8cd] dark:border-slate-600',
-                )}
-              >
-                {selected && <Check className="h-3 w-3 text-white" />}
-              </span>
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2 text-sm font-medium text-[#1d1d1f] dark:text-slate-100">
-                <span className="truncate">{member.firstName} {member.lastName}</span>
-                {recommendation?.id === member._id && (
-                  <span className="shrink-0 rounded-full border border-sky-300 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-200">
-                    {recommendation.label}
-                  </span>
-                )}
-              </span>
-              {listView === 'schedule' ? (
-                <span className="mt-1 block space-y-2 text-xs text-[#6e6e73] dark:text-slate-400">
-                  {projects.length === 0 ? 'No active projects' : projects.map((project) => {
-                    const finish = targetFinishLabel(project.estimatedCompletionDate, today);
-                    return (
-                      <span key={project._id} className="block space-y-0.5">
-                        <span className="block break-words">
-                          <span className="break-all font-mono font-medium text-[#434c56] dark:text-slate-300">{project.projectNumber || project.title}</span>
-                          {' · '}{project.roles.map((role) => ROLE_LABEL[role]).join(', ')}
-                          {project.status === 'payment_pending' ? ' · Waiting for payment'
-                            : project.currentStage && project.stageCount ? ` · ${stageLabel(project.currentStage)} ${project.stageIndex}/${project.stageCount}` : ''}
-                        </span>
-                        <span className="block">
-                          {finish.text}
-                          {finish.pastTarget && <span className="font-medium text-amber-700 dark:text-amber-300"> · Past target</span>}
-                        </span>
-                      </span>
-                    );
-                  })}
-                  {member.availabilityNote && (status === 'on_leave' || status === 'unavailable') && (
-                    <span className="block break-words">{member.availabilityNote}</span>
-                  )}
-                </span>
-              ) : (
-                <span className="block text-xs text-[#6e6e73] dark:text-slate-400">
-                  {projects.length === 0
-                    ? 'No active projects'
-                    : projects.map(projectProgressLabel).join(' | ')}
-                  {member.availabilityNote && (status === 'on_leave' || status === 'unavailable') ? ` · ${member.availabilityNote}` : ''}
-                </span>
-              )}
-              {reserved && (
-                <span className="mt-0.5 block break-words text-[11px] text-[#6e6e73] dark:text-slate-400">{reserved}</span>
-              )}
-              {blockedReason && (
-                <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  {blockedReason}
-                </span>
-              )}
-              {info && (
-                <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                  <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  {info}
-                </span>
-              )}
-            </span>
-            <span className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold', STATUS_CLASS[status])}>
-              {STATUS_LABEL[status]}
-            </span>
-          </>
-        );
-
-        return onToggle ? (
-          <button
-            key={member._id}
-            type="button"
-            role={mode === 'single' ? 'radio' : 'checkbox'}
-            aria-checked={selected}
-            aria-disabled={disabled}
-            disabled={disabled}
-            onClick={() => onToggle(member._id)}
-            className={cn(
-              'flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[#f5f5f7] dark:hover:bg-slate-800',
-              listView === 'schedule' && 'items-start py-3',
-              selected && 'bg-violet-50 dark:bg-violet-950/40',
-              disabled && 'cursor-not-allowed opacity-60 hover:bg-transparent dark:hover:bg-transparent',
-            )}
-          >
-            {body}
-          </button>
-        ) : (
-          <div key={member._id} role="listitem" className={cn('flex items-center gap-3 px-3 py-2.5', listView === 'schedule' && 'items-start py-3')}>
-            {body}
-          </div>
-        );
-      })}
+      {sections.map((section) => (
+        <div key={section.key} className="divide-y divide-[#e8e8ed] dark:divide-slate-700">
+          {section.title && (
+            <p className="sticky top-0 z-[1] bg-[#f5f5f7] px-3 py-1.5 text-[11px] font-semibold text-[#6e6e73] dark:bg-slate-800 dark:text-slate-300">
+              {section.title} · {section.members.length}
+            </p>
+          )}
+          {section.members.map(renderRow)}
+        </div>
+      ))}
     </div>
   );
 }
