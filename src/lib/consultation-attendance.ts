@@ -35,26 +35,33 @@ export interface NoShowAvailability {
   opensAt?: Date;
 }
 
+function scheduledStart(date: string | undefined, slotCode: string | undefined) {
+  const start = new Date(`${String(date ?? '').slice(0, 10)}T${slotCode ?? ''}:00+08:00`);
+  return Number.isNaN(start.getTime()) ? undefined : start;
+}
+
+/** When the server closes a consultation without a check-in as No Show automatically. */
+export function getAutoNoShowAt(date: string | undefined, slotCode: string | undefined) {
+  const start = scheduledStart(date, slotCode);
+  return start ? new Date(start.getTime() + NO_SHOW_GRACE_MINUTES * 60 * 1000) : undefined;
+}
+
 /**
- * A no-show is recorded on the appointment date itself, from 15 minutes after the scheduled time
- * (Manila time); never before, and never on another day. The server enforces the same rule, and
- * `now` defaults to the server clock so a device with a wrong clock opens the button on time.
+ * A manual no-show is recorded from the scheduled time (Manila time), before the automatic one,
+ * and on any later day while the consultation is still open without a check-in. Never before the
+ * scheduled time. The server enforces the same rule, and `now` defaults to the server clock so a
+ * device with a wrong clock opens the button on time.
  */
 export function getNoShowAvailability(
   date: string | undefined,
   slotCode: string | undefined,
   now = serverNow(),
 ): NoShowAvailability {
-  const day = String(date ?? '').slice(0, 10);
-  const start = new Date(`${day}T${slotCode ?? ''}:00+08:00`);
-  if (Number.isNaN(start.getTime())) return { allowed: false, hint: 'This appointment has no scheduled time.' };
-  const opensAt = new Date(start.getTime() + NO_SHOW_GRACE_MINUTES * 60 * 1000);
-  const today = manilaDate(now);
-  const dayLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(start);
-
-  if (today > day) return { allowed: false, hint: `No-show could only be recorded on ${dayLabel}.` };
-  if (today < day || now < opensAt) {
-    return { allowed: false, hint: `Available on ${dayLabel} from ${manilaTime(opensAt)}`, opensAt };
+  const start = scheduledStart(date, slotCode);
+  if (!start) return { allowed: false, hint: 'This appointment has no scheduled time.' };
+  if (now < start) {
+    const dayLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(start);
+    return { allowed: false, hint: `Available on ${dayLabel} from ${manilaTime(start)}`, opensAt: start };
   }
   return { allowed: true };
 }
@@ -69,9 +76,9 @@ export function getAutoNoShowNotice(
   now = serverNow(),
 ): string | undefined {
   const day = String(date ?? '').slice(0, 10);
-  const start = new Date(`${day}T${slotCode ?? ''}:00+08:00`);
-  if (Number.isNaN(start.getTime())) return undefined;
-  const closesAt = new Date(start.getTime() + NO_SHOW_GRACE_MINUTES * 60 * 1000);
+  const start = scheduledStart(date, slotCode);
+  const closesAt = getAutoNoShowAt(date, slotCode);
+  if (!start || !closesAt) return undefined;
   const today = manilaDate(now);
   if (today > day) return undefined;
   if (today === day && now >= closesAt) {

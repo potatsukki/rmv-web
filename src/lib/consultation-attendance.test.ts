@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consultationClosedAtLabel, getAutoNoShowNotice, getNextConsultationAttendanceBoundary, getNoShowAvailability } from './consultation-attendance';
+import { consultationClosedAtLabel, getAutoNoShowAt, getAutoNoShowNotice, getNextConsultationAttendanceBoundary, getNoShowAvailability } from './consultation-attendance';
 import {
   AppointmentAttendanceStatus,
   AppointmentStatus,
@@ -40,29 +40,37 @@ describe('getNextConsultationAttendanceBoundary', () => {
   });
 });
 
-describe('getNoShowAvailability (appointment date only, 15 minutes after the scheduled time)', () => {
+describe('getNoShowAvailability (from the scheduled time, later days too)', () => {
   // A 10:00 AM appointment on Nov 15, 2026 (Manila is UTC+8).
   const at = (manilaTime: string, day = '2026-11-15') => new Date(`${day}T${manilaTime}:00+08:00`);
   const check = (now: Date) => getNoShowAvailability('2026-11-15', '10:00', now);
 
-  it('is disabled before the scheduled time and during the grace period, with when it opens', () => {
-    expect(check(at('08:00'))).toEqual({ allowed: false, hint: 'Available on Nov 15 from 10:15 AM', opensAt: at('10:15') });
-    expect(check(at('10:14')).allowed).toBe(false);
-    expect(check(at('10:30', '2026-11-14'))).toMatchObject({ allowed: false, hint: 'Available on Nov 15 from 10:15 AM' });
+  it('is disabled before the scheduled time, with when it opens', () => {
+    expect(check(at('08:00'))).toEqual({ allowed: false, hint: 'Available on Nov 15 from 10:00 AM', opensAt: at('10:00') });
+    expect(check(at('09:59')).allowed).toBe(false);
+    expect(check(at('10:30', '2026-11-14'))).toMatchObject({ allowed: false, hint: 'Available on Nov 15 from 10:00 AM' });
   });
 
-  it('is allowed from 10:15 AM until the end of the appointment date', () => {
-    expect(check(at('10:15'))).toEqual({ allowed: true });
+  it('is allowed from 10:00 AM, inside the 15-minute grace period too', () => {
+    expect(check(at('10:00'))).toEqual({ allowed: true });
+    expect(check(at('10:05'))).toEqual({ allowed: true });
     expect(check(at('23:59'))).toEqual({ allowed: true });
   });
 
-  it('is disabled once the appointment date has passed', () => {
-    expect(check(at('09:00', '2026-11-16'))).toEqual({ allowed: false, hint: 'No-show could only be recorded on Nov 15.' });
+  it('stays allowed after the appointment date (QA 2026-12-04: a consultation left open without a check-in)', () => {
+    expect(check(at('09:00', '2026-11-16'))).toEqual({ allowed: true });
   });
 
-  it('uses the Manila date, whatever the browser time zone', () => {
-    expect(check(new Date('2026-11-15T15:30:00Z')).allowed).toBe(true);
-    expect(check(new Date('2026-11-15T16:30:00Z')).allowed).toBe(false);
+  it('uses the Manila time, whatever the browser time zone', () => {
+    expect(check(new Date('2026-11-15T01:59:00Z')).allowed).toBe(false);
+    expect(check(new Date('2026-11-15T02:00:00Z')).allowed).toBe(true);
+  });
+});
+
+describe('getAutoNoShowAt', () => {
+  it('is 15 minutes after the scheduled time (Manila)', () => {
+    expect(getAutoNoShowAt('2026-11-15', '10:00')).toEqual(new Date('2026-11-15T10:15:00+08:00'));
+    expect(getAutoNoShowAt('2026-11-15', undefined)).toBeUndefined();
   });
 });
 

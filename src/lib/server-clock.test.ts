@@ -40,13 +40,13 @@ describe('server clock (Date header of API responses)', () => {
   });
 
   it('opens Mark as No Show by the server clock, not the device clock', () => {
-    // The server says it is 9:16 AM on the appointment date; the device clock says otherwise.
-    const serverTime = new Date('2026-11-25T09:16:00+08:00');
+    // The server says it is 9:01 AM on the appointment date; the device clock says otherwise.
+    const serverTime = new Date('2026-11-25T09:01:00+08:00');
     syncServerClock(serverTime.toUTCString());
 
     expect(getNoShowAvailability('2026-11-25', '09:00').allowed).toBe(true);
 
-    syncServerClock(new Date('2026-11-25T09:14:00+08:00').toUTCString());
-    expect(getNoShowAvailability('2026-11-25', '09:00')).toMatchObject({ allowed: false, hint: 'Available on Nov 25 from 9:15 AM' });
+    syncServerClock(new Date('2026-11-25T08:59:00+08:00').toUTCString());
+    expect(getNoShowAvailability('2026-11-25', '09:00')).toMatchObject({ allowed: false, hint: 'Available on Nov 25 from 9:00 AM' });
   });
 });

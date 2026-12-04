@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { extractErrorMessage, cn } from '@/lib/utils';
 import { serverNowMs } from '@/lib/server-clock';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
-import { consultationAttendanceLabel, consultationClosedAtLabel, getAutoNoShowNotice, getNextConsultationAttendanceBoundary, getNoShowAvailability } from '@/lib/consultation-attendance';
+import { consultationAttendanceLabel, consultationClosedAtLabel, getAutoNoShowAt, getAutoNoShowNotice, getNextConsultationAttendanceBoundary, getNoShowAvailability } from '@/lib/consultation-attendance';
 import { resolveAppointmentWorkflowStatus } from '@/lib/workflow-status';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -258,9 +258,7 @@ export function AppointmentDetailPage() {
     return () => window.clearTimeout(timer);
   }, [appt, refetch]);
 
-  // Re-render when "Mark as No Show" opens (15 minutes after the scheduled time, server clock) so it
-  // enables itself, then reload once the server's automatic no-show has run: it runs at the start of
-  // each minute (+2 s), so 15 s later; the 75 s reload covers a server that runs it later in the minute.
+  // Re-render when "Mark as No Show" opens (at the scheduled time, server clock) so it enables itself.
   const [, setNoShowClock] = useState(0);
   const apptDate = appt?.date;
   const apptSlotCode = appt?.slotCode;
@@ -269,10 +267,19 @@ export function AppointmentDetailPage() {
     const wait = opensAt ? opensAt.getTime() - serverNowMs() : -1;
     if (wait <= 0 || wait > 24 * 60 * 60 * 1000) return;
     const timer = window.setTimeout(() => setNoShowClock((tick) => tick + 1), wait + 100);
+    return () => window.clearTimeout(timer);
+  }, [apptDate, apptSlotCode]);
+
+  // Reload once the server's automatic no-show (15 minutes after the scheduled time) has run: it runs
+  // at the start of each minute (+2 s), so 15 s later; the 75 s reload covers a server that runs it
+  // later in the minute.
+  useEffect(() => {
+    const autoAt = getAutoNoShowAt(apptDate, apptSlotCode);
+    const wait = autoAt ? autoAt.getTime() - serverNowMs() : -1;
+    if (wait <= 0 || wait > 24 * 60 * 60 * 1000) return;
     const reload = window.setTimeout(() => { void refetch(); }, wait + 15_000);
     const lateReload = window.setTimeout(() => { void refetch(); }, wait + 75_000);
     return () => {
-      window.clearTimeout(timer);
       window.clearTimeout(reload);
       window.clearTimeout(lateReload);
     };
@@ -578,7 +585,7 @@ export function AppointmentDetailPage() {
     }
   };
 
-  // No-show: only on the appointment date, from 15 minutes after the scheduled time (server rule too).
+  // No-show: from the scheduled time, and on later days while still open without a check-in (server rule too).
   const noShow = getNoShowAvailability(appt.date, appt.slotCode);
   // Without a check-in, the server closes the consultation as No Show 15 minutes after its time.
   const awaitingCheckIn = !appt.actualArrivalAt && (
@@ -1180,13 +1187,15 @@ export function AppointmentDetailPage() {
                   </div>
                 )}
                 {attendanceStatus === AppointmentAttendanceStatus.IN_PROGRESS && !appt.actualArrivalAt && (
-                  // Started automatically at the scheduled time; a customer who arrives within the grace period can still check in.
-                  checkInButton
+                  // Started automatically at the scheduled time, no check-in yet: the customer can still
+                  // check in, or staff record a No Show. Customer Declined appears only after Check In.
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {checkInButton}
+                    {noShowButton}
+                  </div>
                 )}
-                {attendanceStatus === AppointmentAttendanceStatus.IN_PROGRESS && (
-                  <div className={cn('grid gap-4', !appt.actualArrivalAt && 'sm:grid-cols-2')}>
-                    {/* Started automatically at the scheduled time, but the customer never checked in. */}
-                    {!appt.actualArrivalAt && noShowButton}
+                {attendanceStatus === AppointmentAttendanceStatus.IN_PROGRESS && appt.actualArrivalAt && (
+                  <div className="grid gap-4">
                     <button
                       type="button"
                       onClick={() => updateAttendance('customer_declined')}
