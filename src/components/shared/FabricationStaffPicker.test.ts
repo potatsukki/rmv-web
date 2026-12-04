@@ -70,7 +70,8 @@ describe('installation schedule list', () => {
     }));
     // Both still in the workshop: furthest along first (Welding 38%, then not started).
     expect(html.indexOf('Jose Valdez')).toBeLessThan(html.indexOf('Alie Tyson'));
-    expect(html).toContain('Not yet eligible · every item must reach Quality Check · 2');
+    // 2026-12-05: no section bars in the list.
+    expect(html).not.toContain('Not yet eligible · every item must reach Quality Check');
     expect(html).toContain('Welding</span> · stage 3 of 8');
     expect(html).not.toContain('finishes ~');
     expect(html).not.toContain('Mar 30');
@@ -410,9 +411,10 @@ describe('team picker lifecycle rows', () => {
       ['On leave or unavailable', ['leave']],
     ]);
     const html = renderToStaticMarkup(createElement(FabricationStaffPicker, { staff: staffList, ariaLabel: 'Lead', currentProjectId: 'project-x' }));
-    expect(html).toContain('Eligible for assignment · 3');
-    expect(html).toContain('Not yet eligible · every item must reach Quality Check · 2');
-    expect(html).toContain('On leave or unavailable · 1');
+    // 2026-12-05: same order, but no section bars.
+    expect(html).not.toContain('Eligible for assignment · ');
+    expect(html).not.toContain('Not yet eligible · ');
+    expect(html).not.toContain('On leave or unavailable · ');
   });
 });
 
