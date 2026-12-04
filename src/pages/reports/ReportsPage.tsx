@@ -24,7 +24,6 @@ import {
 } from 'lucide-react';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -68,12 +67,9 @@ const formatCurrencyFull = (v: number) =>
 const formatStatus = (s: string) =>
   s.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
 
-type GroupBy = 'day' | 'week' | 'month';
-
 const CHART_GRID = 'var(--color-border)';
 const CHART_MUTED_TEXT = 'var(--text-metal-muted-color)';
 const CHART_PRIMARY_TEXT = 'var(--color-card-foreground)';
-const REVENUE_BAR_COLOR = '#89a9c1';
 
 /* ── Pipeline bar color map ── */
 const PIPELINE_COLORS: Record<string, string> = {
@@ -176,12 +172,10 @@ export function ReportsPage() {
   const isAdmin = user?.roles?.includes(Role.ADMIN);
   const isCashier = user?.roles?.includes(Role.CASHIER);
   const canAccessCashierReports = user?.roles?.some((role) => [Role.CASHIER, Role.ADMIN].includes(role));
-  const [revenueGroupBy, setRevenueGroupBy] = useState<GroupBy>('month');
   const [activeTab, setActiveTab] = useState<'analytics' | 'visit_reports'>('analytics');
 
-  const { data: revenue, isLoading: revLoading } = useRevenueReport({
-    groupBy: revenueGroupBy,
-  }, !!canAccessCashierReports);
+  // Only the Total Payments card uses this now; the Revenue graph is on the Revenue Report.
+  const { data: revenue, isLoading: revLoading } = useRevenueReport({ groupBy: 'month' }, !!canAccessCashierReports);
   const { data: pipeline, isLoading: pipeLoading } = useProjectPipelineReport(!!isAdmin);
   const { data: paymentStages, isLoading: psLoading } = usePaymentStageReport(!!canAccessCashierReports);
   const { data: workload, isLoading: wlLoading } = useWorkloadReport(!!isAdmin);
@@ -389,71 +383,7 @@ export function ReportsPage() {
         </Card>
       )}
 
-      {/* ── Revenue Chart ── */}
-      <Card className={`${isDark ? 'metal-panel-strong' : 'metal-panel'} rounded-[1.6rem] border-[color:var(--color-border)]/60`}>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className={`text-base font-semibold ${isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]'}`}>
-              Revenue
-            </CardTitle>
-            <p className={`mt-1 text-sm ${isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]'}`}>
-              Review incoming verified payments by time range.
-            </p>
-          </div>
-          <div className="flex gap-1">
-            {(['day', 'week', 'month'] as GroupBy[]).map((g) => (
-              <Button
-                key={g}
-                variant={revenueGroupBy === g ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setRevenueGroupBy(g)}
-                className={`capitalize rounded-xl border text-xs h-9 px-4 ${
-                  revenueGroupBy === g
-                    ? 'border-white/55 bg-[linear-gradient(180deg,rgba(248,250,252,0.99)_0%,rgba(224,232,240,0.97)_100%)] text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.94),0_16px_28px_rgba(0,0,0,0.22)] hover:bg-[linear-gradient(180deg,rgba(255,255,255,1)_0%,rgba(232,238,244,1)_100%)] dark:border-white/55 dark:bg-[linear-gradient(180deg,rgba(248,250,252,0.99)_0%,rgba(224,232,240,0.97)_100%)] dark:text-slate-950 dark:hover:bg-[linear-gradient(180deg,rgba(255,255,255,1)_0%,rgba(232,238,244,1)_100%)]'
-                    : isDark
-                      ? 'border-[color:var(--color-border)]/60 bg-slate-900/65 text-slate-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_20px_rgba(0,0,0,0.14)] hover:bg-slate-800/80 hover:text-white dark:bg-slate-900/70 dark:text-slate-200 dark:hover:bg-slate-800/90'
-                      : 'border-[color:var(--color-border)]/70 bg-white/82 text-[var(--text-metal-color)] shadow-[inset_0_1px_0_rgba(255,255,255,0.84),0_12px_20px_rgba(18,22,27,0.08)] hover:bg-white hover:text-[var(--color-card-foreground)]'
-                }`}
-              >
-                {g}
-              </Button>
-            ))}
-          </div>
-        </CardHeader>
-        <CardContent>
-          {revLoading ? (
-            <Skeleton className="h-64 w-full rounded-xl" />
-          ) : revenue && revenue.items.length > 0 && revenue.items.some((item: any) => item.total > 0) ? (
-            <div className={`rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3 ${isDark ? 'bg-[radial-gradient(circle_at_top,rgba(148,163,184,0.16),rgba(2,6,23,0.94)_62%)]' : 'bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.74),rgba(238,242,247,0.96)_68%)]'}`}>
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={revenue.items}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 12, fill: CHART_MUTED_TEXT }}
-                    stroke={CHART_GRID}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    tickFormatter={(v) => formatCurrency(v)}
-                    tick={{ fontSize: 12, fill: CHART_MUTED_TEXT }}
-                    stroke={CHART_GRID}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <Tooltip cursor={false} content={<ChartTooltip isCurrency isDark={isDark} />} />
-                  <Bar dataKey="total" fill={REVENUE_BAR_COLOR} activeBar={false} radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <p className="py-8 text-center text-sm text-[#86868b]">
-              No revenue data available.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      {/* The Revenue graph moved to the Revenue Report (2026-12-04). */}
 
       {/* ── Pipeline + Payment Stages ── */}
       <div className={`grid gap-5 ${isAdmin ? 'lg:grid-cols-2' : ''}`}>

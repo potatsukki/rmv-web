@@ -25,8 +25,12 @@ import { TRANSACTION_TYPE_LABELS, formatTransactionMethod } from '@/lib/transact
 import { cn, extractErrorMessage } from '@/lib/utils';
 import { useThemeStore } from '@/stores/theme.store';
 
-// Chart series color, validated (dataviz checks) against this app's light and dark card surfaces.
-const SERIES_COLOR = { light: '#257de0', dark: '#338ced' } as const;
+// Revenue graph colors, as on the Reports page graph it replaces (2026-12-04).
+const BAR_COLOR = '#89a9c1';
+const CHART_SURFACE = {
+  light: 'bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.74),rgba(238,242,247,0.96)_68%)]',
+  dark: 'bg-[radial-gradient(circle_at_top,rgba(148,163,184,0.16),rgba(2,6,23,0.94)_62%)]',
+} as const;
 const AXIS_TEXT = 'var(--text-metal-muted-color)';
 const GRID = 'var(--color-border)';
 // On screen the PDF's six text columns are stacked in three (Date/OR No., Customer/Project, Payment For/Method),
@@ -46,62 +50,66 @@ function RecordLink({ row }: { row: RevenueReportRow }) {
   return <span className={cn('text-xs', mutedText)}>—</span>;
 }
 
-function ChartTooltip({ active, payload, color }: { active?: boolean; payload?: ReadonlyArray<{ payload?: RevenueChartPoint }>; color: string }) {
+function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?: ReadonlyArray<{ payload?: RevenueChartPoint }>; isDark: boolean }) {
   const point = active ? payload?.[0]?.payload : undefined;
   if (!point) return null;
   return (
-    <div className="rounded-lg border border-[color:var(--color-border)] bg-[var(--color-card)] px-3 py-2 shadow-md">
-      <p className="flex items-center gap-2 text-sm font-semibold text-[var(--color-card-foreground)]">
-        <span aria-hidden className="h-0.5 w-3 rounded-full" style={{ backgroundColor: color }} />
-        {formatPeso(point.total)}
-      </p>
-      <p className={cn('mt-0.5 text-xs', mutedText)}>{point.title}</p>
-      <p className={cn('text-xs', mutedText)}>{paymentCount(point.count)}</p>
+    <div className={isDark
+      ? 'metal-panel-strong rounded-lg px-3 py-2 text-slate-50 shadow-[0_18px_34px_rgba(18,22,27,0.18)]'
+      : 'metal-panel rounded-lg px-3 py-2 text-[var(--color-card-foreground)] shadow-[0_12px_24px_rgba(18,22,27,0.08)]'}
+    >
+      <p className={cn('text-xs font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-muted-color)]')}>{point.title}</p>
+      <p className="text-sm font-semibold">{formatPeso(point.total)}</p>
+      <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]')}>{paymentCount(point.count)}</p>
     </div>
   );
 }
 
-function RevenueChart({ report, color }: { report: RevenueReportData; color: string }) {
+/** Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04). */
+function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
   const points = useMemo(() => revenueChartPoints(report), [report]);
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
   // One period is a single number: the Total Revenue card already shows it.
   if (points.length < 2) return null;
 
-  const xAxis = <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: GRID }} tick={{ fontSize: 12, fill: AXIS_TEXT }} minTickGap={12} />;
-  const yAxis = <YAxis width={68} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: AXIS_TEXT }} tickFormatter={formatAxis} />;
-  const grid = <CartesianGrid vertical={false} stroke={GRID} />;
+  const tick = { fontSize: 12, fill: AXIS_TEXT };
+  const xAxis = <XAxis dataKey="label" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={12} />;
+  const yAxis = <YAxis width={68} tick={tick} stroke={GRID} tickLine={false} axisLine={false} tickFormatter={formatAxis} />;
+  const grid = <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />;
 
   return (
-    <Card className="rounded-2xl">
-      <CardContent className="p-4">
-        <h2 className="text-base font-semibold">Revenue per {REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}</h2>
-        <p className={cn('text-xs', mutedText)}>Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}</p>
-        <div className="mt-3 h-[260px]">
-          <ResponsiveContainer width="100%" height="100%">
+    <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
+      <CardContent className="p-5 sm:p-6">
+        <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
+        <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
+          Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}, by {REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
+        </p>
+        <div className={cn('mt-5 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
+          <ResponsiveContainer width="100%" height={300}>
             {points.length <= REVENUE_CHART_BAR_LIMIT ? (
-              <BarChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <BarChart data={points}>
                 {grid}
                 {xAxis}
                 {yAxis}
-                <Tooltip cursor={false} content={<ChartTooltip color={color} />} />
-                <Bar dataKey="total" name="Revenue" fill={color} maxBarSize={24} radius={[4, 4, 0, 0]} activeBar={{ fillOpacity: 0.8 }} />
+                <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />
+                <Bar dataKey="total" name="Revenue" fill={BAR_COLOR} activeBar={false} radius={[6, 6, 0, 0]} />
               </BarChart>
             ) : (
-              <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <AreaChart data={points}>
                 {grid}
                 {xAxis}
                 {yAxis}
-                <Tooltip cursor={{ stroke: AXIS_TEXT, strokeWidth: 1 }} content={<ChartTooltip color={color} />} />
+                <Tooltip cursor={{ stroke: AXIS_TEXT, strokeWidth: 1 }} content={<ChartTooltip isDark={isDark} />} />
                 <Area
                   type="linear"
                   dataKey="total"
                   name="Revenue"
-                  stroke={color}
+                  stroke={BAR_COLOR}
                   strokeWidth={2}
-                  fill={color}
-                  fillOpacity={0.1}
+                  fill={BAR_COLOR}
+                  fillOpacity={0.25}
                   dot={false}
-                  activeDot={{ r: 4, fill: color, stroke: 'var(--color-card)', strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: BAR_COLOR, stroke: 'var(--color-card)', strokeWidth: 2 }}
                 />
               </AreaChart>
             )}
@@ -293,7 +301,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 /** Revenue Report (Admin + Cashier, 2026-12-04): verified payments by day, week, month or year, and Save as PDF. */
 export function RevenueReportPage() {
   const { resolvedTheme } = useThemeStore();
-  const seriesColor = resolvedTheme === 'dark' ? SERIES_COLOR.dark : SERIES_COLOR.light;
+  const isDark = resolvedTheme === 'dark';
   const today = useMemo(() => manilaToday(serverNow()), []);
   const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
   const [quickRange, setQuickRange] = useState<RevenueQuickRange | null>('this_month');
@@ -415,7 +423,7 @@ export function RevenueReportPage() {
       ) : showReport ? (
         <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
           <SummaryCards report={report} />
-          {report.totals.count > 0 && <RevenueChart report={report} color={seriesColor} />}
+          {report.totals.count > 0 && <RevenueChart report={report} isDark={isDark} />}
 
           <Card className="overflow-hidden rounded-2xl">
             <CardContent className="p-0">
