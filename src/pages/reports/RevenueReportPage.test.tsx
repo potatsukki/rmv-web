@@ -108,7 +108,7 @@ describe('RevenueReportPage', () => {
     expect(text(byTypeCard)).toEqual(['Project Payment', '₱7,000.00', 'Revision Fee', '₱0.00', 'Ocular Fee', '₱1,700.00']);
 
     const header = html.match(/<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1] ?? '';
-    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project', 'Payment For', 'Method', 'Project Payment', 'Revision Fee', 'Ocular Fee', 'Total Rev.']);
+    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project ID', 'Payment For', 'Method', 'Project Payment', 'Revision Fee', 'Ocular Fee', 'Total Rev.']);
 
     // The old row keeps its "Shop Drawing — …" text; its amount sits in Project Payment.
     const tableRows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
