@@ -9,7 +9,7 @@ export interface StaffBusyReason {
   /** The clashing appointment's busy time; null when it takes the whole day (ocular with no site pin). */
   busyFrom: string | null;
   busyUntil: string | null;
-  /** The new visit's own busy time at this slot (prep at the shop until back). */
+  /** The new visit's own busy time at this slot (prep at the shop until back); not shown in the list. */
   needsFrom: string | null;
   needsUntil: string | null;
   /** The other appointment starts first, so the staff is not back yet when this visit needs them. */
@@ -30,29 +30,42 @@ function slotLabel(slotCode: string) {
   return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
-/** Short reason after a taken time; "Staff unavailable" when the server gives none (older API). */
-export function staffBusySlotLabel(busy: StaffBusyReason | undefined): string {
+function visitName(type: string, slotCode: string) {
+  return `the ${slotLabel(slotCode)} ${type === 'ocular' ? 'ocular visit' : 'consultation'}`;
+}
+
+/**
+ * Short reason under a taken time, naming the clashing schedule: the same time, or not enough time
+ * after / before it (travel included). "Staff unavailable" when the server gives none (older API).
+ */
+export function staffBusySlotLabel(busy: StaffBusyReason | undefined, slotCode?: string): string {
   if (!busy) return 'Staff unavailable';
-  if (!busy.busyFrom || !busy.busyUntil) return 'Ocular with no site pin takes the day';
-  const needs = busy.needsFrom && busy.needsUntil ? `Needs ${busy.needsFrom}–${busy.needsUntil}; ` : '';
-  return busy.busyFirst ? `${needs}busy until ${busy.busyUntil}` : `${needs}busy from ${busy.busyFrom}`;
+  const other = visitName(busy.type, busy.slotCode);
+  if (!busy.busyFrom || !busy.busyUntil) return `${other.charAt(0).toUpperCase()}${other.slice(1)} has no site pin yet (takes the whole day)`;
+  if (slotCode && busy.slotCode === slotCode) return `Same time as ${other}`;
+  return busy.busyFirst ? `Not enough time after ${other}` : `Not enough time before ${other}`;
 }
 
 /** The staff is free, but the only staff left is needed by a customer booking with no staff yet (QA OQ-F1). */
 export const HELD_FOR_WAITING_BOOKING_LABEL = 'Kept for a customer booking that needs a sales staff';
 
 /** Why a time in the Schedule Ocular list can't be picked. */
-export function takenSlotLabel(slot: { customerBooked?: boolean; blocked?: boolean; heldForWaitingBooking?: boolean; staffBusy?: StaffBusyReason }): string {
+export function takenSlotLabel(slot: { slotCode?: string; customerBooked?: boolean; blocked?: boolean; heldForWaitingBooking?: boolean; staffBusy?: StaffBusyReason }): string {
   if (slot.customerBooked) return 'Customer already booked';
   if (slot.blocked) return 'Blocked';
   if (slot.heldForWaitingBooking) return HELD_FOR_WAITING_BOOKING_LABEL;
-  return staffBusySlotLabel(slot.staffBusy);
+  return staffBusySlotLabel(slot.staffBusy, slot.slotCode);
 }
 
-/** "Ocular visit APT-… at 10:00 AM: busy 8:15 AM–1:00 PM (prep and travel included)". */
+/**
+ * "9:00 AM · Ocular visit APT-… · prep at the shop from 6:45 AM, back ~12:30 PM if returning to the shop".
+ * The time comes first; "if returning" because from one ocular site the staff may go straight to the next.
+ */
 export function staffScheduleLine(entry: StaffScheduleEntry): string {
   const ocular = entry.type === 'ocular';
-  const what = `${ocular ? 'Ocular visit' : 'Consultation'}${entry.appointmentNumber ? ` ${entry.appointmentNumber}` : ''} at ${slotLabel(entry.slotCode)}`;
-  if (!entry.busyFrom || !entry.busyUntil) return `${what}: no site pin yet, takes the whole day`;
-  return `${what}: busy ${entry.busyFrom}–${entry.busyUntil}${ocular ? ' (prep and travel included)' : ''}`;
+  const what = `${slotLabel(entry.slotCode)} · ${ocular ? 'Ocular visit' : 'Consultation'}${entry.appointmentNumber ? ` ${entry.appointmentNumber}` : ''}`;
+  if (!entry.busyFrom || !entry.busyUntil) return `${what} · no site pin yet, takes the whole day`;
+  return ocular
+    ? `${what} · prep at the shop from ${entry.busyFrom}, back ~${entry.busyUntil} if returning to the shop`
+    : `${what} · ${entry.busyFrom}–${entry.busyUntil}`;
 }

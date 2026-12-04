@@ -7,26 +7,44 @@ const kendl: StaffBusyReason = {
   busyFrom: '8:15 AM', busyUntil: '1:00 PM', needsFrom: '10:45 AM', needsUntil: '4:30 PM', busyFirst: true,
 };
 
+// QA 2026-12-04 (Bugoy, Dec 24 with a 9 AM ocular): a short reason naming the clashing visit,
+// instead of "Needs …; busy until …" repeated on every taken time.
+const bugoy: StaffBusyReason = {
+  appointmentNumber: 'APT-20261224-0001', type: 'ocular', slotCode: '09:00',
+  busyFrom: '6:45 AM', busyUntil: '12:30 PM', needsFrom: '7:45 AM', needsUntil: '1:30 PM', busyFirst: true,
+};
+
 describe('staffBusySlotLabel', () => {
-  it('1 PM at a far site: needs the staff from 10:45 AM, but they are busy until 1:00 PM', () => {
-    expect(staffBusySlotLabel(kendl)).toBe('Needs 10:45 AM–4:30 PM; busy until 1:00 PM');
+  it('the same time as the other visit', () => {
+    expect(staffBusySlotLabel(bugoy, '09:00')).toBe('Same time as the 9:00 AM ocular visit');
   });
 
-  it('9 AM: this visit would still be out when the other one starts', () => {
-    expect(staffBusySlotLabel({ ...kendl, needsFrom: '6:45 AM', needsUntil: '12:30 PM', busyFirst: false }))
-      .toBe('Needs 6:45 AM–12:30 PM; busy from 8:15 AM');
+  it('after the other visit: not enough time to finish it and get here', () => {
+    expect(staffBusySlotLabel(bugoy, '11:00')).toBe('Not enough time after the 9:00 AM ocular visit');
+    expect(staffBusySlotLabel(kendl, '13:00')).toBe('Not enough time after the 10:00 AM ocular visit');
+  });
+
+  it('before the other visit: this one would still be out when it starts', () => {
+    expect(staffBusySlotLabel({ ...kendl, busyFirst: false }, '09:00')).toBe('Not enough time before the 10:00 AM ocular visit');
+  });
+
+  it('names a consultation as such', () => {
+    expect(staffBusySlotLabel({ ...kendl, type: 'office', slotCode: '14:00', busyFirst: false }, '13:00'))
+      .toBe('Not enough time before the 2:00 PM consultation');
   });
 
   it('an ocular with no site pin takes the day', () => {
-    expect(staffBusySlotLabel({ ...kendl, busyFrom: null, busyUntil: null })).toBe('Ocular with no site pin takes the day');
+    expect(staffBusySlotLabel({ ...kendl, busyFrom: null, busyUntil: null }, '13:00'))
+      .toBe('The 10:00 AM ocular visit has no site pin yet (takes the whole day)');
   });
 
-  it('without its own busy time, names only the other one', () => {
-    expect(staffBusySlotLabel({ ...kendl, needsFrom: null, needsUntil: null })).toBe('busy until 1:00 PM');
+  it('never repeats this visit\'s own busy time', () => {
+    expect(staffBusySlotLabel(kendl, '13:00')).not.toContain('Needs');
+    expect(staffBusySlotLabel(kendl)).toBe('Not enough time after the 10:00 AM ocular visit');
   });
 
   it('falls back to "Staff unavailable" when an older server gives no reason', () => {
-    expect(staffBusySlotLabel(undefined)).toBe('Staff unavailable');
+    expect(staffBusySlotLabel(undefined, '13:00')).toBe('Staff unavailable');
   });
 });
 
@@ -38,24 +56,25 @@ describe('takenSlotLabel', () => {
   it('keeps the existing order: customer booked, then blocked, then the staff reason', () => {
     expect(takenSlotLabel({ customerBooked: true, blocked: true, heldForWaitingBooking: true })).toBe('Customer already booked');
     expect(takenSlotLabel({ blocked: true, heldForWaitingBooking: true })).toBe('Blocked');
-    expect(takenSlotLabel({ staffBusy: kendl })).toBe('Needs 10:45 AM–4:30 PM; busy until 1:00 PM');
+    expect(takenSlotLabel({ slotCode: '10:00', staffBusy: bugoy })).toBe('Not enough time after the 9:00 AM ocular visit');
+    expect(takenSlotLabel({ slotCode: '09:00', staffBusy: bugoy })).toBe('Same time as the 9:00 AM ocular visit');
     expect(takenSlotLabel({})).toBe('Staff unavailable');
   });
 });
 
 describe('staffScheduleLine', () => {
-  it('an ocular visit includes prep and travel', () => {
-    expect(staffScheduleLine({ appointmentNumber: 'APT-20261207-0001', type: 'ocular', slotCode: '10:00', busyFrom: '8:15 AM', busyUntil: '1:00 PM' }))
-      .toBe('Ocular visit APT-20261207-0001 at 10:00 AM: busy 8:15 AM–1:00 PM (prep and travel included)');
+  it('an ocular visit: time first, then prep and the trip back if returning to the shop', () => {
+    expect(staffScheduleLine({ appointmentNumber: 'APT-20261224-0001', type: 'ocular', slotCode: '09:00', busyFrom: '6:45 AM', busyUntil: '12:30 PM' }))
+      .toBe('9:00 AM · Ocular visit APT-20261224-0001 · prep at the shop from 6:45 AM, back ~12:30 PM if returning to the shop');
   });
 
   it('a consultation is its hour', () => {
     expect(staffScheduleLine({ type: 'office', slotCode: '14:00', busyFrom: '2:00 PM', busyUntil: '3:00 PM' }))
-      .toBe('Consultation at 2:00 PM: busy 2:00 PM–3:00 PM');
+      .toBe('2:00 PM · Consultation · 2:00 PM–3:00 PM');
   });
 
   it('an ocular with no site pin takes the whole day', () => {
     expect(staffScheduleLine({ appointmentNumber: 'APT-1', type: 'ocular', slotCode: '09:00', busyFrom: null, busyUntil: null }))
-      .toBe('Ocular visit APT-1 at 9:00 AM: no site pin yet, takes the whole day');
+      .toBe('9:00 AM · Ocular visit APT-1 · no site pin yet, takes the whole day');
   });
 });
