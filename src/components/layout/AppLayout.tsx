@@ -332,7 +332,7 @@ export function AppLayout() {
     const handleConnected = () => {
       if (!socketMissedEventsRef.current) return;
       socketMissedEventsRef.current = false;
-      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard'], ['reports', 'revenue-report'], ['visit-reports']]) {
+      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard'], ['reports', 'revenue-report'], ['reports', 'payment-stages'], ['visit-reports']]) {
         queryClientRef.current.invalidateQueries({ queryKey });
       }
       invalidateFabricationTeamQueries(queryClientRef.current);
@@ -351,12 +351,21 @@ export function AppLayout() {
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
       // Revenue Report (2026-12-04): cash received on site is revenue from the moment it is recorded.
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'revenue-report'] });
+      // Payment Stages chart + Amounts Receivable (2026-12-04).
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'payment-stages'] });
+    };
+
+    // Realtime (2026-12-04): a payment plan was chosen or changed, a stage became due, or a project was
+    // cancelled. Quiet (no toast): the Payment Stages chart and Amounts Receivable reload.
+    const handlePaymentStagesUpdated = () => {
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'payment-stages'] });
     };
 
     const handleNewNotification = (n: import('@/lib/types').Notification) => {
       addNotificationRef.current(n);
       queryClientRef.current.invalidateQueries({ queryKey: ['notifications'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'payment-stages'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['appointments'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['projects'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['visit-reports'] });
@@ -378,6 +387,8 @@ export function AppLayout() {
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
       // Revenue Report (2026-12-04): a verified payment shows up without a refresh.
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'revenue-report'] });
+      // Payment Stages chart + Amounts Receivable (2026-12-04): proof sent, verified or declined.
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'payment-stages'] });
       // Ocular Fees tab: a cash record or review by the cashier or the admin leaves the other screen at once (2026-11-30).
       queryClientRef.current.invalidateQueries({ queryKey: ['ocular-fee-queue'] });
 
@@ -402,6 +413,7 @@ export function AppLayout() {
     sock.on('payments:queue-updated', handlePaymentsQueueUpdate);
     sock.on('fabrication:team-updated', handleFabricationTeamUpdated);
     sock.on('cash:updated', handleCashUpdated);
+    sock.on('reports:payment-stages-updated', handlePaymentStagesUpdated);
     sock.on('disconnect', handleConnectionLost);
     sock.on('connect_error', handleConnectionLost);
     sock.on('connect', handleConnected);
@@ -411,6 +423,7 @@ export function AppLayout() {
       sock.off('payments:queue-updated', handlePaymentsQueueUpdate);
       sock.off('fabrication:team-updated', handleFabricationTeamUpdated);
       sock.off('cash:updated', handleCashUpdated);
+      sock.off('reports:payment-stages-updated', handlePaymentStagesUpdated);
       sock.off('disconnect', handleConnectionLost);
       sock.off('connect_error', handleConnectionLost);
       sock.off('connect', handleConnected);

@@ -16,7 +16,7 @@ import { manilaToday } from '@/lib/delivery-schedule';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS, REVENUE_QUICK_RANGES,
   defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, paymentCount,
-  quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueRangeProblem,
+  quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem,
   type RevenueChartPoint, type RevenueGroupBy, type RevenueQuickRange, type RevenueReportData, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
@@ -69,8 +69,6 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
 function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
   const points = useMemo(() => revenueChartPoints(report), [report]);
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
-  // One period is a single number: the Total Revenue card already shows it.
-  if (points.length < 2) return null;
 
   const tick = { fontSize: 12, fill: AXIS_TEXT };
   const xAxis = <XAxis dataKey="label" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={12} />;
@@ -92,7 +90,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
                 {xAxis}
                 {yAxis}
                 <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />
-                <Bar dataKey="total" name="Revenue" fill={BAR_COLOR} activeBar={false} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="total" name="Revenue" fill={BAR_COLOR} maxBarSize={points.length === 1 ? 96 : undefined} activeBar={false} radius={[6, 6, 0, 0]} />
               </BarChart>
             ) : (
               <AreaChart data={points}>
@@ -140,7 +138,7 @@ function SummaryCards({ report }: { report: RevenueReportData }) {
             {REVENUE_AMOUNT_COLUMNS.map((column) => (
               <div key={column.type} className="flex items-center justify-between gap-3">
                 <dt className={mutedText}>{column.label}</dt>
-                <dd className="font-semibold tabular-nums">{formatPeso(totals.byType[column.type] ?? 0)}</dd>
+                <dd className="font-semibold tabular-nums">{formatPeso(revenueColumnTotal(column, totals))}</dd>
               </div>
             ))}
           </dl>
@@ -173,7 +171,7 @@ function AmountCells({ totals }: { totals: RevenueReportTotals }) {
   return (
     <>
       {REVENUE_AMOUNT_COLUMNS.map((column) => (
-        <TableCell key={column.type} className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(totals.byType[column.type] ?? 0)}</TableCell>
+        <TableCell key={column.type} className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(revenueColumnTotal(column, totals))}</TableCell>
       ))}
       <TableCell className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(totals.revenue)}</TableCell>
     </>
@@ -194,7 +192,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
   return (
     <>
       {/* Phones and narrow windows: cards */}
-      <div className="xl:hidden">
+      <div className="@min-[56rem]/report:hidden">
         {report.groups.map((group) => (
           <section key={group.key} className="border-b border-[color:var(--color-border)]">
             <h3 className="px-4 pt-4 text-sm font-bold underline underline-offset-4">{group.label}</h3>
@@ -234,15 +232,15 @@ function ReportTable({ report }: { report: RevenueReportData }) {
       </div>
 
       {/* Wide windows: the PDF's table */}
-      <div className="hidden xl:block">
+      <div className="hidden @min-[56rem]/report:block">
         <Table>
           <TableHeader>
             <TableRow>
               <StackedHead top="Date" bottom="OR No." />
-              <StackedHead top="Customer" bottom="Project / Appt." />
-              <StackedHead top="Payment For" bottom="Method" />
-              {REVENUE_AMOUNT_COLUMNS.map((column) => <StackedHead key={column.type} top={column.label} className="w-[84px] text-right" />)}
-              <StackedHead top="Total Rev." className="w-[96px] text-right" />
+              <StackedHead top="Customer" bottom="Project / Appt." className="w-[18%]" />
+              <StackedHead top="Payment For" bottom="Method" className="w-[24%]" />
+              {REVENUE_AMOUNT_COLUMNS.map((column) => <StackedHead key={column.type} top={column.label} className="text-right" />)}
+              <StackedHead top="Total Rev." className="text-right" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -261,22 +259,25 @@ function ReportTable({ report }: { report: RevenueReportData }) {
                         <p>{received.date} <span className={mutedText}>{received.time}</span></p>
                         <p className="mt-0.5 font-mono text-[11px]">{row.receiptNumber || '—'}</p>
                       </TableCell>
-                      <TableCell className={cn(cellPadding, 'min-w-[150px] text-sm')}>
+                      <TableCell className={cn(cellPadding, 'text-sm [overflow-wrap:anywhere]')}>
                         <p>{row.customerName}</p>
                         <p className="mt-0.5"><RecordLink row={row} /></p>
                       </TableCell>
-                      <TableCell className={cn(cellPadding, 'min-w-[180px] text-sm')}>
+                      <TableCell className={cn(cellPadding, 'text-sm [overflow-wrap:anywhere]')}>
                         <p>{row.description}</p>
                         <p className={cn('mt-0.5 text-xs', mutedText)}>{formatTransactionMethod(row.method)}</p>
                       </TableCell>
-                      {REVENUE_AMOUNT_COLUMNS.map((column) => (
-                        <TableCell
-                          key={column.type}
-                          className={cn(cellPadding, 'whitespace-nowrap text-right text-sm tabular-nums', row.type !== column.type && 'text-slate-400 dark:text-slate-500')}
-                        >
-                          {formatReportAmount(row.type === column.type ? row.amount : 0)}
-                        </TableCell>
-                      ))}
+                      {REVENUE_AMOUNT_COLUMNS.map((column) => {
+                        const amount = revenueColumnRowAmount(column, row);
+                        return (
+                          <TableCell
+                            key={column.type}
+                            className={cn(cellPadding, 'whitespace-nowrap text-right text-sm tabular-nums', amount === 0 && 'text-slate-400 dark:text-slate-500')}
+                          >
+                            {formatReportAmount(amount)}
+                          </TableCell>
+                        );
+                      })}
                       <TableCell className={cn(cellPadding, 'whitespace-nowrap text-right text-sm font-semibold tabular-nums')}>{formatReportAmount(row.amount)}</TableCell>
                     </TableRow>
                   );
@@ -361,7 +362,7 @@ export function RevenueReportPage() {
                 key={range.value}
                 type="button"
                 size="sm"
-                variant={quickRange === range.value ? 'default' : 'outline'}
+                variant={quickRange === range.value ? 'prominent' : 'outline'}
                 aria-pressed={quickRange === range.value}
                 className="h-8 rounded-lg px-3 text-xs"
                 onClick={() => applyQuickRange(range.value)}
@@ -423,10 +424,10 @@ export function RevenueReportPage() {
       ) : showReport ? (
         <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
           <SummaryCards report={report} />
-          {report.totals.count > 0 && <RevenueChart report={report} isDark={isDark} />}
+          <RevenueChart report={report} isDark={isDark} />
 
           <Card className="overflow-hidden rounded-2xl">
-            <CardContent className="p-0">
+            <CardContent className="@container/report p-0">
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <h2 className="text-base font-semibold">
                   {formatReportRange(report.dateFrom, report.dateTo)} · Group By: {REVENUE_GROUP_BY_LABELS[report.groupBy]}

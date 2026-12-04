@@ -55,12 +55,11 @@ function customerDisplayName(report: VisitReport): string {
   return `Customer ${rawId(report.customerId).slice(-6)}`;
 }
 
-/** Derive an aggregate status for a group of reports. Priority: returned > draft > submitted > completed */
+/** Derive an aggregate status for a group of reports. Priority: returned > draft > completed */
 function groupStatus(reports: VisitReport[]): string {
   const statuses = new Set(reports.map(displayVisitReportStatus));
   if (statuses.has(VisitReportStatus.RETURNED)) return VisitReportStatus.RETURNED;
   if (statuses.has(VisitReportStatus.DRAFT)) return VisitReportStatus.DRAFT;
-  if (statuses.has(VisitReportStatus.SUBMITTED)) return VisitReportStatus.SUBMITTED;
   if (statuses.has(VisitReportStatus.COMPLETED)) return VisitReportStatus.COMPLETED;
   return reports[0]?.status || VisitReportStatus.DRAFT;
 }
@@ -132,7 +131,6 @@ interface ReportSection {
 const STATUS_FILTERS = [
   { label: 'All Reports', value: '' },
   { label: 'Draft', value: VisitReportStatus.DRAFT },
-  { label: 'Submitted', value: VisitReportStatus.SUBMITTED },
   // Returned reports are listed under Draft (both are still with Sales); their badge says Returned.
   { label: 'Completed', value: VisitReportStatus.COMPLETED },
 ];
@@ -141,10 +139,6 @@ const statusConfig: Record<string, { label: string; dot: string }> = {
   [VisitReportStatus.DRAFT]: {
     label: 'Draft',
     dot: 'bg-[#9099a3]',
-  },
-  [VisitReportStatus.SUBMITTED]: {
-    label: 'Submitted',
-    dot: 'bg-[#8da4b8]',
   },
   [VisitReportStatus.RETURNED]: {
     label: 'Returned',
@@ -214,7 +208,7 @@ function StageVisitReportsList({ isEmbedded, stage }: { isEmbedded?: boolean; st
   const filtersByDisplayedStatus = isDisplayedStatusFilter(statusFilter);
   const params: Record<string, string> = {};
   if (stage) params.stage = stage;
-  // Draft (draft + returned), Submitted and Completed filter the loaded reports below.
+  // Draft and Completed filter the loaded reports below.
   if (statusFilter && !filtersByDisplayedStatus) params.status = statusFilter;
   if (filtersByDisplayedStatus) params.limit = '100';
   if (search) params.search = search;
@@ -380,7 +374,7 @@ function PendingVisitReportsList({ isEmbedded }: { isEmbedded?: boolean }) {
       reports: item.reports,
       customerName: customerDisplayName(item.reports[0]!),
       visitTypeLabel: visitTypeLabel(item.visitTypes),
-      status: item.status,
+      status: displayVisitReportStatus(item),
       latestUpdate: item.latestUpdate,
       visitDate: visitDateLabel(item.reports[0]!),
       submitted: { kind: 'not_submitted' as const },

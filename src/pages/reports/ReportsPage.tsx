@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import {
   BarChart,
   Bar,
@@ -9,6 +9,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   Cell,
+  LabelList,
 } from 'recharts';
 import {
   CreditCard,
@@ -35,6 +36,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { VisitReportsListPage } from '../visit-reports/VisitReportsListPage';
+import { RevenueReportPage } from './RevenueReportPage';
 import {
   useRevenueReport,
   useProjectPipelineReport,
@@ -46,8 +48,25 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { Role } from '@/lib/constants';
+import {
+  PAYMENT_STAGE_GROUPS,
+  paymentStageTooltipText,
+  paymentStagesDescription,
+  type PaymentStageGroupData,
+} from '@/lib/payment-stage-groups';
 
 /* ── Helpers ── */
+
+/** The Revenue Report tab has its own URL (2026-12-04), so bookmarks, Ctrl+K and the Cashier + Admin route guard keep working. */
+const REVENUE_REPORT_PATH = '/reports/revenue';
+type LocalReportsTab = 'analytics' | 'visit_reports';
+
+const reportsTabClass = (active: boolean) =>
+  `shrink-0 whitespace-nowrap px-4 py-2 text-sm font-semibold rounded-t-lg transition-colors ${
+    active
+      ? 'text-[var(--color-card-foreground)] border-b-2 border-cyan-500 bg-[color:var(--color-muted)]/40'
+      : 'text-[var(--text-metal-color)] hover:text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]/20'
+  }`;
 
 const formatCurrency = (v: number) =>
   new Intl.NumberFormat('en-PH', {
@@ -83,14 +102,27 @@ const PIPELINE_COLORS: Record<string, string> = {
   cancelled: '#f07167',
 };
 
-/* ── Payment stage bar color map ── */
-const STAGE_COLORS: Record<string, string> = {
-  verified: '#38c993',
-  pending: '#f5b84a',
-  awaiting_proof: '#9aaabd',
-  declined: '#f07167',
-  overdue: '#e45151',
-};
+/* ── Payment Stages chart rows (2026-12-04): the six groups in fixed order ── */
+function paymentStageChartRows(groups: PaymentStageGroupData[]) {
+  return PAYMENT_STAGE_GROUPS.map((group) => {
+    const data = groups.find((entry) => entry.key === group.key);
+    return { key: group.key, name: group.label, color: group.color, count: data?.count ?? 0, amount: data?.amount ?? 0 };
+  });
+}
+
+/* ── Payment Stages tooltip: "3 stages · ₱45,000.00" ── */
+function PaymentStageTooltip({ active, payload, isDark }: any) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload as { name: string; count: number; amount: number };
+  return (
+    <div className={isDark ? 'metal-panel-strong rounded-lg px-3 py-2 text-slate-50 shadow-[0_18px_34px_rgba(18,22,27,0.18)]' : 'metal-panel rounded-lg px-3 py-2 text-[var(--color-card-foreground)] shadow-[0_12px_24px_rgba(18,22,27,0.08)]'}>
+      <p className={isDark ? 'text-xs font-medium text-slate-300' : 'text-xs font-medium text-[var(--text-metal-muted-color)]'}>{row.name}</p>
+      <p className={isDark ? 'text-sm font-semibold text-slate-50' : 'text-sm font-semibold text-[var(--color-card-foreground)]'}>
+        {paymentStageTooltipText(row.count, row.amount)}
+      </p>
+    </div>
+  );
+}
 
 /* ── Custom tooltip ── */
 function ChartTooltip({ active, payload, label, isCurrency, isDark }: any) {
@@ -172,7 +204,22 @@ export function ReportsPage() {
   const isAdmin = user?.roles?.includes(Role.ADMIN);
   const isCashier = user?.roles?.includes(Role.CASHIER);
   const canAccessCashierReports = user?.roles?.some((role) => [Role.CASHIER, Role.ADMIN].includes(role));
-  const [activeTab, setActiveTab] = useState<'analytics' | 'visit_reports'>('analytics');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const onRevenuePath = /^\/reports\/revenue\/?$/i.test(location.pathname);
+  // Coming back from the Revenue Report URL, the tab to open rides in the navigation state.
+  const [localTab, setLocalTab] = useState<LocalReportsTab>(
+    (location.state as { tab?: unknown } | null)?.tab === 'visit_reports' ? 'visit_reports' : 'analytics',
+  );
+  const activeTab: LocalReportsTab | 'revenue' = onRevenuePath && canAccessCashierReports ? 'revenue' : localTab;
+  const openTab = (tab: LocalReportsTab | 'revenue') => {
+    if (tab === 'revenue') {
+      if (!onRevenuePath) navigate(REVENUE_REPORT_PATH);
+      return;
+    }
+    setLocalTab(tab);
+    if (onRevenuePath) navigate('/reports', { state: tab === 'visit_reports' ? { tab } : null });
+  };
 
   // Only the Total Payments card uses this now; the Revenue graph is on the Revenue Report.
   const { data: revenue, isLoading: revLoading } = useRevenueReport({ groupBy: 'month' }, !!canAccessCashierReports);
@@ -186,26 +233,18 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex space-x-2 border-b border-[color:var(--color-border)]/60 mb-2 pb-2">
-        <button
-          onClick={() => setActiveTab('analytics')}
-          className={`px-4 py-2 text-sm font-semibold rounded-t-lg transition-colors ${
-            activeTab === 'analytics'
-              ? 'text-[var(--color-card-foreground)] border-b-2 border-cyan-500 bg-[color:var(--color-muted)]/40'
-              : 'text-[var(--text-metal-color)] hover:text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]/20'
-          }`}
-        >
+      <div className="flex flex-wrap gap-x-2 gap-y-1 border-b border-[color:var(--color-border)]/60 mb-2 pb-2">
+        <button type="button" onClick={() => openTab('analytics')} className={reportsTabClass(activeTab === 'analytics')}>
           Analytics Dashboard
         </button>
+        {/* Revenue Report (Cashier + Admin): moved here from the sidebar, 2026-12-04. */}
+        {canAccessCashierReports && (
+          <button type="button" onClick={() => openTab('revenue')} className={reportsTabClass(activeTab === 'revenue')}>
+            Revenue Report
+          </button>
+        )}
         {!isCashier && (
-          <button
-            onClick={() => setActiveTab('visit_reports')}
-            className={`px-4 py-2 text-sm font-semibold rounded-t-lg transition-colors ${
-              activeTab === 'visit_reports'
-                ? 'text-[var(--color-card-foreground)] border-b-2 border-cyan-500 bg-[color:var(--color-muted)]/40'
-                : 'text-[var(--text-metal-color)] hover:text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]/20'
-            }`}
-          >
+          <button type="button" onClick={() => openTab('visit_reports')} className={reportsTabClass(activeTab === 'visit_reports')}>
             Visit Reports
           </button>
         )}
@@ -385,7 +424,8 @@ export function ReportsPage() {
 
       {/* The Revenue graph moved to the Revenue Report (2026-12-04). */}
 
-      {/* ── Pipeline + Payment Stages ── */}
+      {/* ── Pipeline + Payment Stages (Cashier + Admin only; Engineer sees neither, 2026-12-04) ── */}
+      {canAccessCashierReports && (
       <div className={`grid gap-5 ${isAdmin ? 'lg:grid-cols-2' : ''}`}>
         {/* Project Pipeline — admin only */}
         {isAdmin && (
@@ -448,37 +488,31 @@ export function ReportsPage() {
           </Card>
         )}
 
-        {/* Payment Stages */}
+        {/* Payment Stages (2026-12-04): six fixed groups, cancelled projects and ₱0 stages left out, real-time */}
         <Card className="metal-panel-strong rounded-[1.6rem] border-[color:var(--color-border)]/60">
           <CardHeader>
             <CardTitle className="text-base font-semibold text-[var(--color-card-foreground)]">
               Payment Stages
             </CardTitle>
             <p className={`text-sm ${sectionDescriptionClass}`}>
-              Surface pending proof, overdue balances, and verification pressure.
+              {paymentStagesDescription(paymentStages?.overdueAfterDays ?? 3)}
             </p>
           </CardHeader>
           <CardContent>
             {psLoading ? (
               <Skeleton className="h-64 w-full rounded-xl" />
-            ) : paymentStages && paymentStages.byStatus.length > 0 ? (
+            ) : paymentStages?.stageGroups && paymentStages.stageGroups.some((group) => group.count > 0) ? (
               <div className={`rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3 ${chartSurfaceClass}`}>
-                <ResponsiveContainer
-                  width="100%"
-                  height={Math.max(200, paymentStages.byStatus.length * 44)}
-                >
+                <ResponsiveContainer width="100%" height={PAYMENT_STAGE_GROUPS.length * 44}>
                   <BarChart
-                    data={paymentStages.byStatus.map((p) => ({
-                      name: formatStatus(String(p.status)),
-                      count: p.count,
-                      fill: STAGE_COLORS[p.status] || '#9aaabd',
-                    }))}
+                    data={paymentStageChartRows(paymentStages.stageGroups)}
                     layout="vertical"
-                    margin={{ left: 0, right: 16 }}
+                    margin={{ left: 0, right: 36 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} horizontal={false} />
                     <XAxis
                       type="number"
+                      allowDecimals={false}
                       tick={{ fontSize: 12, fill: CHART_MUTED_TEXT }}
                       stroke={CHART_GRID}
                       tickLine={false}
@@ -488,16 +522,17 @@ export function ReportsPage() {
                       dataKey="name"
                       type="category"
                       tick={{ fontSize: 12, fill: CHART_PRIMARY_TEXT }}
-                      width={110}
+                      width={124}
                       stroke="transparent"
                       tickLine={false}
                       axisLine={false}
                     />
-                    <Tooltip cursor={false} content={<ChartTooltip />} />
-                    <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={24} activeBar={false}>
-                      {paymentStages.byStatus.map((p, i) => (
-                        <Cell key={i} fill={STAGE_COLORS[p.status] || '#9aaabd'} />
+                    <Tooltip cursor={false} content={<PaymentStageTooltip isDark={isDark} />} />
+                    <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={24} activeBar={false} isAnimationActive={false}>
+                      {PAYMENT_STAGE_GROUPS.map((group) => (
+                        <Cell key={group.key} fill={group.color} />
                       ))}
+                      <LabelList dataKey="count" position="right" fill={CHART_PRIMARY_TEXT} fontSize={12} />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
@@ -510,6 +545,7 @@ export function ReportsPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* ── Staff Workload — admin only ── */}
       {isAdmin && (
@@ -579,6 +615,8 @@ export function ReportsPage() {
 
       </div>
       )}
+
+      {activeTab === 'revenue' && <RevenueReportPage />}
 
       {!isCashier && activeTab === 'visit_reports' && (
         <VisitReportsListPage isEmbedded />

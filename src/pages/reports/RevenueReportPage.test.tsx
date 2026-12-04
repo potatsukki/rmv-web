@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RevenueReportData, RevenueReportRow } from '@/lib/revenue-report';
+import {
+  quickRangeDates, REVENUE_GROUP_BY, REVENUE_QUICK_RANGES, revenueChartPoints,
+  type RevenueReportData, type RevenueReportRow,
+} from '@/lib/revenue-report';
 
 const mocks = vi.hoisted(() => ({ overview: vi.fn(), download: vi.fn() }));
 
@@ -65,6 +68,21 @@ beforeEach(() => {
 });
 
 describe('RevenueReportPage', () => {
+  describe.each(REVENUE_QUICK_RANGES)('$label revenue graph', ({ value }) => {
+    it.each(REVENUE_GROUP_BY)('renders the graph grouped by %s', (groupBy) => {
+      const today = '2026-12-04';
+      const key = { day: today, week: 'week:2026-11-30', month: '2026-12', year: '2026' }[groupBy];
+      const group = { ...report.groups[1]!, key };
+      const data = {
+        ...report, ...quickRangeDates(value, today), groupBy, groups: [group],
+        totals: { ...group.totals, byMethod: [{ method: 'gcash', amount: 1000, count: 1 }] }, rowCount: 1,
+      };
+      expect(render({ data })).toContain('recharts-responsive-container');
+      expect(revenueChartPoints(data).filter((point) => point.count > 0))
+        .toEqual([expect.objectContaining({ key, total: 1000, count: 1 })]);
+    });
+  });
+
   it('opens on This Month (Dec 1 to today, Manila) grouped by Day', () => {
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' }, true);
@@ -80,7 +98,26 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('₱8,700.00');
     expect(html).toContain('3 payments · 12/01/2026 - 12/04/2026');
     expect(html).toContain('QR Ph');
-    expect(html).toContain('Shop Drawing');
+  });
+
+  it('has no Shop Drawing column; an old Shop Drawing payment counts under Project Payment (2026-12-04)', () => {
+    const html = render({ data: report });
+    const text = (fragment: string) => fragment.replace(/<[^>]+>/g, '|').split('|').map((part) => part.trim()).filter(Boolean);
+
+    const byTypeCard = html.match(/By type<\/p><dl[^>]*>([\s\S]*?)<\/dl>/)?.[1] ?? '';
+    expect(text(byTypeCard)).toEqual(['Project Payment', '₱7,000.00', 'Revision Fee', '₱0.00', 'Ocular Fee', '₱1,700.00']);
+
+    const header = html.match(/<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1] ?? '';
+    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project / Appt.', 'Payment For', 'Method', 'Project Payment', 'Revision Fee', 'Ocular Fee', 'Total Rev.']);
+
+    // The old row keeps its "Shop Drawing — …" text; its amount sits in Project Payment.
+    const tableRows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
+    const shopDrawingRow = tableRows.find((tableRow) => tableRow.includes('Shop Drawing — Railings Project')) ?? '';
+    expect(text(shopDrawingRow).slice(-4)).toEqual(['1,000.00', '0.00', '0.00', '1,000.00']);
+    const groupTotals = tableRows.find((tableRow) => tableRow.includes('Friday, December 4, 2026 Totals')) ?? '';
+    expect(text(groupTotals).slice(-4)).toEqual(['1,000.00', '0.00', '0.00', '1,000.00']);
+    const grandTotal = tableRows.find((tableRow) => tableRow.includes('Grand Total')) ?? '';
+    expect(text(grandTotal).slice(-4)).toEqual(['7,000.00', '0.00', '1,700.00', '8,700.00']);
   });
 
   it('lists the payments like the PDF: gray bar, group headers, rows, Totals and Grand Total', () => {
@@ -102,6 +139,8 @@ describe('RevenueReportPage', () => {
 
   it('says so when no payment came in', () => {
     const html = render({ data: emptyReport });
+    expect(html).toContain('recharts-responsive-container');
+    expect(revenueChartPoints(emptyReport).map((point) => point.total)).toEqual([0, 0, 0, 0]);
     expect(html).toContain('No verified payments from 12/01/2026 to 12/04/2026.');
     expect(html).not.toContain('Grand Total');
   });
