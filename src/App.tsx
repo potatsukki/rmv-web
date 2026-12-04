@@ -183,6 +183,9 @@ const CashCollectionsPage = lazy(() =>
 const ReportsPage = lazy(() =>
   import('@/pages/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
 );
+const RevenueReportPage = lazy(() =>
+  import('@/pages/reports/RevenueReportPage').then((module) => ({ default: module.RevenueReportPage })),
+);
 const UsersPage = lazy(() =>
   import('@/pages/admin/UsersPage').then((module) => ({ default: module.UsersPage })),
 );
@@ -437,6 +440,11 @@ export default function App() {
 
               <Route element={<ProtectedRoute allowedRoles={REPORT_ROLES} />}>
                 <Route path="/reports" element={<ReportsPage />} />
+              </Route>
+
+              {/* Revenue Report (2026-12-04): Admin and Cashier only. */}
+              <Route element={<ProtectedRoute allowedRoles={[Role.CASHIER, Role.ADMIN]} />}>
+                <Route path="/reports/revenue" element={<RevenueReportPage />} />
               </Route>
 
               <Route element={<ProtectedRoute allowedRoles={ADMIN_ROLES} />}>

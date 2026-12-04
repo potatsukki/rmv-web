@@ -24,6 +24,9 @@ function isNavItemActive(pathname: string, itemPath: string): boolean {
 
   if (itemPath === '/projects' && pathname === '/projects/create') return false;
 
+  // The Revenue Report has its own menu item, so Reports / Analytics stays unlit there.
+  if (itemPath === '/reports' && pathname.startsWith('/reports/revenue')) return false;
+
   if (itemPath === '/appointments') {
     return (
       pathname === '/appointments' ||
