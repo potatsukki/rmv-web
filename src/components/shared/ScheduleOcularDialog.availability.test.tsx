@@ -61,6 +61,15 @@ beforeEach(() => {
 });
 
 describe('ocular availability render states', () => {
+  // QA 2026-12-04: the pinned site goes to the slot and day lookups, so the server can chain the
+  // visit with the staff's other oculars that day. Nothing on screen changes.
+  it('sends the pinned site with the route to both availability lookups', () => {
+    dialog({ calendarOpen: true });
+    const route = { travelMinutes: 30, distanceKm: 3, siteLat: 14, siteLng: 121 };
+    expect(mock.useSlots).toHaveBeenCalledWith('2027-01-15', 'ocular', expect.objectContaining({ route, salesStaffId: 'sales-1' }));
+    expect(mock.useDays).toHaveBeenCalledWith('2027-01', 'ocular', expect.objectContaining({ route, salesStaffId: 'sales-1' }));
+  });
+
   it('keeps all seven times visible, disables conflicts and names the reason when only 4 PM fits', () => {
     const { tree, submit } = dialog();
     const slots = tree.filter((node) => node.type === SelectItem);
