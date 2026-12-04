@@ -48,6 +48,7 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   payments: { title: 'Payments', description: 'Invoices and payment tracking' },
   cash: { title: 'Cash Flow', description: 'Cash collection management' },
   reports: { title: 'Reports', description: 'Analytics and insights' },
+  'reports/revenue': { title: 'Revenue Report', description: 'Verified payments by day, week, month or year' },
   users: { title: 'Manage Accounts', description: 'User and access management' },
   settings: { title: 'Settings', description: 'System configuration' },
   help: { title: 'Help Center', description: 'Guides and support information' },
@@ -134,6 +135,13 @@ const quickSearchItems: QuickSearchItem[] = [
     path: '/reports',
     description: 'System analytics and reports',
     keywords: ['analytics', 'charts', 'insights'],
+    roles: [Role.ADMIN, Role.CASHIER],
+  },
+  {
+    title: 'Revenue Report',
+    path: '/reports/revenue',
+    description: 'Verified payments by day, week, month or year; save as PDF',
+    keywords: ['revenue', 'income', 'sales', 'pdf', 'daily', 'weekly', 'monthly', 'yearly'],
     roles: [Role.ADMIN, Role.CASHIER],
   },
   {
@@ -324,7 +332,7 @@ export function AppLayout() {
     const handleConnected = () => {
       if (!socketMissedEventsRef.current) return;
       socketMissedEventsRef.current = false;
-      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard'], ['visit-reports']]) {
+      for (const queryKey of [['notifications'], ['appointments'], ['projects'], ['cash'], ['reports', 'dashboard'], ['reports', 'revenue-report'], ['visit-reports']]) {
         queryClientRef.current.invalidateQueries({ queryKey });
       }
       invalidateFabricationTeamQueries(queryClientRef.current);
@@ -341,6 +349,8 @@ export function AppLayout() {
     const handleCashUpdated = () => {
       queryClientRef.current.invalidateQueries({ queryKey: ['cash'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
+      // Revenue Report (2026-12-04): cash received on site is revenue from the moment it is recorded.
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'revenue-report'] });
     };
 
     const handleNewNotification = (n: import('@/lib/types').Notification) => {
@@ -357,6 +367,7 @@ export function AppLayout() {
       if (n.category === 'payment') {
         queryClientRef.current.invalidateQueries({ queryKey: ['payments'] });
         queryClientRef.current.invalidateQueries({ queryKey: ['payment-plans'] });
+        queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'revenue-report'] });
       }
       toast(n.title + ': ' + n.message);
     };
@@ -365,6 +376,8 @@ export function AppLayout() {
       queryClientRef.current.invalidateQueries({ queryKey: ['payments'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['payment-plans'] });
       queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'dashboard'] });
+      // Revenue Report (2026-12-04): a verified payment shows up without a refresh.
+      queryClientRef.current.invalidateQueries({ queryKey: ['reports', 'revenue-report'] });
       // Ocular Fees tab: a cash record or review by the cashier or the admin leaves the other screen at once (2026-11-30).
       queryClientRef.current.invalidateQueries({ queryKey: ['ocular-fee-queue'] });
 
@@ -510,7 +523,7 @@ export function AppLayout() {
 
   const segments = location.pathname.split('/').filter(Boolean);
   const pageKey = segments[0] || 'dashboard';
-  const meta = pageMeta[pageKey] || {
+  const meta = pageMeta[segments.slice(0, 2).join('/')] || pageMeta[pageKey] || {
     title: pageKey.charAt(0).toUpperCase() + pageKey.slice(1).replace(/-/g, ' '),
     description: '',
   };

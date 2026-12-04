@@ -32,6 +32,7 @@ const PROTECTED_ROUTE_RULES: RouteRule[] = [
 
   { pattern: /^\/cash\/?$/i, allowedRoles: [Role.SALES_STAFF, Role.CASHIER, Role.ADMIN] },
   { pattern: /^\/reports\/?$/i, allowedRoles: [Role.CASHIER, Role.ADMIN] },
+  { pattern: /^\/reports\/revenue\/?$/i, allowedRoles: [Role.CASHIER, Role.ADMIN] },
   { pattern: /^\/users\/?$/i, allowedRoles: [Role.ADMIN] },
   { pattern: /^\/settings\/?$/i, allowedRoles: [Role.ADMIN] },
   { pattern: /^\/slot-management\/?$/i, allowedRoles: [Role.ADMIN, Role.APPOINTMENT_AGENT] },

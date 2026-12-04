@@ -104,4 +104,14 @@ describe('auth routing guards', () => {
       redirectReason: null,
     });
   });
+
+  it('opens the Revenue Report for cashiers and admins only (2026-12-04)', () => {
+    expect(canAccessPath('/reports/revenue', [Role.CASHIER])).toBe(true);
+    expect(canAccessPath('/reports/revenue', [Role.ADMIN])).toBe(true);
+    for (const role of [Role.CUSTOMER, Role.APPOINTMENT_AGENT, Role.SALES_STAFF, Role.ENGINEER, Role.FABRICATION_STAFF]) {
+      expect(canAccessPath('/reports/revenue', [role])).toBe(false);
+    }
+    expect(resolvePostLoginPath('/reports/revenue', [Role.CASHIER]).path).toBe('/reports/revenue');
+    expect(resolvePostLoginPath('/reports/revenue', [Role.ENGINEER]).path).toBe('/dashboard');
+  });
 });

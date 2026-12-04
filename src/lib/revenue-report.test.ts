@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import {
+  defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay, paymentCount,
+  quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenuePeriods, revenueRangeProblem, revenueReportFileName,
+  type RevenueReportData, type RevenueReportGroup,
+} from './revenue-report';
+
+// Revenue Report (2026-12-04). Today in these tests is Friday, Dec 4, 2026; the week runs Mon Nov 30 to Sun Dec 6.
+
+describe('date range', () => {
+  it('quick ranges end today; This Week starts on Monday', () => {
+    expect(quickRangeDates('today', '2026-12-04')).toEqual({ dateFrom: '2026-12-04', dateTo: '2026-12-04' });
+    expect(quickRangeDates('this_week', '2026-12-04')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-12-04' });
+    expect(quickRangeDates('this_week', '2026-11-30')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-11-30' });
+    expect(quickRangeDates('this_week', '2026-12-06')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-12-06' });
+    expect(quickRangeDates('this_month', '2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04' });
+    expect(quickRangeDates('this_year', '2026-12-04')).toEqual({ dateFrom: '2026-01-01', dateTo: '2026-12-04' });
+  });
+
+  it('opens on This Month, grouped by Day', () => {
+    expect(defaultRevenueReportParams('2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' });
+  });
+
+  it('checks the range like the server', () => {
+    expect(revenueRangeProblem('2026-12-01', '2026-12-04')).toBeNull();
+    expect(revenueRangeProblem('2026-12-04', '2026-12-04')).toBeNull();
+    expect(revenueRangeProblem('', '2026-12-04')).toBe('Choose a From and a To date.');
+    expect(revenueRangeProblem('2026-02-30', '2026-12-04')).toBe('Choose a From and a To date.');
+    expect(revenueRangeProblem('2026-12-05', '2026-12-04')).toBe('The From date must be on or before the To date.');
+    expect(revenueRangeProblem('2017-01-01', '2026-12-31')).toBeNull();
+    expect(revenueRangeProblem('2016-01-01', '2026-12-04')).toBe('Choose a date range of 10 years or less.');
+    expect(isReportDay('2024-02-29')).toBe(true);
+    expect(isReportDay('2026-02-29')).toBe(false);
+  });
+});
+
+describe('formatting', () => {
+  it('writes dates, amounts and the PDF file name like the report', () => {
+    expect(formatReportDay('2026-12-01')).toBe('12/01/2026');
+    expect(formatReportRange('2026-12-01', '2026-12-04')).toBe('12/01/2026 - 12/04/2026');
+    expect(revenueReportFileName({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'month' }))
+      .toBe('RMV-Revenue-Report_2026-12-01_to_2026-12-04_by-month.pdf');
+    expect(formatReportAmount(15_500)).toBe('15,500.00');
+    expect(formatReportAmount(0)).toBe('0.00');
+    expect(paymentCount(1)).toBe('1 payment');
+    expect(paymentCount(1234)).toBe('1,234 payments');
+  });
+
+  it('shows when a payment came in, in Manila time', () => {
+    expect(formatReceivedAt('2026-12-03T16:30:00.000Z')).toEqual({ date: '12/04/2026', time: '12:30 AM' });
+    expect(formatReceivedAt('2026-12-01T07:15:00.000Z')).toEqual({ date: '12/01/2026', time: '3:15 PM' });
+    expect(formatReceivedAt('not a date')).toEqual({ date: '', time: '' });
+  });
+
+  it('keeps one tick style per axis: in full under 10,000, compact from there', () => {
+    expect(revenueAxisFormatter(9_000)(2_000)).toBe('₱2,000');
+    expect(revenueAxisFormatter(25_000)(10_000)).toBe('₱10K');
+    expect(revenueAxisFormatter(25_000)(2_500)).toBe('₱2.5K');
+  });
+});
+
+describe('chart periods', () => {
+  const keys = (from: string, to: string, groupBy: 'day' | 'week' | 'month' | 'year') =>
+    revenuePeriods(from, to, groupBy).map((period) => [period.key, period.dateFrom, period.dateTo]);
+
+  it('lists every day, week, month or year of the range, cut to it, keyed like the server', () => {
+    expect(keys('2026-12-01', '2026-12-03', 'day')).toEqual([
+      ['2026-12-01', '2026-12-01', '2026-12-01'], ['2026-12-02', '2026-12-02', '2026-12-02'], ['2026-12-03', '2026-12-03', '2026-12-03'],
+    ]);
+    expect(keys('2026-12-01', '2026-12-15', 'week')).toEqual([
+      ['week:2026-11-30', '2026-12-01', '2026-12-06'], ['week:2026-12-07', '2026-12-07', '2026-12-13'], ['week:2026-12-14', '2026-12-14', '2026-12-15'],
+    ]);
+    expect(keys('2026-11-15', '2027-01-10', 'month')).toEqual([
+      ['2026-11', '2026-11-15', '2026-11-30'], ['2026-12', '2026-12-01', '2026-12-31'], ['2027-01', '2027-01-01', '2027-01-10'],
+    ]);
+    expect(keys('2025-11-01', '2027-03-31', 'year')).toEqual([
+      ['2025', '2025-11-01', '2025-12-31'], ['2026', '2026-01-01', '2026-12-31'], ['2027', '2027-01-01', '2027-03-31'],
+    ]);
+  });
+
+  const totals = (revenue: number, count: number) => ({
+    revenue, count, byType: { project_payment: revenue, design_fee: 0, revision_fee: 0, ocular_fee: 0 },
+  });
+  const report = (dateFrom: string, dateTo: string, groupBy: RevenueReportData['groupBy'], groups: RevenueReportGroup[] = []): RevenueReportData => ({
+    dateFrom, dateTo, groupBy, groups, totals: { ...totals(0, 0), byMethod: [] }, rowCount: 0, rowLimitReached: false,
+  });
+
+  it('fills the days without payments with zero, so the time axis stays true', () => {
+    const group = { key: '2026-12-02', label: 'Wednesday, December 2, 2026', dateFrom: '2026-12-02', dateTo: '2026-12-02', totals: totals(1500, 2), rows: [] };
+    expect(revenueChartPoints(report('2026-12-01', '2026-12-03', 'day', [group]))).toEqual([
+      { key: '2026-12-01', label: 'Dec 1', title: 'Tuesday, December 1, 2026', total: 0, count: 0 },
+      { key: '2026-12-02', label: 'Dec 2', title: 'Wednesday, December 2, 2026', total: 1500, count: 2 },
+      { key: '2026-12-03', label: 'Dec 3', title: 'Thursday, December 3, 2026', total: 0, count: 0 },
+    ]);
+  });
+
+  it('labels weeks, months and years briefly on the axis and in full in the tooltip', () => {
+    const points = (from: string, to: string, groupBy: RevenueReportData['groupBy']) =>
+      revenueChartPoints(report(from, to, groupBy)).map((point) => [point.label, point.title]);
+    expect(points('2026-12-01', '2026-12-31', 'week')).toEqual([
+      ['Dec 1-6', 'Dec 1 - Dec 6, 2026'], ['Dec 7-13', 'Dec 7 - Dec 13, 2026'], ['Dec 14-20', 'Dec 14 - Dec 20, 2026'],
+      ['Dec 21-27', 'Dec 21 - Dec 27, 2026'], ['Dec 28-31', 'Dec 28 - Dec 31, 2026'],
+    ]);
+    expect(points('2026-12-28', '2027-01-04', 'week')).toEqual([
+      ['Dec 28-Jan 3', 'Dec 28, 2026 - Jan 3, 2027'], ['Jan 4', 'Jan 4, 2027'],
+    ]);
+    expect(points('2026-11-15', '2026-12-04', 'month')).toEqual([['Nov 2026', 'November 2026'], ['Dec 2026', 'December 2026']]);
+    expect(points('2025-06-01', '2026-12-04', 'year')).toEqual([['2025', '2025'], ['2026', '2026']]);
+  });
+});

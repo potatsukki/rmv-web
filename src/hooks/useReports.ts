@@ -1,5 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { LIVE_QUERY_OPTIONS } from '@/lib/query-options';
+import { revenueReportFileName, type RevenueReportData, type RevenueReportParams } from '@/lib/revenue-report';
 import type { ActivityHistoryItem, ApiResponse, AuditLogListResponse } from '@/lib/types';
 
 const getActiveTabRefetchInterval = (ms: number) =>
@@ -89,6 +91,35 @@ export function useRevenueReport(
     },
     enabled,
   });
+}
+
+// ── Revenue Report (Admin + Cashier, 2026-12-04) ──
+// Live: AppLayout invalidates ['reports', 'revenue-report'] when a payment is verified or cash comes in.
+export function useRevenueReportOverview(params: RevenueReportParams, enabled = true) {
+  return useQuery({
+    queryKey: ['reports', 'revenue-report', params],
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<RevenueReportData>>('/reports/revenue-report', { params });
+      return data.data;
+    },
+    enabled,
+    // A new range or Group By keeps the last report on screen (dimmed) until the new one arrives.
+    placeholderData: keepPreviousData,
+    ...LIVE_QUERY_OPTIONS,
+  });
+}
+
+/** Saves the server's PDF of the same report (From, To and Group By). */
+export async function downloadRevenueReportPdf(params: RevenueReportParams) {
+  const response = await api.get<Blob>('/reports/revenue-report/pdf', { params, responseType: 'blob' });
+  const url = URL.createObjectURL(response.data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = revenueReportFileName(params);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 // Payment stages

@@ -16,6 +16,7 @@ import {
   Star,
   History,
   Receipt,
+  FileChartColumn,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -101,6 +102,7 @@ export const sidebarNavGroups: NavGroup[] = [
         icon: BarChart3,
         roles: [Role.ADMIN, Role.CASHIER],
       },
+      { label: 'Revenue Report', path: '/reports/revenue', icon: FileChartColumn, roles: [Role.ADMIN, Role.CASHIER] },
       { label: 'Manage Accounts', path: '/users', icon: Users, roles: [Role.ADMIN] },
       { label: 'Slot Management', path: '/slot-management', icon: CalendarOff, roles: [Role.ADMIN, Role.APPOINTMENT_AGENT] },
       { label: 'Settings', path: '/settings', icon: Settings, roles: [Role.ADMIN] },
@@ -182,6 +184,7 @@ export const mobileMenuItems: NavItem[] = [
     icon: BarChart3,
     roles: [Role.ADMIN, Role.CASHIER],
   },
+  { label: 'Revenue Report', path: '/reports/revenue', icon: FileChartColumn, roles: [Role.ADMIN, Role.CASHIER] },
   { label: 'Manage Accounts', path: '/users', icon: Users, roles: [Role.ADMIN] },
   { label: 'Slot Management', path: '/slot-management', icon: CalendarOff, roles: [Role.ADMIN, Role.APPOINTMENT_AGENT] },
   { label: 'Create Appointment', path: '/appointments/create-for-customer', icon: CalendarPlus, roles: [Role.APPOINTMENT_AGENT] },

@@ -1,0 +1,449 @@
+import { Fragment, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import toast from 'react-hot-toast';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Download, FileChartColumn, Loader2 } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PageError } from '@/components/shared/PageError';
+import { downloadRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useReports';
+import { manilaToday } from '@/lib/delivery-schedule';
+import {
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS, REVENUE_QUICK_RANGES,
+  defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, paymentCount,
+  quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueRangeProblem,
+  type RevenueChartPoint, type RevenueGroupBy, type RevenueQuickRange, type RevenueReportData, type RevenueReportParams,
+  type RevenueReportRow, type RevenueReportTotals,
+} from '@/lib/revenue-report';
+import { serverNow } from '@/lib/server-clock';
+import { TRANSACTION_TYPE_LABELS, formatTransactionMethod } from '@/lib/transactions';
+import { cn, extractErrorMessage } from '@/lib/utils';
+import { useThemeStore } from '@/stores/theme.store';
+
+// Chart series color, validated (dataviz checks) against this app's light and dark card surfaces.
+const SERIES_COLOR = { light: '#257de0', dark: '#338ced' } as const;
+const AXIS_TEXT = 'var(--text-metal-muted-color)';
+const GRID = 'var(--color-border)';
+// On screen the PDF's six text columns are stacked in three (Date/OR No., Customer/Project, Payment For/Method),
+// so the four amount columns and Total Rev. fit a 1280 px window.
+const TEXT_COLUMN_COUNT = 3;
+const COLUMN_COUNT = TEXT_COLUMN_COUNT + REVENUE_AMOUNT_COLUMNS.length + 1;
+
+const mutedText = 'text-slate-500 dark:text-slate-400';
+
+function RecordLink({ row }: { row: RevenueReportRow }) {
+  if (row.projectId) {
+    return <Link to={`/projects/${row.projectId}`} className="font-mono text-xs underline underline-offset-4">{row.projectNumber || 'Project'}</Link>;
+  }
+  if (row.appointmentId) {
+    return <Link to={`/appointments/${row.appointmentId}`} className="font-mono text-xs underline underline-offset-4">{row.appointmentNumber || 'Appointment'}</Link>;
+  }
+  return <span className={cn('text-xs', mutedText)}>—</span>;
+}
+
+function ChartTooltip({ active, payload, color }: { active?: boolean; payload?: ReadonlyArray<{ payload?: RevenueChartPoint }>; color: string }) {
+  const point = active ? payload?.[0]?.payload : undefined;
+  if (!point) return null;
+  return (
+    <div className="rounded-lg border border-[color:var(--color-border)] bg-[var(--color-card)] px-3 py-2 shadow-md">
+      <p className="flex items-center gap-2 text-sm font-semibold text-[var(--color-card-foreground)]">
+        <span aria-hidden className="h-0.5 w-3 rounded-full" style={{ backgroundColor: color }} />
+        {formatPeso(point.total)}
+      </p>
+      <p className={cn('mt-0.5 text-xs', mutedText)}>{point.title}</p>
+      <p className={cn('text-xs', mutedText)}>{paymentCount(point.count)}</p>
+    </div>
+  );
+}
+
+function RevenueChart({ report, color }: { report: RevenueReportData; color: string }) {
+  const points = useMemo(() => revenueChartPoints(report), [report]);
+  const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
+  // One period is a single number: the Total Revenue card already shows it.
+  if (points.length < 2) return null;
+
+  const xAxis = <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: GRID }} tick={{ fontSize: 12, fill: AXIS_TEXT }} minTickGap={12} />;
+  const yAxis = <YAxis width={68} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: AXIS_TEXT }} tickFormatter={formatAxis} />;
+  const grid = <CartesianGrid vertical={false} stroke={GRID} />;
+
+  return (
+    <Card className="rounded-2xl">
+      <CardContent className="p-4">
+        <h2 className="text-base font-semibold">Revenue per {REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}</h2>
+        <p className={cn('text-xs', mutedText)}>Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}</p>
+        <div className="mt-3 h-[260px]">
+          <ResponsiveContainer width="100%" height="100%">
+            {points.length <= REVENUE_CHART_BAR_LIMIT ? (
+              <BarChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                {grid}
+                {xAxis}
+                {yAxis}
+                <Tooltip cursor={false} content={<ChartTooltip color={color} />} />
+                <Bar dataKey="total" name="Revenue" fill={color} maxBarSize={24} radius={[4, 4, 0, 0]} activeBar={{ fillOpacity: 0.8 }} />
+              </BarChart>
+            ) : (
+              <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                {grid}
+                {xAxis}
+                {yAxis}
+                <Tooltip cursor={{ stroke: AXIS_TEXT, strokeWidth: 1 }} content={<ChartTooltip color={color} />} />
+                <Area
+                  type="linear"
+                  dataKey="total"
+                  name="Revenue"
+                  stroke={color}
+                  strokeWidth={2}
+                  fill={color}
+                  fillOpacity={0.1}
+                  dot={false}
+                  activeDot={{ r: 4, fill: color, stroke: 'var(--color-card)', strokeWidth: 2 }}
+                />
+              </AreaChart>
+            )}
+          </ResponsiveContainer>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SummaryCards({ report }: { report: RevenueReportData }) {
+  const { totals } = report;
+  return (
+    <div className="grid gap-3 md:grid-cols-3">
+      <Card className="rounded-2xl">
+        <CardContent className="p-4">
+          <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>Total revenue</p>
+          <p className="mt-1 text-2xl font-bold">{formatPeso(totals.revenue)}</p>
+          <p className={cn('mt-1 text-xs', mutedText)}>
+            {paymentCount(totals.count)} · {formatReportRange(report.dateFrom, report.dateTo)}
+          </p>
+        </CardContent>
+      </Card>
+      <Card className="rounded-2xl">
+        <CardContent className="p-4">
+          <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>By type</p>
+          <dl className="mt-2 space-y-1 text-sm">
+            {REVENUE_AMOUNT_COLUMNS.map((column) => (
+              <div key={column.type} className="flex items-center justify-between gap-3">
+                <dt className={mutedText}>{column.label}</dt>
+                <dd className="font-semibold tabular-nums">{formatPeso(totals.byType[column.type] ?? 0)}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
+      <Card className="rounded-2xl">
+        <CardContent className="p-4">
+          <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>By method</p>
+          {totals.byMethod.length === 0 ? (
+            <p className={cn('mt-2 text-sm', mutedText)}>—</p>
+          ) : (
+            <dl className="mt-2 space-y-1 text-sm">
+              {totals.byMethod.map((entry) => (
+                <div key={entry.method} className="flex items-center justify-between gap-3">
+                  <dt className={mutedText}>{formatTransactionMethod(entry.method)} <span className="text-xs">({entry.count})</span></dt>
+                  <dd className="font-semibold tabular-nums">{formatPeso(entry.amount)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+const cellPadding = 'px-2 py-2.5';
+
+function AmountCells({ totals }: { totals: RevenueReportTotals }) {
+  return (
+    <>
+      {REVENUE_AMOUNT_COLUMNS.map((column) => (
+        <TableCell key={column.type} className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(totals.byType[column.type] ?? 0)}</TableCell>
+      ))}
+      <TableCell className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(totals.revenue)}</TableCell>
+    </>
+  );
+}
+
+function StackedHead({ top, bottom, className }: { top: string; bottom?: string; className?: string }) {
+  return (
+    <TableHead className={cn('h-auto px-2 py-2 align-bottom text-xs leading-tight', className)}>
+      <span className="block">{top}</span>
+      {bottom && <span className="block font-normal">{bottom}</span>}
+    </TableHead>
+  );
+}
+
+/** The report as on the PDF: a gray "Verified Payments" bar, then per group its rows and Totals. */
+function ReportTable({ report }: { report: RevenueReportData }) {
+  return (
+    <>
+      {/* Phones and narrow windows: cards */}
+      <div className="xl:hidden">
+        {report.groups.map((group) => (
+          <section key={group.key} className="border-b border-[color:var(--color-border)]">
+            <h3 className="px-4 pt-4 text-sm font-bold underline underline-offset-4">{group.label}</h3>
+            <div className="divide-y divide-[color:var(--color-border)]/70">
+              {group.rows.map((row) => {
+                const received = formatReceivedAt(row.receivedAt);
+                return (
+                  <div key={`${row.source}-${row.id}`} className="space-y-1 px-4 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold">{row.customerName}</p>
+                        <p className={cn('break-words text-xs', mutedText)}>{row.description}</p>
+                      </div>
+                      <p className="shrink-0 text-sm font-bold tabular-nums">{formatPeso(row.amount)}</p>
+                    </div>
+                    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs', mutedText)}>
+                      <span>{TRANSACTION_TYPE_LABELS[row.type]}</span>
+                      <span>{formatTransactionMethod(row.method)}</span>
+                      <span>{received.date} {received.time}</span>
+                      {row.receiptNumber && <span className="font-mono">OR {row.receiptNumber}</span>}
+                      <RecordLink row={row} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-start justify-between gap-3 bg-slate-100/80 px-4 py-2 text-sm font-semibold dark:bg-slate-800/60">
+              <span>{group.label} Totals ({paymentCount(group.totals.count)})</span>
+              <span className="shrink-0 tabular-nums">{formatPeso(group.totals.revenue)}</span>
+            </div>
+          </section>
+        ))}
+        <div className="flex items-start justify-between gap-3 bg-slate-200/80 px-4 py-3 text-sm font-bold dark:bg-slate-800">
+          <span>Grand Total ({paymentCount(report.totals.count)})</span>
+          <span className="shrink-0 tabular-nums">{formatPeso(report.totals.revenue)}</span>
+        </div>
+      </div>
+
+      {/* Wide windows: the PDF's table */}
+      <div className="hidden xl:block">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <StackedHead top="Date" bottom="OR No." />
+              <StackedHead top="Customer" bottom="Project / Appt." />
+              <StackedHead top="Payment For" bottom="Method" />
+              {REVENUE_AMOUNT_COLUMNS.map((column) => <StackedHead key={column.type} top={column.label} className="w-[84px] text-right" />)}
+              <StackedHead top="Total Rev." className="w-[96px] text-right" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {report.groups.map((group) => (
+              <Fragment key={group.key}>
+                <TableRow className="hover:bg-transparent dark:hover:bg-transparent">
+                  <TableCell colSpan={COLUMN_COUNT} className="px-2 pb-2 pt-5 text-sm font-bold underline underline-offset-4">
+                    {group.label}
+                  </TableCell>
+                </TableRow>
+                {group.rows.map((row) => {
+                  const received = formatReceivedAt(row.receivedAt);
+                  return (
+                    <TableRow key={`${row.source}-${row.id}`} className="align-top">
+                      <TableCell className={cn(cellPadding, 'whitespace-nowrap text-xs')}>
+                        <p>{received.date} <span className={mutedText}>{received.time}</span></p>
+                        <p className="mt-0.5 font-mono text-[11px]">{row.receiptNumber || '—'}</p>
+                      </TableCell>
+                      <TableCell className={cn(cellPadding, 'min-w-[150px] text-sm')}>
+                        <p>{row.customerName}</p>
+                        <p className="mt-0.5"><RecordLink row={row} /></p>
+                      </TableCell>
+                      <TableCell className={cn(cellPadding, 'min-w-[180px] text-sm')}>
+                        <p>{row.description}</p>
+                        <p className={cn('mt-0.5 text-xs', mutedText)}>{formatTransactionMethod(row.method)}</p>
+                      </TableCell>
+                      {REVENUE_AMOUNT_COLUMNS.map((column) => (
+                        <TableCell
+                          key={column.type}
+                          className={cn(cellPadding, 'whitespace-nowrap text-right text-sm tabular-nums', row.type !== column.type && 'text-slate-400 dark:text-slate-500')}
+                        >
+                          {formatReportAmount(row.type === column.type ? row.amount : 0)}
+                        </TableCell>
+                      ))}
+                      <TableCell className={cn(cellPadding, 'whitespace-nowrap text-right text-sm font-semibold tabular-nums')}>{formatReportAmount(row.amount)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+                <TableRow className="border-t-2 border-t-slate-400 bg-slate-100/70 text-sm font-semibold hover:bg-slate-100/70 dark:border-t-slate-500 dark:bg-slate-800/50 dark:hover:bg-slate-800/50">
+                  <TableCell colSpan={TEXT_COLUMN_COUNT} className={cn(cellPadding, 'text-right')}>{group.label} Totals ({paymentCount(group.totals.count)})</TableCell>
+                  <AmountCells totals={group.totals} />
+                </TableRow>
+              </Fragment>
+            ))}
+            <TableRow className="border-t-[3px] border-t-slate-600 bg-slate-200/80 text-sm font-bold hover:bg-slate-200/80 dark:border-t-slate-400 dark:bg-slate-800 dark:hover:bg-slate-800">
+              <TableCell colSpan={TEXT_COLUMN_COUNT} className={cn(cellPadding, 'text-right')}>Grand Total ({paymentCount(report.totals.count)})</TableCell>
+              <AmountCells totals={report.totals} />
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  );
+}
+
+/** Revenue Report (Admin + Cashier, 2026-12-04): verified payments by day, week, month or year, and Save as PDF. */
+export function RevenueReportPage() {
+  const { resolvedTheme } = useThemeStore();
+  const seriesColor = resolvedTheme === 'dark' ? SERIES_COLOR.dark : SERIES_COLOR.light;
+  const today = useMemo(() => manilaToday(serverNow()), []);
+  const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
+  const [quickRange, setQuickRange] = useState<RevenueQuickRange | null>('this_month');
+  const [saving, setSaving] = useState(false);
+
+  const rangeProblem = revenueRangeProblem(params.dateFrom, params.dateTo);
+  const { data: report, isLoading, isError, isFetching, refetch } = useRevenueReportOverview(params, !rangeProblem);
+
+  const applyQuickRange = (range: RevenueQuickRange) => {
+    setQuickRange(range);
+    setParams((current) => ({ ...current, ...quickRangeDates(range, today) }));
+  };
+  const setDate = (key: 'dateFrom' | 'dateTo', value: string) => {
+    setQuickRange(null);
+    setParams((current) => ({ ...current, [key]: value }));
+  };
+  const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => ({ ...current, groupBy }));
+
+  const handleSavePdf = async () => {
+    setSaving(true);
+    try {
+      await downloadRevenueReportPdf(params);
+    } catch (error) {
+      toast.error(extractErrorMessage(error, 'Failed to save the Revenue Report PDF'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (isError && !report) return <PageError message="Failed to load the revenue report" onRetry={refetch} />;
+
+  const showReport = !rangeProblem && report;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-[#171b21] dark:text-slate-100">
+            <FileChartColumn className="h-6 w-6" /> Revenue Report
+          </h1>
+          <p className="mt-1 text-sm text-[#616a74] dark:text-slate-400">
+            Verified payments received, grouped by day, week, month or year.
+          </p>
+        </div>
+        <Button className="rounded-lg" onClick={handleSavePdf} disabled={saving || Boolean(rangeProblem)}>
+          {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+          Save as PDF
+        </Button>
+      </div>
+
+      <Card className="rounded-2xl">
+        <CardContent className="space-y-4 p-4">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick range">
+            <span className={cn('mr-1 text-xs font-medium uppercase tracking-wider', mutedText)}>Quick range</span>
+            {REVENUE_QUICK_RANGES.map((range) => (
+              <Button
+                key={range.value}
+                type="button"
+                size="sm"
+                variant={quickRange === range.value ? 'default' : 'outline'}
+                aria-pressed={quickRange === range.value}
+                className="h-8 rounded-lg px-3 text-xs"
+                onClick={() => applyQuickRange(range.value)}
+              >
+                {range.label}
+              </Button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:items-end lg:gap-4">
+            <div className="space-y-1.5 lg:w-44">
+              <Label htmlFor="revenue-date-from">From</Label>
+              <Input id="revenue-date-from" type="date" value={params.dateFrom} max={params.dateTo || undefined}
+                onChange={(event) => setDate('dateFrom', event.target.value)} />
+            </div>
+            <div className="space-y-1.5 lg:w-44">
+              <Label htmlFor="revenue-date-to">To</Label>
+              <Input id="revenue-date-to" type="date" value={params.dateTo} min={params.dateFrom || undefined}
+                onChange={(event) => setDate('dateTo', event.target.value)} />
+            </div>
+            <div className="col-span-2 space-y-1.5">
+              <span id="revenue-group-by" className="text-sm font-medium leading-none">Group By</span>
+              <div role="group" aria-labelledby="revenue-group-by" className="grid grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 lg:inline-grid">
+                {REVENUE_GROUP_BY.map((groupBy) => (
+                  <button
+                    key={groupBy}
+                    type="button"
+                    aria-pressed={params.groupBy === groupBy}
+                    onClick={() => setGroupBy(groupBy)}
+                    className={cn(
+                      'h-8 rounded-lg px-4 text-sm font-medium transition-colors',
+                      params.groupBy === groupBy
+                        ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
+                        : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                    )}
+                  >
+                    {REVENUE_GROUP_BY_LABELS[groupBy]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {rangeProblem && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{rangeProblem}</p>}
+          {!rangeProblem && isError && report && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              Could not refresh the report.{' '}
+              <button type="button" className="font-medium underline underline-offset-4" onClick={() => refetch()}>Try again</button>
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {isLoading && !rangeProblem ? (
+        <div className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-3">
+            {[0, 1, 2].map((key) => <Skeleton key={key} className="h-28 w-full rounded-2xl" />)}
+          </div>
+          <Skeleton className="h-64 w-full rounded-2xl" />
+        </div>
+      ) : showReport ? (
+        <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
+          <SummaryCards report={report} />
+          {report.totals.count > 0 && <RevenueChart report={report} color={seriesColor} />}
+
+          <Card className="overflow-hidden rounded-2xl">
+            <CardContent className="p-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <h2 className="text-base font-semibold">
+                  {formatReportRange(report.dateFrom, report.dateTo)} · Group By: {REVENUE_GROUP_BY_LABELS[report.groupBy]}
+                </h2>
+                <span className={cn('text-xs', mutedText)}>Amounts in PHP</span>
+              </div>
+              <div className="border-y border-[color:var(--color-border)] bg-slate-200/80 px-4 py-2 text-center text-sm font-bold dark:bg-slate-800">
+                Verified Payments
+              </div>
+              {report.groups.length === 0 ? (
+                <p className={cn('p-6 text-center text-sm', mutedText)}>
+                  No verified payments from {formatReportDay(report.dateFrom)} to {formatReportDay(report.dateTo)}.
+                </p>
+              ) : (
+                <ReportTable report={report} />
+              )}
+              {report.rowLimitReached && (
+                <p className={cn('px-4 py-3 text-xs', mutedText)}>
+                  Showing the first {report.rowCount.toLocaleString('en-PH')} of {report.totals.count.toLocaleString('en-PH')} payments. The totals include every payment.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+    </div>
+  );
+}
