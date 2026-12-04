@@ -3,35 +3,18 @@ import { AppointmentStatus, VisitReportStatus } from './constants';
 export function normalizeVisitReportStatusFilter(status: string | null): string {
   // Returned has no chip of its own: it is listed under Draft (old links included).
   if (status === 'pending' || status === VisitReportStatus.RETURNED) return VisitReportStatus.DRAFT;
+  if (status === VisitReportStatus.SUBMITTED) return VisitReportStatus.COMPLETED;
   return status || '';
 }
 
-/** Appointment statuses the Appointments list shows as "Completed". */
-const FINISHED_APPOINTMENT_STATUSES = new Set<string>([AppointmentStatus.COMPLETED, AppointmentStatus.READY_FOR_OCULAR]);
-
-/**
- * The status to show for a visit report. A submitted report whose appointment is finished reads
- * "Completed", like its appointment does; the stored status stays "submitted" so engineers can
- * still return it.
- */
+// Submission finishes the report for display. Review actions still use its stored workflow state.
 export function displayVisitReportStatus(report: { status: string; appointmentId?: unknown }): string {
-  if (report.status !== VisitReportStatus.SUBMITTED) return report.status;
-  const appointment = report.appointmentId;
-  const appointmentStatus = appointment && typeof appointment === 'object'
-    ? (appointment as { status?: string }).status
-    : undefined;
-  return appointmentStatus && FINISHED_APPOINTMENT_STATUSES.has(appointmentStatus)
-    ? VisitReportStatus.COMPLETED
-    : report.status;
+  return report.status === VisitReportStatus.SUBMITTED ? VisitReportStatus.COMPLETED : report.status;
 }
 
-/**
- * Filters that run on the loaded reports instead of the API: Submitted and Completed depend on the
- * appointment too, and Draft also covers returned reports (Admin's list API has no combined status).
- */
+/** Draft includes returned reports and Completed includes submitted reports. */
 export function isDisplayedStatusFilter(filter: string): boolean {
   return filter === VisitReportStatus.DRAFT
-    || filter === VisitReportStatus.SUBMITTED
     || filter === VisitReportStatus.COMPLETED;
 }
 
@@ -67,7 +50,6 @@ export function matchesVisitReportStatusFilter(report: { status: string; appoint
 
 const VISIT_REPORT_STATUS_LABELS: Record<string, string> = {
   [VisitReportStatus.DRAFT]: 'Draft',
-  [VisitReportStatus.SUBMITTED]: 'Submitted',
   [VisitReportStatus.RETURNED]: 'Returned',
   [VisitReportStatus.COMPLETED]: 'Completed',
 };

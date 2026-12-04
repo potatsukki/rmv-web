@@ -24,9 +24,6 @@ function isNavItemActive(pathname: string, search: string, itemPath: string): bo
 
   if (baseItemPath === '/projects' && pathname === '/projects/create') return false;
 
-  // The Revenue Report has its own item, so Reports stays unlit there.
-  if (baseItemPath === '/reports' && pathname.startsWith('/reports/revenue')) return false;
-
   if (baseItemPath === '/appointments') {
     return (
       pathname === '/appointments' ||

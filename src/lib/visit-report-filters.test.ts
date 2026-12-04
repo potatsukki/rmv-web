@@ -20,8 +20,8 @@ describe('normalizeVisitReportStatusFilter', () => {
     expect(normalizeVisitReportStatusFilter(VisitReportStatus.RETURNED)).toBe(VisitReportStatus.DRAFT);
   });
 
-  it('preserves supported status filters', () => {
-    expect(normalizeVisitReportStatusFilter(VisitReportStatus.SUBMITTED)).toBe(VisitReportStatus.SUBMITTED);
+  it('routes old Submitted links to Completed and preserves the default', () => {
+    expect(normalizeVisitReportStatusFilter(VisitReportStatus.SUBMITTED)).toBe(VisitReportStatus.COMPLETED);
     expect(normalizeVisitReportStatusFilter(null)).toBe('');
   });
 });
@@ -71,9 +71,9 @@ describe('displayVisitReportStatus', () => {
     expect(displayVisitReportStatus({ status: 'submitted', appointmentId: { _id: 'a1', status: 'ready_for_ocular' } })).toBe('completed');
   });
 
-  it('keeps Submitted while the appointment is still open or not loaded', () => {
-    expect(displayVisitReportStatus({ status: 'submitted', appointmentId: { _id: 'a1', status: 'in_progress' } })).toBe('submitted');
-    expect(displayVisitReportStatus({ status: 'submitted', appointmentId: 'a1' })).toBe('submitted');
+  it('shows Completed even when the appointment is open or not loaded', () => {
+    expect(displayVisitReportStatus({ status: 'submitted', appointmentId: { _id: 'a1', status: 'in_progress' } })).toBe('completed');
+    expect(displayVisitReportStatus({ status: 'submitted', appointmentId: 'a1' })).toBe('completed');
   });
 
   it('never changes drafts or returned reports', () => {
@@ -101,7 +101,7 @@ describe('visitReportStatusBadge (same report on every staff page)', () => {
   });
 
   it('labels the other statuses in title case, never the raw value', () => {
-    expect(visitReportStatusBadge({ status: 'submitted', appointmentId: 'a1' }).label).toBe('Submitted');
+    expect(visitReportStatusBadge({ status: 'submitted', appointmentId: 'a1' }).label).toBe('Completed');
     expect(visitReportStatusBadge({ status: 'returned' }).label).toBe('Returned');
     expect(visitReportStatusBadge({ status: 'draft' }).label).toBe('Draft');
   });

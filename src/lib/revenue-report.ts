@@ -67,10 +67,35 @@ export interface RevenueReportData {
   rowLimitReached: boolean;
 }
 
-/** The amount columns of the table, in the same order as the PDF. */
-export const REVENUE_AMOUNT_COLUMNS: Array<{ type: TransactionType; label: string }> = (
-  ['project_payment', 'design_fee', 'revision_fee', 'ocular_fee'] as const
-).map((type) => ({ type, label: TRANSACTION_TYPE_LABELS[type] }));
+export interface RevenueAmountColumn {
+  /** Column key: the main transaction type of the column. */
+  type: TransactionType;
+  label: string;
+  /** Payment types added up in the column. */
+  types: readonly TransactionType[];
+}
+
+/**
+ * The amount columns of the table, in the same order as the PDF. Since 2026-12-02 the shop drawing is
+ * billed in the project costing and paid in payment stages, so no new "Shop Drawing" (design_fee)
+ * payments are made; the old ones are counted under Project Payment (2026-12-04) and their rows still
+ * say "Shop Drawing — …" in Payment For.
+ */
+export const REVENUE_AMOUNT_COLUMNS: readonly RevenueAmountColumn[] = [
+  { type: 'project_payment', label: TRANSACTION_TYPE_LABELS.project_payment, types: ['project_payment', 'design_fee'] },
+  { type: 'revision_fee', label: TRANSACTION_TYPE_LABELS.revision_fee, types: ['revision_fee'] },
+  { type: 'ocular_fee', label: TRANSACTION_TYPE_LABELS.ocular_fee, types: ['ocular_fee'] },
+];
+
+/** The row's amount in a column: the payment amount when the column counts its type, else 0. */
+export function revenueColumnRowAmount(column: RevenueAmountColumn, row: Pick<RevenueReportRow, 'type' | 'amount'>) {
+  return column.types.includes(row.type) ? row.amount : 0;
+}
+
+/** A column's total from `byType`, added in cents so 0.1 + 0.2 stays 0.30. */
+export function revenueColumnTotal(column: RevenueAmountColumn, totals: Pick<RevenueReportTotals, 'byType'>) {
+  return column.types.reduce((cents, type) => cents + Math.round((Number(totals.byType?.[type]) || 0) * 100), 0) / 100;
+}
 
 // ── Days (YYYY-MM-DD). Calendar math runs in UTC so the device's time zone never shifts a day. ──
 

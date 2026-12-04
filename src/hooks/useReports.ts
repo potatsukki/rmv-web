@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { LIVE_QUERY_OPTIONS } from '@/lib/query-options';
+import { LIVE_LIST_POLL_OPTIONS, LIVE_QUERY_OPTIONS } from '@/lib/query-options';
+import { normalizePaymentStageGroups, type PaymentStageGroupData } from '@/lib/payment-stage-groups';
 import { revenueReportFileName, type RevenueReportData, type RevenueReportParams } from '@/lib/revenue-report';
 import type { ActivityHistoryItem, ApiResponse, AuditLogListResponse } from '@/lib/types';
 
@@ -133,6 +134,9 @@ interface PaymentStageApiResponse {
   totalAmount: number;
   totalPaid: number;
   amountsReceivable?: number;
+  /** Since 2026-12-04: the six chart groups in order (cancelled projects and ₱0 stages left out). */
+  stageGroups?: unknown;
+  overdueAfterDays?: number;
   byStatus: PaymentStageData[];
 }
 
@@ -143,6 +147,10 @@ export interface PaymentStageReport {
   totalPaid: number;
   /** What customers still owe on the payment plans they chose (cancelled projects left out). Never negative. */
   amountsReceivable: number;
+  /** Payment Stages chart groups in chart order; null from an older server. */
+  stageGroups: PaymentStageGroupData[] | null;
+  /** Days after a stage becomes due before it counts as overdue. */
+  overdueAfterDays: number;
 }
 
 export function usePaymentStageReport(enabled = true) {
@@ -158,9 +166,14 @@ export function usePaymentStageReport(enabled = true) {
         totalAmount: data.data.totalAmount ?? 0,
         totalPaid: data.data.totalPaid ?? 0,
         amountsReceivable: Math.max(0, data.data.amountsReceivable ?? 0),
+        stageGroups: normalizePaymentStageGroups(data.data.stageGroups),
+        overdueAfterDays: data.data.overdueAfterDays ?? 3,
       } as PaymentStageReport;
     },
     enabled,
+    // Realtime (2026-12-04): sockets reload it on payment changes (AppLayout); the 30 s poll catches
+    // a stage turning Overdue as time passes.
+    ...LIVE_LIST_POLL_OPTIONS,
   });
 }
 

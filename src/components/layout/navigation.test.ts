@@ -28,17 +28,18 @@ describe('getSidebarNavGroups', () => {
     expect(financialItems(Role.SALES_STAFF)).not.toContain('/transactions');
   });
 
-  it('lists the Revenue Report right after Reports, for admins and cashiers only (2026-12-04)', () => {
+  it('has no Revenue Report item: it is a tab of Reports now (2026-12-04)', () => {
     const administration = (role: Role) => getSidebarNavGroups([role])
       .find((group) => group.title === 'Administration')!.items
       .filter((item) => item.roles.includes(role))
       .map((item) => item.label);
-    expect(administration(Role.ADMIN).slice(0, 2)).toEqual(['Reports', 'Revenue Report']);
-    expect(administration(Role.CASHIER)).toEqual(['Reports', 'Revenue Report']);
-    for (const role of [Role.CUSTOMER, Role.APPOINTMENT_AGENT, Role.SALES_STAFF, Role.ENGINEER, Role.FABRICATION_STAFF]) {
+    expect(administration(Role.CASHIER)).toEqual(['Reports']);
+    expect(administration(Role.ADMIN).slice(0, 2)).toEqual(['Reports', 'Manage Accounts']);
+    for (const role of Object.values(Role)) {
       expect(administration(role)).not.toContain('Revenue Report');
       expect(getVisibleNavigationPaths([role])).not.toContain('/reports/revenue');
     }
-    expect(mobileMenuItems.find((item) => item.path === '/reports/revenue')?.roles).toEqual([Role.ADMIN, Role.CASHIER]);
+    expect(mobileMenuItems.find((item) => item.path === '/reports/revenue')).toBeUndefined();
+    expect(mobileMenuItems.find((item) => item.path === '/reports')?.roles).toEqual([Role.ADMIN, Role.CASHIER]);
   });
 });

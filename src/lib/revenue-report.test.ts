@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay, paymentCount,
-  quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenuePeriods, revenueRangeProblem, revenueReportFileName,
+  REVENUE_AMOUNT_COLUMNS, defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  paymentCount, quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
+  revenueRangeProblem, revenueReportFileName,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
 
@@ -106,5 +107,25 @@ describe('chart periods', () => {
     ]);
     expect(points('2026-11-15', '2026-12-04', 'month')).toEqual([['Nov 2026', 'November 2026'], ['Dec 2026', 'December 2026']]);
     expect(points('2025-06-01', '2026-12-04', 'year')).toEqual([['2025', '2025'], ['2026', '2026']]);
+  });
+});
+
+describe('amount columns (2026-12-04: no Shop Drawing column)', () => {
+  const byType = { project_payment: 6000.1, design_fee: 1000.2, revision_fee: 1000, ocular_fee: 1700 };
+
+  it('lists Project Payment, Revision Fee and Ocular Fee, like the PDF', () => {
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => column.label)).toEqual(['Project Payment', 'Revision Fee', 'Ocular Fee']);
+  });
+
+  it('puts an old Shop Drawing payment under Project Payment', () => {
+    const shopDrawing = { type: 'design_fee' as const, amount: 1000 };
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, shopDrawing))).toEqual([1000, 0, 0]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'ocular_fee', amount: 1700 }))).toEqual([0, 0, 1700]);
+  });
+
+  it('adds the column totals up to the total revenue, counting in cents', () => {
+    const totals = REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnTotal(column, { byType }));
+    expect(totals).toEqual([7000.3, 1000, 1700]);
+    expect(totals.reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(9700.3, 2);
   });
 });
