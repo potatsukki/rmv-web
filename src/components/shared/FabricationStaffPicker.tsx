@@ -446,8 +446,9 @@ interface FabricationStaffPickerProps {
 }
 
 /**
- * Fabrication staff and what they are on. Default (team) view, QA 2026-12-04: sections Eligible /
- * Not yet eligible, each row with Lead / Assistant, one % and a lifecycle stepper per item.
+ * Fabrication staff and what they are on. Default (team) view, QA 2026-12-04: Eligible first, then
+ * Not yet eligible, then away (one list, no section bars since 2026-12-05), each row with Lead /
+ * Assistant, one % and a lifecycle stepper per item.
  * Schedule view (installation crew): target finish dates. Blocked people can't be picked.
  */
 export function FabricationStaffPicker({
@@ -623,11 +624,6 @@ export function FabricationStaffPicker({
     >
       {sections.map((section) => (
         <div key={section.key} className="divide-y divide-[#e8e8ed] dark:divide-slate-700">
-          {section.title && (
-            <p className="sticky top-0 z-[1] bg-[#f5f5f7] px-3 py-1.5 text-[11px] font-semibold text-[#6e6e73] dark:bg-slate-800 dark:text-slate-300">
-              {section.title} · {section.members.length}
-            </p>
-          )}
           {section.members.map(renderRow)}
         </div>
       ))}
