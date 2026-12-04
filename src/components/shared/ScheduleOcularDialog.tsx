@@ -122,7 +122,10 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
   // Order: pin the site, then the date, then the time. With the pinned site's route the staff is
   // only busy from preparing at the shop until back (travel + traffic allowance + 1.5 hr on site),
   // so a day with other schedules can still take the visit.
-  const route = fee ? { travelMinutes: Math.ceil(fee.route.durationMinutes), distanceKm: fee.route.distanceKm } : undefined;
+  // The pin goes along so the server can chain this visit with the staff's other oculars that day.
+  const route = fee
+    ? { travelMinutes: Math.ceil(fee.route.durationMinutes), distanceKm: fee.route.distanceKm, siteLat: sitePin?.lat, siteLng: sitePin?.lng }
+    : undefined;
   const routeReady = Boolean(route) && !feeLoading;
   // Only times when the project's own sales staff and its customer are both free are offered.
   const slots = useAvailableSlots(open && routeReady ? date : '', 'ocular', { route, salesStaffId, projectId });

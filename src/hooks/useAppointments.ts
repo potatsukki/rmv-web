@@ -138,8 +138,11 @@ export function useAppointment(id: string) {
 interface AvailableSlotOptions {
   /** Staff only: show just this sales staff member's availability. */
   salesStaffId?: string;
-  /** Ocular only: the pinned site's route, so only the visit's busy time must be free (else the whole day). */
-  route?: { travelMinutes?: number | null; distanceKm?: number | null };
+  /**
+   * Ocular only: the pinned site's route, so only the visit's busy time must be free (else the whole
+   * day), and the pin itself, so the server can chain it with the staff's other oculars that day.
+   */
+  route?: { travelMinutes?: number | null; distanceKm?: number | null; siteLat?: number | null; siteLng?: number | null };
   flow?: 'customer_booking';
   /** Staff, ocular: the project being scheduled, so its customer's own appointments are left out. */
   projectId?: string;
@@ -152,8 +155,10 @@ export function useAvailableSlots(
 ) {
   const travelMinutes = route?.travelMinutes ?? undefined;
   const distanceKm = route?.distanceKm ?? undefined;
+  const siteLat = route?.siteLat ?? undefined;
+  const siteLng = route?.siteLng ?? undefined;
   return useQuery({
-    queryKey: [...KEYS.slots(date, type), salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', flow ?? '', projectId ?? ''],
+    queryKey: [...KEYS.slots(date, type), salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', siteLat ?? '', siteLng ?? '', flow ?? '', projectId ?? ''],
     queryFn: async ({ signal }) => {
       const { data } = await api.get<
         ApiResponse<{
@@ -171,6 +176,7 @@ export function useAvailableSlots(
           ...(salesStaffId ? { salesStaffId } : {}),
           ...(projectId ? { projectId } : {}),
           ...(travelMinutes != null ? { travelMinutes: Math.ceil(travelMinutes), ...(distanceKm != null ? { distanceKm } : {}) } : {}),
+          ...(travelMinutes != null && siteLat != null && siteLng != null ? { siteLat, siteLng } : {}),
         },
       });
       return data.data;
@@ -192,8 +198,10 @@ export function useAvailableDays(
 ) {
   const travelMinutes = route?.travelMinutes ?? undefined;
   const distanceKm = route?.distanceKm ?? undefined;
+  const siteLat = route?.siteLat ?? undefined;
+  const siteLng = route?.siteLng ?? undefined;
   return useQuery({
-    queryKey: ['appointments', 'slot-days', month, type, salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', projectId ?? ''],
+    queryKey: ['appointments', 'slot-days', month, type, salesStaffId ?? '', travelMinutes ?? '', distanceKm ?? '', siteLat ?? '', siteLng ?? '', projectId ?? ''],
     queryFn: async ({ signal }) => {
       const { data } = await api.get<ApiResponse<{ month: string; days: AvailableDay[] }>>('/appointments/slots/days', {
         signal,
@@ -203,6 +211,7 @@ export function useAvailableDays(
           ...(salesStaffId ? { salesStaffId } : {}),
           ...(projectId ? { projectId } : {}),
           ...(travelMinutes != null ? { travelMinutes: Math.ceil(travelMinutes), ...(distanceKm != null ? { distanceKm } : {}) } : {}),
+          ...(travelMinutes != null && siteLat != null && siteLng != null ? { siteLat, siteLng } : {}),
         },
       });
       return data.data;
