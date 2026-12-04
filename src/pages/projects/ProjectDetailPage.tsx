@@ -43,7 +43,7 @@ function ocularStaffIdOf(appointment: { salesStaffId?: string | { _id: string } 
   return typeof staff === 'string' ? staff : staff?._id;
 }
 import {
-  FabricationLifecycleLegend, FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, crewBusyReason, deliveryConflict, fabricatorRecommendation,
+  FabricationStaffPicker, FabricationWorkloadWarning, busyElsewhereLabel, crewBusyReason, deliveryConflict, fabricatorRecommendation,
   reservationInfo, teamConflict, workloadWarnings,
 } from '@/components/shared/FabricationStaffPicker';
 import { deliveryDateError, describeDeliverySchedule, formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
@@ -3335,14 +3335,11 @@ export function ProjectDetailPage() {
                   {hasFabLead ? 'Change Fabrication Team' : 'Assign Fabrication Team'}
                 </p>
 
-                <div className="text-xs text-[#6e6e73] dark:text-slate-400">
-                  <p>
-                    A fabricator handles one project in the workshop at a time and becomes eligible for a new one once every item of their current project reaches Quality Check. % complete covers all items of that project (100% when every item is Done). Recommended = available now.{fabricationStarted
-                      ? ''
-                      : ' This project has not started, so you can reserve an assigned lead: it waits for them and becomes their next project. Assistants must be eligible.'} The system assigns a lead automatically once the downpayment is verified, and you can still change the team here.
+                {!fabricationStarted && (
+                  <p className="text-xs text-[#6e6e73] dark:text-slate-400">
+                    This project has not started, so you can reserve an assigned lead: it waits for them and becomes their next project. Assistants must be eligible.
                   </p>
-                  <FabricationLifecycleLegend />
-                </div>
+                )}
 
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#6e6e73] dark:text-slate-400">Lead Fabricator *</label>
