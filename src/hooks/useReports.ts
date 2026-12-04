@@ -101,7 +101,7 @@ interface PaymentStageApiResponse {
   totalPlans: number;
   totalAmount: number;
   totalPaid: number;
-  totalOutstanding: number;
+  amountsReceivable?: number;
   byStatus: PaymentStageData[];
 }
 
@@ -110,7 +110,8 @@ export interface PaymentStageReport {
   totalPlans: number;
   totalAmount: number;
   totalPaid: number;
-  totalOutstanding: number;
+  /** What customers still owe on the payment plans they chose (cancelled projects left out). Never negative. */
+  amountsReceivable: number;
 }
 
 export function usePaymentStageReport(enabled = true) {
@@ -125,7 +126,7 @@ export function usePaymentStageReport(enabled = true) {
         totalPlans: data.data.totalPlans ?? 0,
         totalAmount: data.data.totalAmount ?? 0,
         totalPaid: data.data.totalPaid ?? 0,
-        totalOutstanding: data.data.totalOutstanding ?? 0,
+        amountsReceivable: Math.max(0, data.data.amountsReceivable ?? 0),
       } as PaymentStageReport;
     },
     enabled,

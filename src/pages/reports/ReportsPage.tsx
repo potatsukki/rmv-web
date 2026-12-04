@@ -264,8 +264,8 @@ export function ReportsPage() {
           isDark={isDark}
         />
         <KpiCard
-          label="Outstanding"
-          value={formatCurrencyFull(paymentStages?.totalOutstanding ?? 0)}
+          label="Amounts Receivable"
+          value={formatCurrencyFull(paymentStages?.amountsReceivable ?? 0)}
           icon={AlertCircle}
           subtitle={`${paymentStages?.totalPlans ?? 0} payment plans`}
           isLoading={anyKpiLoading}

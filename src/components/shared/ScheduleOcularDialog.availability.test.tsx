@@ -1,6 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SelectItem } from '@/components/ui/select';
+import { SelectItem, SelectLabel, SelectSeparator } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 
 const mock = vi.hoisted(() => ({
@@ -75,10 +75,25 @@ describe('ocular availability render states', () => {
     const slots = tree.filter((node) => node.type === SelectItem);
     expect(slots).toHaveLength(7);
     expect(slots.filter((node) => !node.props.disabled).map((node) => node.props.value)).toEqual(['16:00']);
-    expect(JSON.stringify(slots[0]!.props.children)).toContain('Blocked');
-    expect(JSON.stringify(slots[1]!.props.children)).toContain('Customer already booked');
-    expect(JSON.stringify(slots[2]!.props.children)).toContain('Staff unavailable');
+    // QA 2026-12-04: free times first, then the taken ones (in time order) with a reason each.
+    expect(slots.map((node) => node.props.value)).toEqual(['16:00', '09:00', '10:00', '11:00', '13:00', '14:00', '15:00']);
+    expect(JSON.stringify(slots[1]!.props.children)).toContain('Blocked');
+    expect(JSON.stringify(slots[2]!.props.children)).toContain('Customer already booked');
+    expect(JSON.stringify(slots[3]!.props.children)).toContain('Staff unavailable');
     expect(submit.props.disabled).toBe(false);
+  });
+
+  it('heads the free and the taken times and separates them', () => {
+    const { tree } = dialog();
+    expect(tree.filter((node) => node.type === SelectLabel).map((node) => node.props.children)).toEqual(['Available', 'Not available']);
+    expect(tree.filter((node) => node.type === SelectSeparator)).toHaveLength(1);
+  });
+
+  it('shows only the taken heading when nothing is free', () => {
+    mock.slots.data.slots = mock.slots.data.slots.map((slot) => ({ ...slot, available: false }));
+    const { tree } = dialog();
+    expect(tree.filter((node) => node.type === SelectLabel).map((node) => node.props.children)).toEqual(['Not available']);
+    expect(tree.filter((node) => node.type === SelectSeparator)).toHaveLength(0);
   });
 
   // 2026-12-03 (Kendl, Dec 7): a taken time says why, and the staff's other schedules are listed.
@@ -89,20 +104,21 @@ describe('ocular availability render states', () => {
     };
     mock.slots.data.staffSchedule = [{ appointmentNumber: 'APT-20261207-0001', type: 'ocular', slotCode: '10:00', busyFrom: '8:15 AM', busyUntil: '1:00 PM' }];
     const { tree } = dialog();
-    const slots = tree.filter((node) => node.type === SelectItem);
-    expect(JSON.stringify(slots[3]!.props.children)).toContain('Needs 10:45 AM–4:30 PM; busy until 1:00 PM');
+    const slot = (code: string) => JSON.stringify(tree.find((node) => node.type === SelectItem && node.props.value === code)!.props.children);
+    expect(slot('13:00')).toContain('Not enough time after the 10:00 AM ocular visit');
+    expect(slot('13:00')).not.toContain('Needs');
     // A slot without a reason (older server) still says "Staff unavailable".
-    expect(JSON.stringify(slots[4]!.props.children)).toContain('Staff unavailable');
+    expect(slot('14:00')).toContain('Staff unavailable');
     const text = JSON.stringify(tree.map((node) => node.props.children));
     expect(text).toContain('other schedules on');
-    expect(text).toContain('Ocular visit APT-20261207-0001 at 10:00 AM: busy 8:15 AM–1:00 PM (prep and travel included)');
-    expect(text).toContain('A taken time shows what this visit needs');
+    expect(text).toContain('10:00 AM · Ocular visit APT-20261207-0001 · prep at the shop from 8:15 AM, back ~1:00 PM if returning to the shop');
+    expect(text).toContain('can go straight to the next site without going back to the shop');
   });
 
   it('shows no schedule box when the staff has nothing else that day', () => {
     const text = JSON.stringify(dialog().tree.map((node) => node.props.children));
     expect(text).not.toContain('other schedules on');
-    expect(text).not.toContain('A taken time shows what this visit needs');
+    expect(text).not.toContain('can go straight to the next site without going back to the shop');
   });
 
   it('does not scan the month until the date picker is opened', () => {

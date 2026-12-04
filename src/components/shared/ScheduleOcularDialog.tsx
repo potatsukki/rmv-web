@@ -7,7 +7,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAvailableDays, useAvailableSlots } from '@/hooks/useAppointments';
 import { useScheduleProjectOcular } from '@/hooks/useProjects';
 import { fetchOcularFeePreview, type MapPoint, type OcularFeePreview } from '@/lib/maps';
@@ -175,6 +175,9 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
 
   // A new pin changes the visit's busy time: drop a date or time that no longer fits.
   const slotList = slots.data?.slots;
+  // The dropdown lists the free times first, then the taken ones with a short reason.
+  const freeSlots = (slotList ?? []).filter((slot) => slot.available);
+  const takenSlots = (slotList ?? []).filter((slot) => !slot.available);
   useEffect(() => {
     if (!slotCode || !slotList || slots.isFetching) return;
     if (!slotList.find((slot) => slot.slotCode === slotCode)?.available) setSlotCode('');
@@ -296,7 +299,7 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
               <span className="text-sm font-medium">{salesStaffName?.trim() || 'Project sales staff'}</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              The sales staff who handled this project takes the ocular visit. They can still take it on a day with other schedules, as long as they are free from preparing at the shop until back (15 min prep, travel, traffic allowance and 1.5 hr on site).
+              The sales staff who handled this project takes the ocular visit. They can still take it on a day with other schedules, as long as the times don&apos;t clash (15 min prep, travel, traffic allowance and 1.5 hr on site). From one ocular site they can go straight to the next.
             </p>
             <p className="text-xs text-muted-foreground">
               Can't make it? Ask an Appointment Agent to reassign the ocular visit to another sales staff.
@@ -364,20 +367,35 @@ export function ScheduleOcularDialog({ projectId, open, onOpenChange, consultati
                   placeholder={!routeReady ? 'Pin the site first' : !date ? 'Select a date first' : slots.isLoading ? 'Checking slots…' : 'Select an available time'}
                 />
               </SelectTrigger>
-              {/* Taken times carry a reason; keep the list on a phone screen (it wraps). */}
+              {/* Free times first, then taken times with a short reason below each; keep the list on a phone screen (it wraps). */}
               <SelectContent className="max-w-[calc(100vw-2rem)]">
-                {slots.data?.slots.map((slot) => (
-                  <SelectItem key={slot.slotCode} value={slot.slotCode} disabled={!slot.available}>
-                    {formatSlotTime(slot.slotCode)}{!slot.available && ` — ${takenSlotLabel(slot)}`}
-                  </SelectItem>
-                ))}
+                {freeSlots.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Available</SelectLabel>
+                    {freeSlots.map((slot) => (
+                      <SelectItem key={slot.slotCode} value={slot.slotCode}>{formatSlotTime(slot.slotCode)}</SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
+                {freeSlots.length > 0 && takenSlots.length > 0 && <SelectSeparator />}
+                {takenSlots.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Not available</SelectLabel>
+                    {takenSlots.map((slot) => (
+                      <SelectItem key={slot.slotCode} value={slot.slotCode} disabled>
+                        {formatSlotTime(slot.slotCode)}
+                        <span className="block text-xs">{takenSlotLabel(slot)}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
               </SelectContent>
             </Select>
             {routeReady && date && !slots.isFetching && !slots.isError && slots.data && (
               <p className="text-xs text-muted-foreground">{slots.data.slots.filter((slot) => slot.available).length} of {slots.data.slots.length} times available. Travel and existing schedules are included.</p>
             )}
             {routeReady && date && !slots.isFetching && slots.data?.slots.some((slot) => slot.staffBusy) && (
-              <p className="text-xs text-muted-foreground">A taken time shows what this visit needs (prep at the shop until back) and when {staffName} is busy.</p>
+              <p className="text-xs text-muted-foreground">After an ocular visit, {staffName} can go straight to the next site without going back to the shop.</p>
             )}
             {date && slots.isError && <p className="text-xs text-destructive">{extractErrorMessage(slots.error, 'Unable to load slots for this date.')}</p>}
             {date && !slots.isLoading && slots.data?.slots.every((slot) => !slot.available) && (
