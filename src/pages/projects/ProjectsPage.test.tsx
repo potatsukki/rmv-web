@@ -172,15 +172,17 @@ describe('Returned reports stay in Visit Reports', () => {
 
   // Only Sales Staff and Admin reach Visit Reports (the /appointments route does not admit engineers).
   // User decision 2026-11-27: the Returned chip is merged into Draft (both are still with Sales).
-  it.each([Role.SALES_STAFF, Role.ADMIN])('has no Returned chip in Visit Reports for %s', (role) => {
+  // 2026-12-04: a submitted report reads "Completed", so the Submitted chip is gone too.
+  it.each([Role.SALES_STAFF, Role.ADMIN])('has no Returned or Submitted chip in Visit Reports for %s', (role) => {
     auth.user.roles = [role];
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={['/appointments?tab=visit-reports']}><VisitReportsListPage isEmbedded /></MemoryRouter>,
     );
-    for (const label of ['All Reports', 'Draft', 'Submitted', 'Completed']) {
+    for (const label of ['All Reports', 'Draft', 'Completed']) {
       expect(html).toContain(`>${label}</button>`);
     }
     expect(html).not.toContain('>Returned</button>');
+    expect(html).not.toContain('>Submitted</button>');
   });
 
   it.each(['draft', 'returned'])('lists draft and returned reports under Draft (reportStatus=%s)', (reportStatus) => {
