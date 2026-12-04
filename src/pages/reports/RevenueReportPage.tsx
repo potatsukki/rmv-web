@@ -237,7 +237,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
           <TableHeader>
             <TableRow>
               <StackedHead top="Date" bottom="OR No." />
-              <StackedHead top="Customer" bottom="Project / Appt." className="w-[18%]" />
+              <StackedHead top="Customer" bottom="Project" className="w-[18%]" />
               <StackedHead top="Payment For" bottom="Method" className="w-[24%]" />
               {REVENUE_AMOUNT_COLUMNS.map((column) => <StackedHead key={column.type} top={column.label} className="text-right" />)}
               <StackedHead top="Total Rev." className="text-right" />

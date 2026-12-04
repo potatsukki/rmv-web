@@ -3,10 +3,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   FabricationStaffPicker, STATUS_LABEL, busyElsewhereLabel, crewBusyReason, currentTeamProject, deliveryConflict, effectiveWorkload,
-  fabricatorRecommendation, latestTargetFinish, projectPercent, projectTracks, reservationInfo, reservedProjectsLabel, sortForSchedule,
-  targetFinishLabel, teamConflict, teamDisplayStatus, teamPickerSections, trackStageName, workloadWarnings,
+  fabricatorRecommendation, latestTargetFinish, projectPercent, projectTracks, reservationInfo, reservedProjectsLabel, slowestTrack,
+  sortForSchedule, targetFinishLabel, teamConflict, teamDisplayStatus, teamPickerSections, trackStageName, workloadWarnings,
 } from './FabricationStaffPicker';
 import type { FabricationStaffWorkload } from '@/lib/types';
+
+/** Markup without tooltips: what the row shows on screen. */
+const visibleText = (html: string) => html.replace(/ title="[^"]*"/g, '');
 
 function member(overrides: Partial<FabricationStaffWorkload>): FabricationStaffWorkload {
   return {
@@ -72,7 +75,10 @@ describe('installation schedule list', () => {
     expect(html.indexOf('Jose Valdez')).toBeLessThan(html.indexOf('Alie Tyson'));
     // 2026-12-05: no section bars in the list.
     expect(html).not.toContain('Not yet eligible · every item must reach Quality Check');
-    expect(html).toContain('Welding</span> · stage 3 of 8');
+    // 2026-12-05: the bar only; no stage name ("Welding") or "stage 3 of 8" beside it.
+    expect(html).toContain('data-stepper="3/8"');
+    expect(html).not.toMatch(/stage \d of \d/);
+    expect(visibleText(html)).not.toContain('>Welding<');
     expect(html).not.toContain('finishes ~');
     expect(html).not.toContain('Mar 30');
     expect(html).not.toContain('Target finish:');
@@ -319,7 +325,16 @@ describe('team picker lifecycle rows', () => {
     expect(projectPercent({ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 })).toBe(38);
   });
 
-  it('shows Lead / Assistant, one %, and a stepper per item (titles only with 2+ items)', () => {
+  it('picks the slowest item for the one bar (first one on a tie)', () => {
+    const railings = track('Railings', 'quality_check', 6);
+    const gate = track('Gate', 'welding', 3);
+    const fence = track('Fence', 'welding', 3);
+    expect(slowestTrack([railings, gate, fence])).toBe(gate);
+    expect(slowestTrack([railings])).toBe(railings);
+    expect(slowestTrack([])).toBeUndefined();
+  });
+
+  it('shows Lead / Assistant, one %, and one bar for the project (2026-12-05)', () => {
     const mark = member({ _id: 'mark', firstName: 'Mark', lastName: 'Lim', workloadStatus: 'busy', activeProjects: [twoItems(track('Gate', 'welding', 3))] });
     const alec = member({
       _id: 'alec', firstName: 'Alec', lastName: 'Cruz', workloadStatus: 'busy',
@@ -335,21 +350,27 @@ describe('team picker lifecycle rows', () => {
 
     expect(markRow).toContain('>Lead<');
     expect(markRow).toContain('56% complete');
-    expect(markRow).toContain('>Railings<');
-    expect(markRow).toContain('>Gate<');
-    expect(markRow).toContain('data-stepper="6/8"');
+    // 2026-12-05: one bar for the project, following the slowest item (Gate, Welding), no item titles.
+    expect(markRow).not.toContain('>Railings<');
+    expect(markRow).not.toContain('>Gate<');
+    expect(markRow.match(/data-stepper=/g)).toHaveLength(1);
     expect(markRow).toContain('data-stepper="3/8"');
-    expect(markRow).toContain('Quality Check</span> · stage 6 of 8');
-    expect(markRow).toContain('Welding</span> · stage 3 of 8');
-    // Filled segments = stages reached (6 + 3), amber while locked.
-    expect(markRow.match(/sm:w-3 bg-amber-500/g)).toHaveLength(9);
-    expect(markRow).toContain('Gate still in Welding · can be assigned once it reaches Quality Check');
+    expect(markRow).not.toContain('>Welding<');
+    expect(markRow).not.toContain('>Quality Check<');
+    expect(visibleText(markRow)).not.toContain('2 items');
+    expect(markRow).not.toMatch(/stage \d of \d/);
+    // Filled segments = the slowest item's stage (3), amber while locked.
+    expect(markRow.match(/sm:w-3 bg-amber-500/g)).toHaveLength(3);
+    // No lock warning on screen; the row stays locked and says why only on hover.
+    expect(visibleText(markRow)).not.toContain('can be assigned once');
+    expect(markRow).toContain('title="Gate still in Welding · can be assigned once it reaches Quality Check"');
     expect(markRow).toContain('disabled=""');
     expect(markRow).toContain('>Assigned<');
 
     expect(alecRow).toContain('>Assistant<');
     expect(alecRow).toContain('75% complete');
-    expect(alecRow).not.toContain('>Sink<'); // one item: no title column
+    expect(alecRow).not.toContain('>Sink<');
+    expect(alecRow).not.toContain('>Quality Check<');
     expect(alecRow.match(/sm:w-3 bg-emerald-500/g)).toHaveLength(6);
     expect(alecRow).toContain('>Eligible for assignment<');
     expect(alecRow).not.toContain('disabled=""');
@@ -471,13 +492,15 @@ describe('reserving a busy lead on a project not started yet', () => {
     expect(reservedProjectsLabel(member({}), 'project-x')).toBeNull();
   });
 
-  it('keeps the busy lead selectable with the note, while the started-project picker still locks them', () => {
+  it('keeps the busy lead selectable (note on hover only), while the started-project picker still locks them', () => {
     const reservable = renderToStaticMarkup(createElement(FabricationStaffPicker, {
       staff: [andrew], ariaLabel: 'Lead fabricator', mode: 'single', onToggle: () => {}, currentProjectId: 'project-x',
       getBlockedReason: () => null, getInfo: (row) => reservationInfo(row, 'project-x'),
     }));
     expect(reservable).toContain('aria-disabled="false"');
-    expect(reservable).toContain('Assigned to PRJ-2026-00001 · this project waits for them');
+    // 2026-12-05: no "this project waits for them" line on screen; it stays as the row tooltip.
+    expect(reservable).toContain('title="Assigned to PRJ-2026-00001 · this project waits for them"');
+    expect(visibleText(reservable)).not.toContain('this project waits for them');
     expect(reservable).toContain('Next: PRJ-2026-00012 (paid)');
 
     const locked = renderToStaticMarkup(createElement(FabricationStaffPicker, {
@@ -485,7 +508,8 @@ describe('reserving a busy lead on a project not started yet', () => {
       getBlockedReason: (row) => teamConflict(row, 'project-x'), getInfo: (row) => reservationInfo(row, 'project-x'),
     }));
     expect(locked).toContain('aria-disabled="true" disabled=""');
-    expect(locked).toContain('Still in Welding · can be assigned once it reaches Quality Check');
+    expect(locked).toContain('title="Still in Welding · can be assigned once it reaches Quality Check"');
+    expect(visibleText(locked)).not.toContain('Still in Welding');
     // A lock wins over the note: the row never says both.
     expect(locked).not.toContain('this project waits for them');
   });

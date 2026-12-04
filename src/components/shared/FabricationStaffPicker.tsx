@@ -276,27 +276,34 @@ const ROLE_TAG_CLASS = {
   assistant: 'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-200',
 } as const;
 
+/** The item furthest from done (lowest stage); ties keep the first. The project's one bar follows it. */
+export function slowestTrack(tracks: FabricationWorkloadTrack[]): FabricationWorkloadTrack | undefined {
+  return tracks.reduce<FabricationWorkloadTrack | undefined>(
+    (slowest, track) => (!slowest || track.stageIndex < slowest.stageIndex ? track : slowest),
+    undefined,
+  );
+}
+
 /**
- * One item's lifecycle: a segment per stage, filled up to the stage reached (green once the person
- * is eligible, amber while locked), then "Quality Check · stage 6 of 8". Tooltip = stage name.
+ * The project's lifecycle in one bar, progress only (2026-12-05: no stage name or numbers beside it):
+ * a segment per stage, filled up to the stage reached (green once the person is eligible, amber while
+ * locked). For several items it follows the slowest. Tooltip on each segment = stage name.
  */
-export function LifecycleStepper({ track, deliveryType, showTitle, eligible }: {
+export function LifecycleStepper({ track, deliveryType, eligible }: {
   track: FabricationWorkloadTrack;
   deliveryType?: string | null;
-  showTitle: boolean;
   eligible: boolean;
 }) {
   const markers = getFabricationStepMarkers(deliveryType);
   const count = track.stageCount || markers.length;
-  const name = trackStageName(track, deliveryType);
   return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6e6e73] dark:text-slate-400">
-      {showTitle && (
-        <span className="w-20 shrink-0 truncate font-medium text-[#434c56] dark:text-slate-300" title={track.title || undefined}>
-          {track.title || 'Item'}
-        </span>
-      )}
-      <span className="flex shrink-0 items-center gap-0.5" data-stepper={`${track.stageIndex}/${count}`}>
+    <span className="flex items-center">
+      <span
+        className="flex shrink-0 items-center gap-0.5"
+        data-stepper={`${track.stageIndex}/${count}`}
+        aria-label={`Lifecycle: ${trackStageName(track, deliveryType)}`}
+        role="img"
+      >
         {Array.from({ length: count }, (_, index) => (
           <span
             key={index}
@@ -309,10 +316,6 @@ export function LifecycleStepper({ track, deliveryType, showTitle, eligible }: {
             )}
           />
         ))}
-      </span>
-      <span className="min-w-0">
-        <span className="font-semibold text-[#1d1d1f] dark:text-slate-100">{name}</span>
-        {track.stageIndex > 0 && ` · stage ${track.stageIndex} of ${count}`}
       </span>
     </span>
   );
@@ -341,7 +344,7 @@ export function FabricationLifecycleLegend() {
   );
 }
 
-/** The project part of a team picker row: number, Lead / Assistant, one %, and a stepper per item. */
+/** The project part of a team picker row: number, Lead / Assistant, one %, and one stepper (slowest item). */
 function TeamProjectDetails({ member, currentProjectId }: { member: FabricationStaffWorkload; currentProjectId?: string }) {
   const { projects } = effectiveWorkload(member, currentProjectId);
   const team = projects.filter(isTeamProject);
@@ -350,6 +353,7 @@ function TeamProjectDetails({ member, currentProjectId }: { member: FabricationS
   const eligible = team.length > 0 && team.every((item) => item.nearCompletion);
   const earlier = team.filter((item) => item !== project);
   const tracks = project ? projectTracks(project) : [];
+  const slowest = slowestTrack(tracks);
   const role = project?.roles.includes('lead') ? 'lead' : 'assistant';
   return (
     <>
@@ -370,15 +374,9 @@ function TeamProjectDetails({ member, currentProjectId }: { member: FabricationS
           </span>
           {project.status === 'payment_pending' ? (
             <span className="block text-[11px] text-[#6e6e73] dark:text-slate-400">Waiting for payment</span>
-          ) : tracks.map((track, index) => (
-            <LifecycleStepper
-              key={track.itemId ?? index}
-              track={track}
-              deliveryType={project.deliveryType}
-              showTitle={tracks.length > 1}
-              eligible={eligible}
-            />
-          ))}
+          ) : slowest && (
+            <LifecycleStepper track={slowest} deliveryType={project.deliveryType} eligible={eligible} />
+          )}
           {earlier.length > 0 && (
             <span className="block text-[11px] text-[#86868b] dark:text-slate-500">
               {earlier.every((item) => item.nearCompletion)
@@ -448,7 +446,7 @@ interface FabricationStaffPickerProps {
 /**
  * Fabrication staff and what they are on. Default (team) view, QA 2026-12-04: Eligible first, then
  * Not yet eligible, then away (one list, no section bars since 2026-12-05), each row with Lead /
- * Assistant, one % and a lifecycle stepper per item.
+ * Assistant, one % and one lifecycle bar (slowest item; progress only: no stage name, no lock warning since 2026-12-05).
  * Schedule view (installation crew): target finish dates. Blocked people can't be picked.
  */
 export function FabricationStaffPicker({
@@ -571,13 +569,15 @@ export function FabricationStaffPicker({
           {reserved && (
             <span className="mt-0.5 block break-words text-[11px] text-[#6e6e73] dark:text-slate-400">{reserved}</span>
           )}
-          {blockedReason && (
+          {/* Team view (2026-12-05): progress only, no lock warning or "waits for them" note; the row
+              stays locked / reservable as before, the reason only on hover. */}
+          {blockedReason && schedule && (
             <span className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
               <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
               {blockedReason}
             </span>
           )}
-          {info && (
+          {info && schedule && (
             <span className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
               <Clock className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
               {info}
@@ -596,6 +596,7 @@ export function FabricationStaffPicker({
         aria-checked={selected}
         aria-disabled={disabled}
         disabled={disabled}
+        title={schedule ? undefined : blockedReason ?? info ?? undefined}
         onClick={() => onToggle(member._id)}
         className={cn(
           'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-[#f5f5f7] dark:hover:bg-slate-800',
