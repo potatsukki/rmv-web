@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVENUE_AMOUNT_COLUMNS, defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
   paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName,
   type RevenueReportData, type RevenueReportGroup,
@@ -13,6 +13,11 @@ describe('date range', () => {
     expect(defaultRevenueReportParams('2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' });
     expect(defaultRevenueReportParams('2026-12-01')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-01', groupBy: 'day' });
     expect(defaultRevenueReportParams('2027-01-31')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-31', groupBy: 'day' });
+  });
+
+  it('names the grouping buttons Daily/Weekly/Monthly/Yearly; the heading and PDF keep Day/Week/Month/Year (2026-12-05)', () => {
+    expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_BUTTON_LABELS[groupBy])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly']);
+    expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_LABELS[groupBy])).toEqual(['Day', 'Week', 'Month', 'Year']);
   });
 
   it('checks the range like the server', () => {

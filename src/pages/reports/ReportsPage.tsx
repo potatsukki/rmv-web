@@ -37,8 +37,8 @@ import {
 } from '@/components/ui/table';
 import { VisitReportsListPage } from '../visit-reports/VisitReportsListPage';
 import { RevenueReportPage } from './RevenueReportPage';
+import { formatPeso } from '@/lib/revenue-report';
 import {
-  useRevenueReport,
   useProjectPipelineReport,
   usePaymentStageReport,
   useWorkloadReport,
@@ -221,15 +221,13 @@ export function ReportsPage() {
     if (onRevenuePath) navigate('/reports', { state: tab === 'visit_reports' ? { tab } : null });
   };
 
-  // Only the Total Payments card uses this now; the Revenue graph is on the Revenue Report.
-  const { data: revenue, isLoading: revLoading } = useRevenueReport({ groupBy: 'month' }, !!canAccessCashierReports);
   const { data: pipeline, isLoading: pipeLoading } = useProjectPipelineReport(!!isAdmin);
   const { data: paymentStages, isLoading: psLoading } = usePaymentStageReport(!!canAccessCashierReports);
   const { data: workload, isLoading: wlLoading } = useWorkloadReport(!!isAdmin);
   const { data: conversion, isLoading: convLoading } = useConversionReport(!!isAdmin);
   const { data: dashboard, isLoading: dashLoading } = useDashboardSummary(!!canAccessCashierReports);
 
-  const anyKpiLoading = revLoading || psLoading || dashLoading || (isAdmin ? convLoading : false);
+  const anyKpiLoading = psLoading || dashLoading || (isAdmin ? convLoading : false);
 
   return (
     <div className="space-y-4">
@@ -283,16 +281,17 @@ export function ReportsPage() {
       >
         <KpiCard
           label="Monthly Revenue"
-          value={formatCurrencyFull(dashboard?.revenueThisMonth ?? 0)}
+          value={formatPeso(dashboard?.revenueThisMonth ?? 0)}
           icon={Coins}
+          subtitle="This month · same as the Revenue Report"
           isLoading={anyKpiLoading}
           isDark={isDark}
         />
         <KpiCard
           label="Total Payments"
-          value={revenue?.totalPayments ?? 0}
+          value={dashboard?.paymentsThisMonth ?? 0}
           icon={CreditCard}
-          subtitle="Verified payments"
+          subtitle="Verified payments this month"
           isLoading={anyKpiLoading}
           isDark={isDark}
         />

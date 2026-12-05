@@ -89,15 +89,34 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  it('opens on Dec 1 to today (Manila) grouped by Day, with no Quick Range (2026-12-05)', () => {
+  it('opens on Dec 1 to today (Manila), Daily, with From/To hidden behind Custom (2026-12-05)', () => {
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' }, true);
-    expect(html).toContain('value="2026-12-01"');
-    expect(html).toContain('value="2026-12-04"');
+
+    const group = html.match(/<div role="group" aria-labelledby="revenue-group-by"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+    expect([...group.matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map(([, pressed, label]) => `${label}:${pressed}`))
+      .toEqual(['Daily:true', 'Weekly:false', 'Monthly:false', 'Yearly:false']);
+    for (const old of ['Day', 'Week', 'Month', 'Year']) expect(group).not.toContain(`>${old}<`);
+
+    // Custom sits beside the grouping buttons, closed: no From/To on load.
+    expect(html).toMatch(/<button type="button" aria-expanded="false" aria-controls="revenue-custom-range"[^>]*>[\s\S]*?Custom/);
+    expect(group).not.toContain('Custom');
+    for (const gone of ['id="revenue-custom-range"', 'id="revenue-date-from"', 'id="revenue-date-to"', 'type="date"']) expect(html).not.toContain(gone);
+
+    // The report heading still names the active range while the inputs are hidden.
+    expect(html).toContain('12/01/2026 - 12/04/2026 · Group By: Day');
     for (const gone of ['Quick range', 'Today', 'This Week', 'This Month', 'This Year']) expect(html).not.toContain(`>${gone}<`);
     expect(html).not.toContain('aria-label="Quick range"');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Day</);
-    expect(html).toContain('Save as PDF');
+  });
+
+  it('saves the PDF only when the screen shows the selected dates and grouping (2026-12-05)', () => {
+    const saveButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Save as PDF<\/button>/)?.[0] ?? '';
+    expect(saveButton(render({ data: report }))).toContain('Save as PDF');
+    expect(saveButton(render({ data: report }))).not.toContain('disabled=""');
+    // Still showing the previous report (new grouping or range on its way, or its refresh failed).
+    expect(saveButton(render({ data: { ...report, groupBy: 'month' }, isFetching: true }))).toContain('disabled=""');
+    expect(saveButton(render({ data: { ...report, dateFrom: '2026-11-01' }, isError: true }))).toContain('disabled=""');
+    expect(saveButton(render({ isLoading: true }))).toContain('disabled=""');
   });
 
   it('shows the totals by type and method', () => {

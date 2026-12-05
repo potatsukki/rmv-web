@@ -8,7 +8,10 @@ import type { TransactionType } from '@/lib/types';
 
 export const REVENUE_GROUP_BY = ['day', 'week', 'month', 'year'] as const;
 export type RevenueGroupBy = (typeof REVENUE_GROUP_BY)[number];
+/** "Group By: Day" on the table heading and the PDF; "by day" in the chart subtitle. */
 export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
+/** The grouping buttons (2026-12-05). They change only the grouping, never the From/To dates. */
+export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueGroupBy, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
 /** A range may cover at most about ten years (the server's limit). */
 export const REVENUE_REPORT_MAX_DAYS = 3660;
