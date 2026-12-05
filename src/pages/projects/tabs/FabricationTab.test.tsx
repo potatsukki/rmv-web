@@ -98,13 +98,13 @@ describe('FabricationTab project site address', () => {
   });
 
   it.each([
-    ['fabrication', 'welding_assembly', 1, 17, 'Start Welding / Assembly'],
-    ['welding_assembly', 'finishing', 2, 33, 'Start Finishing'],
-    ['finishing', 'quality_check', 3, 50, 'Start Quality Check'],
-    ['quality_check', 'installation', 4, 67, 'Start Installation'],
-    ['installation', 'done', 5, 83, 'Mark as Done'],
+    ['fabrication', 'welding_assembly', 1, 10, 'Start Welding / Assembly'],
+    ['welding_assembly', 'finishing', 2, 40, 'Start Finishing'],
+    ['finishing', 'quality_check', 3, 65, 'Start Quality Check'],
+    ['quality_check', 'installation', 4, 75, 'Start Installation'],
+    ['installation', 'done', 5, 90, 'Mark as Done'],
     ['done', '', 6, 100, ''],
-  ])('uses six-stage item progress at %s', (currentStatus, next, step, progress, action) => {
+  ])('uses six-stage item progress (fixed milestones, QC = 75%%) at %s', (currentStatus, next, step, progress, action) => {
     state.project.deliveryType = DeliveryType.ON_SITE_INSTALLATION;
     state.project.items = ['item-1', 'item-2'].map((_id) => ({ _id, projectId: 'project-1', title: _id, serviceType: 'railings', status: currentStatus === 'done' ? 'completed' : 'fabrication', installationConfirmedAt: '2026-01-01T00:00:00Z', createdAt: '', updatedAt: '' }));
     state.fabricationStatus = { currentStatus, deliveryType: DeliveryType.ON_SITE_INSTALLATION, allowedTransitions: next ? [next] : [], confirmationGateStatus: 'installation' };
@@ -121,7 +121,7 @@ describe('FabricationTab project site address', () => {
     state.project.items = ['item-1', 'item-2'].map((_id) => ({ _id, projectId: 'project-1', title: _id, serviceType: 'railings', status: 'fabrication', createdAt: '', updatedAt: '' }));
     const html = renderTab();
     expect(html).not.toContain('Material Prep');
-    expect(html.match(/width:17%/g)).toHaveLength(2);
+    expect(html.match(/width:10%/g)).toHaveLength(2);
   });
 
   it.each([DeliveryType.SHOP_FABRICATED, undefined])('preserves the eight shop markers for delivery type %s', (deliveryType) => {

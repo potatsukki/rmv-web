@@ -71,7 +71,7 @@ describe('installation schedule list', () => {
     const html = renderToStaticMarkup(createElement(FabricationStaffPicker, {
       staff, ariaLabel: 'Fabrication team',
     }));
-    // Both still in the workshop: furthest along first (Welding 38%, then not started).
+    // Both still in the workshop: furthest along first (Welding 35%, then not started).
     expect(html.indexOf('Jose Valdez')).toBeLessThan(html.indexOf('Alie Tyson'));
     // 2026-12-05: no section bars in the list.
     expect(html).not.toContain('Not yet eligible · every item must reach Quality Check');
@@ -290,7 +290,7 @@ describe('team picker lifecycle rows', () => {
     const mark = member({ _id: 'mark', firstName: 'Mark', lastName: 'Lim', workloadStatus: 'busy', activeProjects: [twoItems(track('Gate', 'welding', 3))] });
     expect(teamDisplayStatus(mark, 'project-x')).toBe('busy');
     expect(teamConflict(mark, 'project-x')).toBe('Gate still in Welding · can be assigned once it reaches Quality Check');
-    expect(projectPercent(currentTeamProject(mark, 'project-x')!)).toBe(56);
+    expect(projectPercent(currentTeamProject(mark, 'project-x')!)).toBe(55);
 
     const both = member({ _id: 'both', workloadStatus: 'busy', activeProjects: [twoItems(track('Gate', 'quality_check', 6))] });
     expect(teamDisplayStatus(both, 'project-x')).toBe('finishing');
@@ -322,7 +322,25 @@ describe('team picker lifecycle rows', () => {
   it('reads an older server (no tracks) as one track from the slowest stage', () => {
     expect(projectTracks({ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 }))
       .toEqual([{ itemId: null, title: null, currentStage: 'welding', stageIndex: 3, stageCount: 8 }]);
-    expect(projectPercent({ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 })).toBe(38);
+    expect(projectPercent({ ...projectA, currentStage: 'welding', stageIndex: 3, stageCount: 8 })).toBe(35);
+  });
+
+  it('reads fixed milestones (QC = 75% on both lifecycles); items sharing the project-level update count once', () => {
+    const onSite = { ...projectA, status: 'fabrication', deliveryType: 'on_site_installation', tracks: [track(null, 'quality_check', 4, 6)], nearCompletion: true };
+    expect(projectPercent(onSite)).toBe(75);
+    expect(projectPercent({ ...onSite, tracks: [track(null, 'installation', 5, 6)] })).toBe(90);
+    expect(projectPercent({ ...onSite, tracks: [track(null, 'welding_assembly', 2, 6)] })).toBe(40);
+    // Railings Done (own update); Gate + Grill read the project-level Welding once: (100 + 35) / 2.
+    const shared = {
+      ...projectA, ...shop, tracks: [
+        { ...track('Railings', 'done', 8), progressPercent: 100, shared: false },
+        { ...track('Gate', 'welding', 3), progressPercent: 35, shared: true },
+        { ...track('Grill', 'welding', 3), progressPercent: 35, shared: true },
+      ],
+    };
+    expect(projectPercent(shared)).toBe(68);
+    // Never 100 until every item is Done.
+    expect(projectPercent({ ...shared, tracks: [...Array(199)].map(() => track(null, 'done', 8)).concat(track(null, 'ready_for_delivery', 7)) })).toBe(99);
   });
 
   it('picks the slowest item for the one bar (first one on a tie)', () => {
@@ -349,7 +367,7 @@ describe('team picker lifecycle rows', () => {
     const alecRow = rows.find((row) => row.includes('Alec Cruz'))!;
 
     expect(markRow).toContain('>Lead<');
-    expect(markRow).toContain('56% complete');
+    expect(markRow).toContain('55% complete');
     // 2026-12-05: one bar for the project, following the slowest item (Gate, Welding), no item titles.
     expect(markRow).not.toContain('>Railings<');
     expect(markRow).not.toContain('>Gate<');
@@ -359,8 +377,12 @@ describe('team picker lifecycle rows', () => {
     expect(markRow).not.toContain('>Quality Check<');
     expect(visibleText(markRow)).not.toContain('2 items');
     expect(markRow).not.toMatch(/stage \d of \d/);
-    // Filled segments = the slowest item's stage (3), amber while locked.
-    expect(markRow.match(/sm:w-3 bg-amber-500/g)).toHaveLength(3);
+    // One solid line (no stage segments), filled to the project's % (55); amber while locked.
+    expect(markRow).toContain('data-fill="55"');
+    expect(markRow.match(/data-bar-fill/g)).toHaveLength(1);
+    expect(markRow).toMatch(/data-bar-fill="true" style="width:55%"[^>]*bg-amber-500/);
+    expect(markRow).not.toContain('bg-emerald-500');
+    expect(markRow).not.toContain('data-segment-fill');
     // No lock warning on screen; the row stays locked and says why only on hover.
     expect(visibleText(markRow)).not.toContain('can be assigned once');
     expect(markRow).toContain('title="Gate still in Welding · can be assigned once it reaches Quality Check"');
@@ -371,7 +393,10 @@ describe('team picker lifecycle rows', () => {
     expect(alecRow).toContain('75% complete');
     expect(alecRow).not.toContain('>Sink<');
     expect(alecRow).not.toContain('>Quality Check<');
-    expect(alecRow.match(/sm:w-3 bg-emerald-500/g)).toHaveLength(6);
+    // Quality Check = 75% on both lifecycles: three quarters of the one line, green.
+    expect(alecRow).toContain('data-fill="75"');
+    expect(alecRow.match(/data-bar-fill/g)).toHaveLength(1);
+    expect(alecRow).toMatch(/data-bar-fill="true" style="width:75%"[^>]*bg-emerald-500/);
     expect(alecRow).toContain('>Eligible for assignment<');
     expect(alecRow).not.toContain('disabled=""');
 
@@ -408,7 +433,7 @@ describe('team picker lifecycle rows', () => {
     expect(rows.find((row) => row.includes('Rey Dela Cruz'))).toContain('Delivery crew · PRJ-2026-00003');
     const andrewRow = rows.find((row) => row.includes('Andrew Cruz'))!;
     expect(andrewRow).toContain('PRJ-2026-00020');
-    expect(andrewRow).toContain('88% complete');
+    expect(andrewRow).toContain('90% complete');
     expect(andrewRow).toContain('+1 earlier project at Quality Check or later');
   });
 

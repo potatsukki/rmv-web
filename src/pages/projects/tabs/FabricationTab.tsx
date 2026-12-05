@@ -56,6 +56,7 @@ import { DeliveryType, FabricationStatus, Role } from '@/lib/constants';
 import { PROCEED_BUTTON_CLASS } from '@/lib/button-styles';
 import { nextFabricationStage, nextStageActionLabel } from '@/lib/fabrication-next-stage';
 import { getFabricationStepMarkers } from '@/lib/fabrication-stages';
+import { fabricationStagePercent } from '@/lib/fabrication-progress';
 import type { ProjectItem } from '@/lib/types';
 
 interface FabricationTabProps {
@@ -127,9 +128,8 @@ function FabricationItemStatusCard({
   const { data, isLoading } = useFabricationStatus(projectId, canViewUpdates, item._id);
   const deliveryType = data?.deliveryType || projectDeliveryType;
   const currentStatus = data?.currentStatus || statusFromProjectItem(item, deliveryType);
-  const fabricationStepMarkers = getFabricationStepMarkers(deliveryType);
-  const stepIndex = fabricationStepMarkers.findIndex((step) => step.key === currentStatus);
-  const progress = stepIndex >= 0 ? Math.round(((stepIndex + 1) / fabricationStepMarkers.length) * 100) : 0;
+  // Fixed milestone % (QC = 75 on both lifecycles, 2026-12-05).
+  const progress = fabricationStagePercent(currentStatus, deliveryType);
 
   return (
     <button

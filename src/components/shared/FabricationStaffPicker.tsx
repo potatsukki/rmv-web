@@ -5,6 +5,7 @@ import { FabricationStatus } from '@/lib/constants';
 import type { FabricationStaffWorkload, FabricationWorkloadStatus, FabricationWorkloadTrack } from '@/lib/types';
 import { formatDeliveryDay, manilaToday } from '@/lib/delivery-schedule';
 import { getFabricationStepMarkers, ON_SITE_INSTALLATION_STEP_MARKERS, SHOP_FABRICATION_STEP_MARKERS, type FabricationStepMarker } from '@/lib/fabrication-stages';
+import { fabricationStagePercent, overallFabricationPercent } from '@/lib/fabrication-progress';
 import { serverNow } from '@/lib/server-clock';
 
 /**
@@ -130,11 +131,20 @@ export function trackStageName(track: FabricationWorkloadTrack, deliveryType?: s
     ?? (track.currentStage ? stageLabel(track.currentStage) : `Stage ${track.stageIndex}`);
 }
 
-/** One % for the whole project: every item's stage reached / stage count, averaged (100 only when all Done). */
+/** A track's fixed stage percent (QC = 75 on both lifecycles); an older server sends only the stage. */
+function trackPercent(track: FabricationWorkloadTrack, deliveryType?: string | null) {
+  if (typeof track.progressPercent === 'number') return track.progressPercent;
+  const stage = track.currentStage ?? getFabricationStepMarkers(deliveryType)[track.stageIndex - 1]?.key;
+  return track.stageIndex ? fabricationStagePercent(stage, deliveryType) : 0;
+}
+
+/** One % for the whole project: the items' stage percents averaged (shared track once; 100 only when all Done). */
 export function projectPercent(project: WorkloadProject) {
   if (typeof project.averagePercent === 'number') return project.averagePercent;
-  const tracks = projectTracks(project);
-  return Math.round((tracks.reduce((sum, track) => sum + (track.stageCount ? track.stageIndex / track.stageCount : 0), 0) / tracks.length) * 100);
+  return overallFabricationPercent(projectTracks(project).map((track) => ({
+    progressPercent: trackPercent(track, project.deliveryType),
+    shared: track.shared,
+  })));
 }
 
 /**
@@ -285,37 +295,36 @@ export function slowestTrack(tracks: FabricationWorkloadTrack[]): FabricationWor
 }
 
 /**
- * The project's lifecycle in one bar, progress only (2026-12-05: no stage name or numbers beside it):
- * a segment per stage, filled up to the stage reached (green once the person is eligible, amber while
- * locked). For several items it follows the slowest. Tooltip on each segment = stage name.
+ * The project's progress as ONE solid line (2026-12-05: "dapat isang line", no stage segments and no
+ * stage name or numbers beside it), filled to the project's overall % (green once the person is
+ * eligible, amber while locked). The stage name (tooltip / aria-label) follows the slowest item.
  */
-export function LifecycleStepper({ track, deliveryType, eligible }: {
+export function LifecycleStepper({ track, deliveryType, eligible, percent }: {
   track: FabricationWorkloadTrack;
   deliveryType?: string | null;
   eligible: boolean;
+  /** The project's overall % (projectPercent). */
+  percent: number;
 }) {
-  const markers = getFabricationStepMarkers(deliveryType);
-  const count = track.stageCount || markers.length;
+  const count = track.stageCount || getFabricationStepMarkers(deliveryType).length;
+  const label = `${trackStageName(track, deliveryType)}, ${percent}% complete`;
   return (
     <span className="flex items-center">
       <span
-        className="flex shrink-0 items-center gap-0.5"
+        className="relative block h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-[#e1e1e6] dark:bg-slate-700 sm:w-28"
         data-stepper={`${track.stageIndex}/${count}`}
-        aria-label={`Lifecycle: ${trackStageName(track, deliveryType)}`}
+        data-fill={percent}
+        title={label}
+        aria-label={`Lifecycle: ${label}`}
         role="img"
       >
-        {Array.from({ length: count }, (_, index) => (
+        {percent > 0 && (
           <span
-            key={index}
-            title={markers[index]?.label}
-            className={cn(
-              'h-1.5 w-2.5 rounded-full sm:w-3',
-              index < track.stageIndex
-                ? eligible ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'
-                : 'bg-[#e1e1e6] dark:bg-slate-700',
-            )}
+            data-bar-fill
+            style={{ width: `${Math.min(percent, 100)}%` }}
+            className={cn('absolute inset-y-0 left-0 rounded-full', eligible ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400')}
           />
-        ))}
+        )}
       </span>
     </span>
   );
@@ -375,7 +384,7 @@ function TeamProjectDetails({ member, currentProjectId }: { member: FabricationS
           {project.status === 'payment_pending' ? (
             <span className="block text-[11px] text-[#6e6e73] dark:text-slate-400">Waiting for payment</span>
           ) : slowest && (
-            <LifecycleStepper track={slowest} deliveryType={project.deliveryType} eligible={eligible} />
+            <LifecycleStepper track={slowest} deliveryType={project.deliveryType} eligible={eligible} percent={projectPercent(project)} />
           )}
           {earlier.length > 0 && (
             <span className="block text-[11px] text-[#86868b] dark:text-slate-500">
