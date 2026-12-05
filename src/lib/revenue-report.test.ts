@@ -1,35 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, defaultRevenueReportParams, isMonthToDate, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
   paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
-  revenueRangeProblem, revenueReportFileName,
+  revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
 
 // Revenue Report (2026-12-04). Today in these tests is Friday, Dec 4, 2026; the week runs Mon Nov 30 to Sun Dec 6.
 
-describe('date range', () => {
-  it('opens on the 1st of this month to today, grouped by Day (no Quick Range since 2026-12-05)', () => {
-    expect(defaultRevenueReportParams('2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' });
-    expect(defaultRevenueReportParams('2026-12-01')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-01', groupBy: 'day' });
-    expect(defaultRevenueReportParams('2027-01-31')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-31', groupBy: 'day' });
-  });
+const TODAY = '2026-12-31';
 
+describe('date range', () => {
   it('names the grouping buttons Daily/Weekly/Monthly/Yearly; the heading and PDF keep Day/Week/Month/Year (2026-12-05)', () => {
     expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_BUTTON_LABELS[groupBy])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly']);
     expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_LABELS[groupBy])).toEqual(['Day', 'Week', 'Month', 'Year']);
   });
 
+  it('opens on Month to date, Daily; only the 1st of this month to today is "Month to date" (2026-12-05)', () => {
+    expect(defaultRevenueReportParams('2026-12-05')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-05', groupBy: 'day' });
+    expect(defaultRevenueReportParams('2027-01-01')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-01', groupBy: 'day' });
+    expect(isMonthToDate({ dateFrom: '2026-12-01', dateTo: '2026-12-05' }, '2026-12-05')).toBe(true);
+    expect(isMonthToDate({ dateFrom: '2026-11-01', dateTo: '2026-11-30' }, '2026-12-05')).toBe(false);
+    // On Jan 1, 2027 a full December is a past month: allowed, not Month to date.
+    expect(isMonthToDate({ dateFrom: '2026-12-01', dateTo: '2026-12-31' }, '2027-01-01')).toBe(false);
+    expect(revenueRangeProblem('2026-12-01', '2026-12-31', '2027-01-01')).toBeNull();
+    expect(revenueRangeProblem('2026-12-01', '2026-12-31', '2026-12-05')).toBe('Dates cannot be in the future.');
+  });
+
   it('checks the range like the server', () => {
-    expect(revenueRangeProblem('2026-12-01', '2026-12-04')).toBeNull();
-    expect(revenueRangeProblem('2026-12-04', '2026-12-04')).toBeNull();
-    expect(revenueRangeProblem('', '2026-12-04')).toBe('Choose a From and a To date.');
-    expect(revenueRangeProblem('2026-02-30', '2026-12-04')).toBe('Choose a From and a To date.');
-    expect(revenueRangeProblem('2026-12-05', '2026-12-04')).toBe('The From date must be on or before the To date.');
-    expect(revenueRangeProblem('2017-01-01', '2026-12-31')).toBeNull();
-    expect(revenueRangeProblem('2016-01-01', '2026-12-04')).toBe('Choose a date range of 10 years or less.');
+    expect(revenueRangeProblem('2026-12-01', '2026-12-04', TODAY)).toBeNull();
+    expect(revenueRangeProblem('2026-12-04', '2026-12-04', TODAY)).toBeNull();
+    expect(revenueRangeProblem('', '2026-12-04', TODAY)).toBe('Choose a From and a To date.');
+    expect(revenueRangeProblem('2026-02-30', '2026-12-04', TODAY)).toBe('Choose a From and a To date.');
+    expect(revenueRangeProblem('2026-12-05', '2026-12-04', TODAY)).toBe('The From date must be on or before the To date.');
+    expect(revenueRangeProblem('2017-01-01', '2026-12-31', TODAY)).toBeNull();
+    expect(revenueRangeProblem('2016-01-01', '2026-12-04', TODAY)).toBe('Choose a date range of 10 years or less.');
+    // Custom dates never go past today in Manila (2026-12-05).
+    expect(revenueRangeProblem('2026-12-01', '2026-12-05', '2026-12-05')).toBeNull();
+    expect(revenueRangeProblem('2026-12-01', '2026-12-06', '2026-12-05')).toBe('Dates cannot be in the future.');
     expect(isReportDay('2024-02-29')).toBe(true);
     expect(isReportDay('2026-02-29')).toBe(false);
+  });
+
+  it('turns days into local calendar dates and back, without a time-zone shift (QA date picker 2026-12-05)', () => {
+    const date = reportDayToDate('2026-12-01')!;
+    expect([date.getFullYear(), date.getMonth(), date.getDate(), date.getHours()]).toEqual([2026, 11, 1, 0]);
+    expect(dateToReportDay(date)).toBe('2026-12-01');
+    expect(dateToReportDay(new Date(2026, 10, 30, 23, 59))).toBe('2026-11-30');
+    expect(reportDayToDate('')).toBeUndefined();
+    expect(reportDayToDate('2026-02-30')).toBeUndefined();
   });
 });
 
@@ -90,6 +109,16 @@ describe('chart periods', () => {
       { key: '2026-12-01', label: 'Dec 1', title: 'Tuesday, December 1, 2026', total: 0, count: 0 },
       { key: '2026-12-02', label: 'Dec 2', title: 'Wednesday, December 2, 2026', total: 1500, count: 2 },
       { key: '2026-12-03', label: 'Dec 3', title: 'Thursday, December 3, 2026', total: 0, count: 0 },
+    ]);
+  });
+
+  it('orders the graph oldest to newest and marks the current period To Date in the tooltip (2026-12-05)', () => {
+    const groups = [
+      { key: '2026-11', label: 'November 2026', dateFrom: '2026-11-01', dateTo: '2026-11-30', totals: totals(700, 1), rows: [] },
+      { key: '2026-12', label: 'December 2026', dateFrom: '2026-12-01', dateTo: '2026-12-05', toDate: true, totals: totals(300, 1), rows: [] },
+    ];
+    expect(revenueChartPoints(report('2026-10-01', '2026-12-05', 'month', groups)).map((point) => [point.label, point.title, point.total])).toEqual([
+      ['Oct 2026', 'October 2026', 0], ['Nov 2026', 'November 2026', 700], ['Dec 2026', 'December 2026 (To Date)', 300],
     ]);
   });
 

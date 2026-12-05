@@ -2,7 +2,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/lib/api';
 import { LIVE_LIST_POLL_OPTIONS, LIVE_QUERY_OPTIONS } from '@/lib/query-options';
 import { normalizePaymentStageGroups, type PaymentStageGroupData } from '@/lib/payment-stage-groups';
-import { revenueReportFileName, type RevenueReportData, type RevenueReportParams } from '@/lib/revenue-report';
+import { openExportPreview, showPdfPreview } from '@/lib/export-preview';
+import type { RevenueReportData, RevenueReportParams } from '@/lib/revenue-report';
 import type { ActivityHistoryItem, ApiResponse, AuditLogListResponse } from '@/lib/types';
 
 const getActiveTabRefetchInterval = (ms: number) =>
@@ -115,17 +116,13 @@ export function useRevenueReportOverview(params: RevenueReportParams, enabled = 
   });
 }
 
-/** Saves the server's PDF of the same report (From, To and Group By). */
-export async function downloadRevenueReportPdf(params: RevenueReportParams) {
-  const response = await api.get<Blob>('/reports/revenue-report/pdf', { params, responseType: 'blob' });
-  const url = URL.createObjectURL(response.data);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = revenueReportFileName(params);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+/** Preview the server PDF for the date range and grouping shown on screen. */
+export async function previewRevenueReportPdf(shown: RevenueReportParams) {
+  const params: RevenueReportParams = { dateFrom: shown.dateFrom, dateTo: shown.dateTo, groupBy: shown.groupBy };
+  await openExportPreview('Revenue Report PDF', async () => {
+    const response = await api.get<Blob>('/reports/revenue-report/pdf', { params, responseType: 'blob' });
+    return response.data;
+  }, showPdfPreview);
 }
 
 // Payment stages

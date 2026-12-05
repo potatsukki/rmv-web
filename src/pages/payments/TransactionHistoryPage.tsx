@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { ChevronLeft, ChevronRight, Download, FileText, Loader2, Receipt, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Loader2, Receipt, Search } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -13,8 +13,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageError } from '@/components/shared/PageError';
 import { StatusBadge } from '@/components/shared/StatusBadge';
-import { downloadTransactionsCsv, useTransactions } from '@/hooks/useTransactions';
+import { previewTransactionsCsv, useTransactions } from '@/hooks/useTransactions';
 import { api } from '@/lib/api';
+import { PreviewBlockedError } from '@/lib/export-preview';
 import { TRANSACTION_METHOD_LABELS, TRANSACTION_TYPE_LABELS, formatTransactionMethod } from '@/lib/transactions';
 import type { Transaction, TransactionFilters, TransactionStatus, TransactionType } from '@/lib/types';
 import { cn, extractErrorMessage } from '@/lib/utils';
@@ -69,7 +70,7 @@ export function TransactionHistoryPage() {
   const [method, setMethod] = useState(ALL);
   const [status, setStatus] = useState<TransactionStatus | typeof ALL>(ALL);
   const [page, setPage] = useState(1);
-  const [exporting, setExporting] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
 
   // Wait for the user to stop typing before searching.
   useEffect(() => {
@@ -96,14 +97,14 @@ export function TransactionHistoryPage() {
   };
   const hasFilters = Boolean(searchInput || dateFrom || dateTo) || type !== ALL || method !== ALL || status !== ALL;
 
-  const handleExport = async () => {
-    setExporting(true);
+  const handlePreviewCsv = async () => {
+    setPreviewing(true);
     try {
-      await downloadTransactionsCsv(filters);
+      await previewTransactionsCsv(filters);
     } catch (error) {
-      toast.error(extractErrorMessage(error, 'Failed to export transactions'));
+      toast.error(error instanceof PreviewBlockedError ? error.message : extractErrorMessage(error, 'Failed to open the CSV preview'));
     } finally {
-      setExporting(false);
+      setPreviewing(false);
     }
   };
 
@@ -120,9 +121,9 @@ export function TransactionHistoryPage() {
             Every customer payment: project stages, design and revision fees, and ocular fees.
           </p>
         </div>
-        <Button variant="outline" className="rounded-lg" onClick={handleExport} disabled={exporting || total === 0}>
-          {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-          Export CSV
+        <Button variant="gold" className="rounded-lg" onClick={handlePreviewCsv} disabled={previewing || total === 0}>
+          {previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}
+          Preview CSV
         </Button>
       </div>
 
