@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CalendarRange, ChevronDown, FileChartColumn, FileText, Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -46,6 +46,7 @@ const mutedText = 'text-slate-500 dark:text-slate-400';
 // Wheel distance (px) or finger swipe (px) that moves the calendar one month.
 const WHEEL_STEP = 60;
 const SWIPE_STEP = 40;
+const monthNavButton = cn(buttonVariants({ variant: 'outline', size: 'icon' }), 'h-8 w-8 rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-40');
 
 /** The date grid supports wheel and swipe navigation in addition to month and year selection. */
 function ReportDateField({ id, value, min, max, onChange }: {
@@ -128,7 +129,7 @@ function ReportDateField({ id, value, min, max, onChange }: {
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
-        className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-sm gap-2 overscroll-contain rounded-2xl p-3 sm:rounded-2xl sm:p-4"
+        className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-sm gap-2 overscroll-contain rounded-2xl border-[color:var(--color-border)] p-3 sm:rounded-2xl sm:p-4"
       >
         <DialogTitle className="pr-8 text-base">{id === 'revenue-date-from' ? 'Choose start date' : 'Choose end date'}</DialogTitle>
         <div ref={setScroller} data-testid={`${id}-calendar`} className="min-w-0 [@media(min-height:480px)]:[&_table]:touch-pinch-zoom">
@@ -149,15 +150,19 @@ function ReportDateField({ id, value, min, max, onChange }: {
               onChange(dateToReportDay(date));
               setOpen(false);
             }}
-            className="p-0 [&_td]:h-[clamp(2rem,8dvh,2.75rem)] [&_td_button]:h-full [&_td_button]:w-full [&_td_button]:text-base"
+            className="p-0 [&_td]:h-[clamp(2rem,8dvh,2.75rem)] [&_td_button]:h-full [&_td_button]:w-full [&_td_button]:text-base [&_td[data-selected=true]]:rounded-lg"
             classNames={{
-              month: 'flex min-w-0 flex-col gap-2',
-              month_caption: 'flex h-9 min-w-0 items-center justify-center px-9',
+              month: 'grid w-full min-w-0 grid-cols-[2rem_minmax(0,1fr)_2rem] items-center gap-y-2',
+              month_caption: 'flex h-9 min-w-0 items-center justify-center px-1',
+              button_previous: monthNavButton,
+              button_next: monthNavButton,
+              month_grid: 'col-span-full block w-full [&>thead]:block [&>tbody]:block',
               dropdowns: 'flex min-w-0 items-center gap-1.5',
               dropdown_root: 'min-w-0',
               dropdown: 'h-8 w-full rounded-md border border-input bg-background px-1.5 text-sm font-medium text-foreground dark:scheme-dark',
               caption_label: 'sr-only',
-              week: 'mt-1 grid grid-cols-7',
+              weekdays: 'grid grid-cols-7 gap-1',
+              week: 'mt-1 grid grid-cols-7 gap-1',
             }}
           />
         </div>
@@ -517,28 +522,26 @@ export function RevenueReportPage() {
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
           <div className="space-y-1.5">
-            {!customOpen && <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>}
+            <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
             <div className="flex flex-wrap items-center gap-2">
-              {!customOpen && (
-                <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
-                  {REVENUE_GROUP_BY.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      aria-pressed={params.groupBy === option}
-                      onClick={() => setGroupBy(option)}
-                      className={cn(
-                        'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
-                        params.groupBy === option
-                          ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
-                          : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
-                      )}
-                    >
-                      {REVENUE_GROUP_BY_BUTTON_LABELS[option]}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
+                {REVENUE_GROUP_BY.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={params.groupBy === option}
+                    onClick={() => setGroupBy(option)}
+                    className={cn(
+                      'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
+                      params.groupBy === option
+                        ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
+                        : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                    )}
+                  >
+                    {REVENUE_GROUP_BY_BUTTON_LABELS[option]}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 aria-expanded={customOpen}
