@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { addMonths, isAfter, isBefore, startOfMonth } from 'date-fns';
+import { addMonths, addYears, isAfter, isBefore, startOfMonth, startOfYear } from 'date-fns';
 import { Link } from 'react-router';
 import toast from 'react-hot-toast';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -8,8 +8,8 @@ import { CalendarRange, ChevronDown, FileChartColumn, FileText, Loader2 } from '
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageError } from '@/components/shared/PageError';
@@ -47,11 +47,7 @@ const mutedText = 'text-slate-500 dark:text-slate-400';
 const WHEEL_STEP = 60;
 const SWIPE_STEP = 40;
 
-/**
- * From/To day picker (QA 2026-12-05). The browser's own date popup kept "December" while scrolling,
- * so this is the app calendar: the wheel or a vertical swipe moves one month, like a phone calendar,
- * and the caption always names the shown month. Larger days than the shared calendar.
- */
+/** The date grid supports wheel and swipe navigation in addition to month and year selection. */
 function ReportDateField({ id, value, min, max, onChange }: {
   id: string; value: string; min?: string; max: string; onChange: (day: string) => void;
 }) {
@@ -59,7 +55,8 @@ function ReportDateField({ id, value, min, max, onChange }: {
   const selected = reportDayToDate(value);
   const minDate = min ? reportDayToDate(min) : undefined;
   const maxDate = reportDayToDate(max) ?? new Date();
-  const firstMonth = minDate ? startOfMonth(minDate) : undefined;
+  // Match DayPicker's year dropdown range when the report provides no lower date bound.
+  const firstMonth = minDate ? startOfMonth(minDate) : startOfYear(addYears(maxDate, -100));
   const lastMonth = startOfMonth(maxDate);
   const [month, setMonth] = useState(() => startOfMonth(selected ?? maxDate));
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -69,31 +66,39 @@ function ReportDateField({ id, value, min, max, onChange }: {
     setOpen(next);
   };
 
-  const firstTime = firstMonth?.getTime();
+  const firstTime = firstMonth.getTime();
   const lastTime = lastMonth.getTime();
 
   // Native listeners: a React wheel listener is passive, so it could not keep the page from scrolling.
   useEffect(() => {
-    if (!scroller) return;
+    const dialog = scroller?.closest('[role="dialog"]');
+    if (!scroller || !dialog) return;
+    const canNavigate = (event: Event) =>
+      dialog.scrollHeight <= dialog.clientHeight
+      && event.target instanceof Element
+      && Boolean(event.target.closest('table'));
     const step = (by: number) => setMonth((current) => {
       const next = addMonths(current, by);
       if (by > 0 && isAfter(next, lastTime)) return current;
-      if (by < 0 && firstTime !== undefined && isBefore(next, firstTime)) return current;
+      if (by < 0 && isBefore(next, firstTime)) return current;
       return next;
     });
     let wheel = 0;
     let touchY: number | null = null;
     const onWheel = (event: WheelEvent) => {
+      if (!canNavigate(event) || event.ctrlKey) return;
       event.preventDefault();
       wheel += event.deltaMode === 1 ? event.deltaY * 40 : event.deltaY;
       if (Math.abs(wheel) < WHEEL_STEP) return;
       step(wheel > 0 ? 1 : -1);
       wheel = 0;
     };
-    const onTouchStart = (event: TouchEvent) => { touchY = event.touches[0]?.clientY ?? null; };
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = canNavigate(event) && event.touches.length === 1 ? event.touches[0]?.clientY ?? null : null;
+    };
     const onTouchMove = (event: TouchEvent) => {
       const y = event.touches[0]?.clientY;
-      if (touchY === null || y === undefined) return;
+      if (touchY === null || y === undefined || event.touches.length !== 1) return;
       event.preventDefault();
       if (Math.abs(y - touchY) < SWIPE_STEP) return;
       step(y < touchY ? 1 : -1); // Swipe up shows the next month.
@@ -110,8 +115,8 @@ function ReportDateField({ id, value, min, max, onChange }: {
   }, [scroller, firstTime, lastTime]);
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
         <button
           id={id}
           type="button"
@@ -120,11 +125,19 @@ function ReportDateField({ id, value, min, max, onChange }: {
           <CalendarRange className="h-4 w-4 shrink-0 opacity-60" />
           {isReportDay(value) ? formatReportDay(value) : <span className="text-muted-foreground">Pick a date</span>}
         </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={8} className="rounded-2xl p-0">
-        <div ref={setScroller} data-testid={`${id}-calendar`} className="touch-none overscroll-contain">
+      </DialogTrigger>
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-sm gap-2 overscroll-contain rounded-2xl p-3 sm:rounded-2xl sm:p-4"
+      >
+        <DialogTitle className="pr-8 text-base">{id === 'revenue-date-from' ? 'Choose start date' : 'Choose end date'}</DialogTitle>
+        <div ref={setScroller} data-testid={`${id}-calendar`} className="min-w-0 [@media(min-height:480px)]:[&_table]:touch-pinch-zoom">
           <Calendar
             mode="single"
+            captionLayout="dropdown"
+            navLayout="around"
+            reverseYears
+            fixedWeeks
             selected={selected}
             month={month}
             onMonthChange={setMonth}
@@ -136,13 +149,20 @@ function ReportDateField({ id, value, min, max, onChange }: {
               onChange(dateToReportDay(date));
               setOpen(false);
             }}
-            autoFocus
-            className="p-3 sm:p-4 [&_nav_button]:h-9 [&_nav_button]:w-9 [&_td]:h-10 [&_td_button]:h-10 [&_td_button]:w-10 [&_td_button]:text-base [&_th]:text-sm sm:[&_td]:h-11 sm:[&_td_button]:h-11 sm:[&_td_button]:w-11"
-            classNames={{ caption_label: 'text-base font-semibold text-gray-900 dark:text-slate-100' }}
+            className="p-0 [&_td]:h-[clamp(2rem,8dvh,2.75rem)] [&_td_button]:h-full [&_td_button]:w-full [&_td_button]:text-base"
+            classNames={{
+              month: 'flex min-w-0 flex-col gap-2',
+              month_caption: 'flex h-9 min-w-0 items-center justify-center px-9',
+              dropdowns: 'flex min-w-0 items-center gap-1.5',
+              dropdown_root: 'min-w-0',
+              dropdown: 'h-8 w-full rounded-md border border-input bg-background px-1.5 text-sm font-medium text-foreground dark:scheme-dark',
+              caption_label: 'sr-only',
+              week: 'mt-1 grid grid-cols-7',
+            }}
           />
         </div>
-      </PopoverContent>
-    </Popover>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -497,27 +517,28 @@ export function RevenueReportPage() {
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
           <div className="space-y-1.5">
-            <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
+            {!customOpen && <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>}
             <div className="flex flex-wrap items-center gap-2">
-              <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
-                {REVENUE_GROUP_BY.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={params.groupBy === option}
-                    onClick={() => setGroupBy(option)}
-                    className={cn(
-                      'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
-                      params.groupBy === option
-                        ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
-                        : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
-                    )}
-                  >
-                    {REVENUE_GROUP_BY_BUTTON_LABELS[option]}
-                  </button>
-                ))}
-              </div>
-              {/* Custom shows or hides From/To; it is not a grouping, so it sits outside the group. */}
+              {!customOpen && (
+                <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
+                  {REVENUE_GROUP_BY.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={params.groupBy === option}
+                      onClick={() => setGroupBy(option)}
+                      className={cn(
+                        'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
+                        params.groupBy === option
+                          ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
+                          : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                      )}
+                    >
+                      {REVENUE_GROUP_BY_BUTTON_LABELS[option]}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 aria-expanded={customOpen}
