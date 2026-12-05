@@ -48,7 +48,8 @@ export function CollectionToolbar({
       )}
     >
       <div className="flex flex-col gap-5">
-        <div className="flex items-start justify-between gap-4">
+        {/* Phones: the action buttons go under the title, so they never cover it (QA 2026-12-05). */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-4">
             <div className="workspace-icon h-12 w-12 shrink-0">
               <Filter className="h-5 w-5" />

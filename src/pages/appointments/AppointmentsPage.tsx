@@ -21,7 +21,7 @@ import { formatApiTimeAgo, parseApiTimestamp } from '@/lib/utils';
 import { useAppointmentQueue, useAppointments, useCustomerQueueStatus } from '@/hooks/useAppointments';
 import type { Appointment } from '@/lib/types';
 import { useAuthStore } from '@/stores/auth.store';
-import { useThemeStore } from '@/stores/theme.store';
+import { GOLD_BUTTON_CLASS } from '@/lib/button-styles';
 import { Role, AppointmentStatus, APPOINTMENT_TYPE_LABELS } from '@/lib/constants';
 import { VisitReportsListPage } from '@/pages/visit-reports/VisitReportsListPage';
 import { APPOINTMENT_STATUS_GROUPS, resolveAppointmentWorkflowStatus } from '@/lib/workflow-status';
@@ -193,7 +193,6 @@ function AppointmentIdentifier({ appt, showLabel = false }: { appt: Appointment;
 
 export function AppointmentsPage() {
   const { user } = useAuthStore();
-  const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const canFilterRequested = Boolean(user?.roles.some((role) => [Role.APPOINTMENT_AGENT, Role.ADMIN, Role.CUSTOMER].includes(role)));
@@ -205,7 +204,6 @@ export function AppointmentsPage() {
   });
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const isDark = resolvedTheme === 'dark';
   const canSeeVisitReports = Boolean(
     user?.roles.some((role) => [Role.SALES_STAFF, Role.ENGINEER, Role.ADMIN].includes(role)),
   );
@@ -338,9 +336,8 @@ export function AppointmentsPage() {
   }
   if (isError) return <PageError onRetry={refetch} />;
 
-  const customerCtaClassName = isDark
-    ? 'border border-white/35 bg-[linear-gradient(180deg,rgba(248,250,252,0.99)_0%,rgba(225,232,240,0.97)_100%)] text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.94),0_18px_34px_rgba(0,0,0,0.34)] hover:bg-[linear-gradient(180deg,rgba(255,255,255,1)_0%,rgba(233,239,245,1)_100%)] hover:text-slate-950'
-    : '';
+  // Customer "Book Appointment": gold, like the active sidebar item (QA 2026-12-05).
+  const customerCtaClassName = GOLD_BUTTON_CLASS;
 
   const searchPlaceholder = isCustomer
     ? 'Search service, location, date, or notes'
@@ -359,7 +356,7 @@ export function AppointmentsPage() {
         : 'No appointments match your current search or status filters.';
 
     const toolbarActions = (
-      <div className="flex items-center gap-2 self-start">
+      <div className="flex flex-wrap items-center gap-2 self-start sm:shrink-0 sm:flex-nowrap">
         <button
           type="button"
           onClick={() => void refetch()}

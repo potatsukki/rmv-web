@@ -78,3 +78,18 @@ describe('GcashVerificationQueue actions (QA Errol 11/30: "Approve" walang kulay
     expect(pendingActions(render(true)).map((action) => action.label)).toEqual(['View']);
   });
 });
+
+// QA 2026-12-05 (Cashier Queue): Approve/Reject were off-screen behind a sideways scroll.
+describe('GcashVerificationQueue fits its panel', () => {
+  it('has no sideways scroll: a 7-column table on wide panels and cards on narrow ones', () => {
+    const html = render();
+    expect(html).not.toContain('overflow-x-auto');
+    const headers = [...html.slice(html.indexOf('<thead>'), html.indexOf('</thead>')).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(([, label]) => label);
+    expect(headers).toEqual(['Booking', 'Customer', 'Amount', 'GCash Reference', 'Dates', 'Status', 'Actions']);
+    expect(html).toContain('hidden w-full text-sm @4xl:table');
+    const start = html.indexOf('<ul class="space-y-3 @4xl:hidden">');
+    const cards = html.slice(start, html.indexOf('</ul>', start));
+    expect([...cards.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(([, label]) => label)).toEqual(['View', 'Approve', 'Reject']);
+    expect(cards).toContain('0965843265489');
+  });
+});

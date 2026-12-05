@@ -38,7 +38,9 @@ function render(paymentStages: unknown, path = '/reports') {
 }
 
 const TAB_LABELS = /<button type="button" class="([^"]*)">(Analytics Dashboard|Revenue Report|Visit Reports)<\/button>/g;
-const tabs = (html: string) => [...html.matchAll(TAB_LABELS)].map((match) => (match[1]!.includes('border-cyan-500') ? `[${match[2]}]` : match[2]));
+// The active tab is gold (QA 2026-12-05): gold text + gold underline, as the sidebar's active item.
+const isActiveTab = (classes: string) => classes.includes('border-[#f5b400]') && classes.includes('text-[#ffd36b]');
+const tabs = (html: string) => [...html.matchAll(TAB_LABELS)].map((match) => (isActiveTab(match[1]!) ? `[${match[2]}]` : match[2]));
 const stages = { byStatus: [], stageGroups: [], overdueAfterDays: 3, amountsReceivable: 0, totalPlans: 0 };
 
 beforeEach(() => {
@@ -106,6 +108,14 @@ describe('Revenue Report tab (moved from the sidebar, 2026-12-04)', () => {
   it('sits between Analytics Dashboard and Visit Reports for the Admin', () => {
     mocks.roles = ['admin'];
     expect(tabs(render(stages))).toEqual(['[Analytics Dashboard]', 'Revenue Report', 'Visit Reports']);
+  });
+
+  it('marks only the active tab gold, no cyan (QA 2026-12-05)', () => {
+    mocks.roles = ['admin'];
+    const html = render(stages);
+    const classes = [...html.matchAll(TAB_LABELS)].map((match) => match[1]!);
+    expect(classes.map(isActiveTab)).toEqual([true, false, false]);
+    expect(classes.some((value) => value.includes('cyan'))).toBe(false);
   });
 
   it('is not offered to the Engineer', () => {

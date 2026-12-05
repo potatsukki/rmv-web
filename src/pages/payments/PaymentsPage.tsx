@@ -56,6 +56,7 @@ import {
 import { usePendingOcularFees, useUnpaidOcularFees } from '@/hooks/useAppointments';
 import { isInitialPaymentVerified, resolvePaymentWorkflowStatus, resolveProjectWorkflowStatus, type WorkflowStatus } from '@/lib/workflow-status';
 import { isProjectListingStage, PROJECT_STAGE_LABELS } from '@/lib/project-stage-filter';
+import { PAYMENT_STAGE_FILTERS, paymentStageFilterOf } from '@/lib/payment-stage-filters';
 import type { Project, ProjectPaymentDue } from '@/lib/types';
 import { getProjectDisplaySiteAddress } from '@/lib/project-display';
 import { summarizeProjectPaymentPlans } from '@/lib/project-payment-summary';
@@ -502,10 +503,8 @@ export function PaymentsPage() {
       }),
     );
   }, [basePaymentProjects, paymentPlanQueries, paymentPlanTargets]);
-  const getEffectiveProjectStageStatus = (project: PaymentListProject) => {
-    const paymentStatus = paymentStatusByProject.get(String(project._id))?.bucket;
-    return paymentStatus === 'paid' ? 'paid' : getProjectStageStatus(project);
-  };
+  const getEffectiveProjectStageStatus = (project: PaymentListProject) =>
+    paymentStageFilterOf(getProjectStageStatus(project), paymentStatusByProject.get(String(project._id))?.bucket);
 
   // Filtered project list for table view
   const filteredProjects = useMemo(() => {
@@ -528,14 +527,6 @@ export function PaymentsPage() {
     return items;
   }, [basePaymentProjects, projectStageFilter, paymentStatusByProject, projectSearch]);
 
-  // Unique project stages for the stage filter dropdown
-  const projectStages = useMemo(
-    () => [...new Set([
-      ...basePaymentProjects.map((p) => getEffectiveProjectStageStatus(p)),
-      ...(projectStageFilter === 'billing' ? ['billing'] : []),
-    ])],
-    [basePaymentProjects, paymentStatusByProject, projectStageFilter],
-  );
 
 
 
@@ -618,10 +609,12 @@ export function PaymentsPage() {
                     key={tab.key}
                     type="button"
                     onClick={() => setActiveTab(tab.key)}
-                    className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-all ${
+                    aria-pressed={activeTab === tab.key}
+                    className={`whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-medium transition-all ${
                       activeTab === tab.key
-                        ? 'bg-[color:var(--color-card)] text-[var(--color-card-foreground)] shadow-sm'
-                        : 'text-[var(--text-metal-color)] hover:text-[var(--color-card-foreground)] hover:bg-[color:var(--color-card)]/50'
+                        // Active tab: the sidebar's gold (QA 2026-12-05).
+                        ? 'border-[#f5b400]/60 bg-[#f5b400]/10 font-semibold text-[#ffd36b] shadow-sm'
+                        : 'border-transparent text-[var(--text-metal-color)] hover:text-[var(--color-card-foreground)] hover:bg-[color:var(--color-card)]/50'
                     }`}
                   >
                     {tab.label}
@@ -647,7 +640,8 @@ export function PaymentsPage() {
                 filters={[
                   { value: 'all', label: 'All Project Stages' },
                   ...(isCustomer ? [{ value: 'due', label: 'Needs Payment' }] : []),
-                  ...projectStages.map((status) => ({
+                  // Fixed chips, Completed last (2026-12-05): they no longer come and go with the loaded data.
+                  ...PAYMENT_STAGE_FILTERS.map((status) => ({
                     value: status,
                     label: formatProjectStageFilterLabel(status),
                   })),
