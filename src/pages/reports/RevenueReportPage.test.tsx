@@ -6,13 +6,13 @@ import {
   type RevenueReportData, type RevenueReportRow,
 } from '@/lib/revenue-report';
 
-const mocks = vi.hoisted(() => ({ overview: vi.fn(), download: vi.fn() }));
+const mocks = vi.hoisted(() => ({ overview: vi.fn(), preview: vi.fn() }));
 
 vi.mock('@/stores/theme.store', () => ({ useThemeStore: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('@/lib/server-clock', () => ({ serverNow: () => new Date('2026-12-04T07:00:00.000Z') }));
 vi.mock('@/hooks/useReports', () => ({
   useRevenueReportOverview: mocks.overview,
-  downloadRevenueReportPdf: mocks.download,
+  previewRevenueReportPdf: mocks.preview,
 }));
 
 import { RevenueReportPage } from './RevenueReportPage';
@@ -24,6 +24,7 @@ const row = (id: string, receivedAt: string, extra: Partial<RevenueReportRow> = 
 const byType = (project: number, design: number, ocular: number) => ({ project_payment: project, design_fee: design, revision_fee: 0, ocular_fee: ocular });
 
 const report: RevenueReportData = {
+  today: '2026-12-04',
   dateFrom: '2026-12-01',
   dateTo: '2026-12-04',
   groupBy: 'day',
@@ -44,7 +45,7 @@ const report: RevenueReportData = {
       ],
     },
     {
-      key: '2026-12-04', label: 'Friday, December 4, 2026', dateFrom: '2026-12-04', dateTo: '2026-12-04',
+      key: '2026-12-04', label: 'Friday, December 4, 2026', dateFrom: '2026-12-04', dateTo: '2026-12-04', toDate: true,
       totals: { revenue: 1000, count: 1, byType: byType(0, 1000, 0) },
       rows: [row('p-design', '2026-12-03T16:30:00.000Z', { type: 'design_fee', method: 'gcash', amount: 1000, description: 'Shop Drawing — Railings Project', projectId: 'project-1', projectNumber: 'PRJ-2026-00095' })],
     },
@@ -89,9 +90,11 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  it('opens on Dec 1 to today (Manila), Daily, with From/To hidden behind Custom (2026-12-05)', () => {
+  it('opens on Month to date (Dec 1 to today, Manila), Daily, with From/To hidden behind Custom (2026-12-05)', () => {
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' }, true);
+    // The selected range shows while From/To are hidden, named Month to date.
+    expect(html).toMatch(/id="revenue-selected-range"[^>]*>[\s\S]*?Date range: <span[^>]*>12\/01\/2026 - 12\/04\/2026<\/span><\/span><span[^>]*>Month to date<\/span><\/p>/);
 
     const group = html.match(/<div role="group" aria-labelledby="revenue-group-by"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
     expect([...group.matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map(([, pressed, label]) => `${label}:${pressed}`))
@@ -109,14 +112,39 @@ describe('RevenueReportPage', () => {
     expect(html).not.toContain('aria-label="Quick range"');
   });
 
-  it('saves the PDF only when the screen shows the selected dates and grouping (2026-12-05)', () => {
-    const saveButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Save as PDF<\/button>/)?.[0] ?? '';
-    expect(saveButton(render({ data: report }))).toContain('Save as PDF');
-    expect(saveButton(render({ data: report }))).not.toContain('disabled=""');
+  it('offers the PDF preview only when the screen shows the selected dates and grouping', () => {
+    const previewButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Preview PDF<\/button>/)?.[0] ?? '';
+    expect(previewButton(render({ data: report }))).toContain('Preview PDF');
+    expect(previewButton(render({ data: report }))).not.toContain('disabled=""');
     // Still showing the previous report (new grouping or range on its way, or its refresh failed).
-    expect(saveButton(render({ data: { ...report, groupBy: 'month' }, isFetching: true }))).toContain('disabled=""');
-    expect(saveButton(render({ data: { ...report, dateFrom: '2026-11-01' }, isError: true }))).toContain('disabled=""');
-    expect(saveButton(render({ isLoading: true }))).toContain('disabled=""');
+    expect(previewButton(render({ data: { ...report, groupBy: 'month' }, isFetching: true }))).toContain('disabled=""');
+    expect(previewButton(render({ data: { ...report, dateFrom: '2026-11-01' }, isError: true }))).toContain('disabled=""');
+    expect(previewButton(render({ isLoading: true }))).toContain('disabled=""');
+  });
+
+  it('lists the newest period first, marks the running one To Date and shows P0 periods (2026-12-05)', () => {
+    const zero = { revenue: 0, count: 0, byType: byType(0, 0, 0) };
+    const [dec1, dec4] = report.groups;
+    const days = [
+      dec1!,
+      { key: '2026-12-02', label: 'Wednesday, December 2, 2026', dateFrom: '2026-12-02', dateTo: '2026-12-02', totals: zero, rows: [] },
+      { key: '2026-12-03', label: 'Thursday, December 3, 2026', dateFrom: '2026-12-03', dateTo: '2026-12-03', totals: zero, rows: [] },
+      dec4!,
+    ];
+    const html = render({ data: { ...report, groups: days } });
+    const table = html.match(/<table[\s\S]*<\/table>/)?.[0] ?? '';
+    const order = [...table.matchAll(/(\w+day, December \d, 2026)(?: \(To Date\))? Totals \((\d+) payments?\)/g)].map(([, label, count]) => `${label}:${count}`);
+    expect(order).toEqual([
+      'Friday, December 4, 2026:1', 'Thursday, December 3, 2026:0', 'Wednesday, December 2, 2026:0', 'Tuesday, December 1, 2026:2',
+    ]);
+    expect(table).toContain('Friday, December 4, 2026 (To Date) Totals (1 payment)');
+    expect(table).toContain('>To Date</span>');
+    expect(table.match(/No verified payments\./g)).toHaveLength(2);
+    // The graph still runs oldest to newest, the running day says To Date.
+    expect(revenueChartPoints({ ...report, groups: days }).map((point) => [point.key, point.total, point.title])).toEqual([
+      ['2026-12-01', 7700, 'Tuesday, December 1, 2026'], ['2026-12-02', 0, 'Wednesday, December 2, 2026'],
+      ['2026-12-03', 0, 'Thursday, December 3, 2026'], ['2026-12-04', 1000, 'Friday, December 4, 2026 (To Date)'],
+    ]);
   });
 
   it('shows the totals by type and method', () => {
@@ -140,7 +168,7 @@ describe('RevenueReportPage', () => {
     const tableRows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
     const shopDrawingRow = tableRows.find((tableRow) => tableRow.includes('Shop Drawing — Railings Project')) ?? '';
     expect(text(shopDrawingRow).slice(-3)).toEqual(['1,000.00', '0.00', '1,000.00']);
-    const groupTotals = tableRows.find((tableRow) => tableRow.includes('Friday, December 4, 2026 Totals')) ?? '';
+    const groupTotals = tableRows.find((tableRow) => tableRow.includes('Friday, December 4, 2026 (To Date) Totals')) ?? '';
     expect(text(groupTotals).slice(-3)).toEqual(['1,000.00', '0.00', '1,000.00']);
     const grandTotal = tableRows.find((tableRow) => tableRow.includes('Grand Total')) ?? '';
     expect(text(grandTotal).slice(-3)).toEqual(['7,000.00', '1,700.00', '8,700.00']);
@@ -165,7 +193,7 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('Verified Payments');
     expect(html).toContain('12/01/2026 - 12/04/2026 · Group By: Day');
     expect(html).toContain('Tuesday, December 1, 2026 Totals (2 payments)');
-    expect(html).toContain('Friday, December 4, 2026 Totals (1 payment)');
+    expect(html).toContain('Friday, December 4, 2026 (To Date) Totals (1 payment)');
     expect(html).toContain('Grand Total (3 payments)');
     expect(html).toContain('RMV-2026-00010');
     expect(html).toContain('href="/projects/project-1"');
@@ -183,11 +211,13 @@ describe('RevenueReportPage', () => {
     expect(revenueChartPoints(emptyReport).map((point) => point.total)).toEqual([0, 0, 0, 0]);
     expect(html).toContain('No verified payments from 12/01/2026 to 12/04/2026.');
     expect(html).not.toContain('Grand Total');
+    // Zero total on the summary card (2026-12-05).
+    expect(html).toMatch(/Total revenue<\/p><p[^>]*>₱0\.00<\/p><p[^>]*>0 payments · 12\/01\/2026 - 12\/04\/2026/);
   });
 
   it('notes when the list was cut but the totals were not', () => {
     const html = render({ data: { ...report, rowCount: 3, rowLimitReached: true, totals: { ...report.totals, count: 5001 } } });
-    expect(html).toContain('Showing the first 3 of 5,001 payments. The totals include every payment.');
+    expect(html).toContain('Showing the latest 3 of 5,001 payments. The totals include every payment.');
   });
 
   it('shows loading placeholders, then an error with a retry', () => {

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { openExportPreview, showCsvPreview } from '@/lib/export-preview';
 import { buildTransactionParams } from '@/lib/transactions';
 import type { ApiResponse, TransactionFilters, TransactionListResponse } from '@/lib/types';
 
@@ -15,19 +16,14 @@ export function useTransactions(filters: TransactionFilters) {
   });
 }
 
-/** Downloads the filtered list as CSV (all pages). */
-export async function downloadTransactionsCsv(filters: TransactionFilters) {
+/** Preview the same filtered records that will be printed or saved to CSV. */
+export async function previewTransactionsCsv(filters: TransactionFilters) {
   const { page: _page, limit: _limit, ...rest } = filters;
-  const response = await api.get<Blob>('/payments/transactions/export', {
-    params: buildTransactionParams(rest),
-    responseType: 'blob',
-  });
-  const url = URL.createObjectURL(response.data);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `transactions-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  await openExportPreview('Transaction History CSV', async () => {
+    const response = await api.get<Blob>('/payments/transactions/export', {
+      params: buildTransactionParams(rest),
+      responseType: 'blob',
+    });
+    return response.data;
+  }, (tab, file) => showCsvPreview(tab, file, `transactions-${new Date().toISOString().slice(0, 10)}.csv`));
 }

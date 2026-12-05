@@ -1,23 +1,26 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { addMonths, isAfter, isBefore, startOfMonth } from 'date-fns';
 import { Link } from 'react-router';
 import toast from 'react-hot-toast';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CalendarRange, ChevronDown, Download, FileChartColumn, Loader2 } from 'lucide-react';
+import { CalendarRange, ChevronDown, FileChartColumn, FileText, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageError } from '@/components/shared/PageError';
-import { downloadRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useReports';
+import { previewRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useReports';
 import { manilaToday } from '@/lib/delivery-schedule';
+import { PreviewBlockedError } from '@/lib/export-preview';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS,
-  defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, paymentCount,
-  revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem,
-  type RevenueChartPoint, type RevenueGroupBy, type RevenueReportData, type RevenueReportParams,
+  dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isMonthToDate,
+  isReportDay, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem, reportDayToDate,
+  type RevenueChartPoint, type RevenueGroupBy, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
 import { serverNow } from '@/lib/server-clock';
@@ -39,6 +42,109 @@ const TEXT_COLUMN_COUNT = 3;
 const COLUMN_COUNT = TEXT_COLUMN_COUNT + REVENUE_AMOUNT_COLUMNS.length + 1;
 
 const mutedText = 'text-slate-500 dark:text-slate-400';
+
+// Wheel distance (px) or finger swipe (px) that moves the calendar one month.
+const WHEEL_STEP = 60;
+const SWIPE_STEP = 40;
+
+/**
+ * From/To day picker (QA 2026-12-05). The browser's own date popup kept "December" while scrolling,
+ * so this is the app calendar: the wheel or a vertical swipe moves one month, like a phone calendar,
+ * and the caption always names the shown month. Larger days than the shared calendar.
+ */
+function ReportDateField({ id, value, min, max, onChange }: {
+  id: string; value: string; min?: string; max: string; onChange: (day: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = reportDayToDate(value);
+  const minDate = min ? reportDayToDate(min) : undefined;
+  const maxDate = reportDayToDate(max) ?? new Date();
+  const firstMonth = minDate ? startOfMonth(minDate) : undefined;
+  const lastMonth = startOfMonth(maxDate);
+  const [month, setMonth] = useState(() => startOfMonth(selected ?? maxDate));
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+
+  const handleOpenChange = (next: boolean) => {
+    if (next) setMonth(startOfMonth(selected ?? maxDate));
+    setOpen(next);
+  };
+
+  const firstTime = firstMonth?.getTime();
+  const lastTime = lastMonth.getTime();
+
+  // Native listeners: a React wheel listener is passive, so it could not keep the page from scrolling.
+  useEffect(() => {
+    if (!scroller) return;
+    const step = (by: number) => setMonth((current) => {
+      const next = addMonths(current, by);
+      if (by > 0 && isAfter(next, lastTime)) return current;
+      if (by < 0 && firstTime !== undefined && isBefore(next, firstTime)) return current;
+      return next;
+    });
+    let wheel = 0;
+    let touchY: number | null = null;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      wheel += event.deltaMode === 1 ? event.deltaY * 40 : event.deltaY;
+      if (Math.abs(wheel) < WHEEL_STEP) return;
+      step(wheel > 0 ? 1 : -1);
+      wheel = 0;
+    };
+    const onTouchStart = (event: TouchEvent) => { touchY = event.touches[0]?.clientY ?? null; };
+    const onTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+      if (touchY === null || y === undefined) return;
+      event.preventDefault();
+      if (Math.abs(y - touchY) < SWIPE_STEP) return;
+      step(y < touchY ? 1 : -1); // Swipe up shows the next month.
+      touchY = y;
+    };
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      scroller.removeEventListener('wheel', onWheel);
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [scroller, firstTime, lastTime]);
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          className="metal-input flex h-10 w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80"
+        >
+          <CalendarRange className="h-4 w-4 shrink-0 opacity-60" />
+          {isReportDay(value) ? formatReportDay(value) : <span className="text-muted-foreground">Pick a date</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={8} className="rounded-2xl p-0">
+        <div ref={setScroller} data-testid={`${id}-calendar`} className="touch-none overscroll-contain">
+          <Calendar
+            mode="single"
+            selected={selected}
+            month={month}
+            onMonthChange={setMonth}
+            startMonth={firstMonth}
+            endMonth={lastMonth}
+            disabled={[{ after: maxDate }, ...(minDate ? [{ before: minDate }] : [])]}
+            onSelect={(date) => {
+              if (!date) return;
+              onChange(dateToReportDay(date));
+              setOpen(false);
+            }}
+            autoFocus
+            className="p-3 sm:p-4 [&_nav_button]:h-9 [&_nav_button]:w-9 [&_td]:h-10 [&_td_button]:h-10 [&_td_button]:w-10 [&_td_button]:text-base [&_th]:text-sm sm:[&_td]:h-11 sm:[&_td_button]:h-11 sm:[&_td_button]:w-11"
+            classNames={{ caption_label: 'text-base font-semibold text-gray-900 dark:text-slate-100' }}
+          />
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 function RecordLink({ row }: { row: RevenueReportRow }) {
   if (row.projectId) {
@@ -188,15 +294,33 @@ function StackedHead({ top, bottom, className }: { top: string; bottom?: string;
   );
 }
 
-/** The report as on the PDF: a gray "Verified Payments" bar, then per group its rows and Totals. */
+/** "To Date" next to the current day/week/month/year, which is still running (2026-12-05). */
+function ToDateBadge({ group }: { group: RevenueReportGroup }) {
+  if (!group.toDate) return null;
+  return (
+    <span className="ml-2 inline-block rounded-full border border-[#f5b400]/40 bg-[#f5b400]/10 px-2 py-0.5 align-middle text-[11px] font-semibold text-[#9a6b00] no-underline dark:text-[#ffd36b]">
+      To Date
+    </span>
+  );
+}
+
+const totalsLabel = (group: RevenueReportGroup) => `${group.label}${group.toDate ? ' (To Date)' : ''} Totals (${paymentCount(group.totals.count)})`;
+const noPayments = <p className={cn('px-4 py-3 text-xs', mutedText)}>No verified payments.</p>;
+
+/**
+ * The report as on the PDF: a gray "Verified Payments" bar, then per group its rows and Totals.
+ * Newest period first (2026-12-05); a period without payments shows P0.
+ */
 function ReportTable({ report }: { report: RevenueReportData }) {
+  const groups = useMemo(() => [...report.groups].reverse(), [report.groups]);
   return (
     <>
       {/* Phones and narrow windows: cards */}
       <div className="@min-[56rem]/report:hidden">
-        {report.groups.map((group) => (
+        {groups.map((group) => (
           <section key={group.key} className="border-b border-[color:var(--color-border)]">
-            <h3 className="px-4 pt-4 text-sm font-bold underline underline-offset-4">{group.label}</h3>
+            <h3 className="px-4 pt-4 text-sm font-bold"><span className="underline underline-offset-4">{group.label}</span><ToDateBadge group={group} /></h3>
+            {group.rows.length === 0 && noPayments}
             <div className="divide-y divide-[color:var(--color-border)]/70">
               {group.rows.map((row) => {
                 const received = formatReceivedAt(row.receivedAt);
@@ -222,7 +346,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
               })}
             </div>
             <div className="flex items-start justify-between gap-3 bg-slate-100/80 px-4 py-2 text-sm font-semibold dark:bg-slate-800/60">
-              <span>{group.label} Totals ({paymentCount(group.totals.count)})</span>
+              <span>{totalsLabel(group)}</span>
               <span className="shrink-0 tabular-nums">{formatPeso(group.totals.revenue)}</span>
             </div>
           </section>
@@ -254,13 +378,18 @@ function ReportTable({ report }: { report: RevenueReportData }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {report.groups.map((group) => (
+            {groups.map((group) => (
               <Fragment key={group.key}>
                 <TableRow className="hover:bg-transparent dark:hover:bg-transparent">
-                  <TableCell colSpan={COLUMN_COUNT} className={cn(cellPadding, 'pt-4 text-sm font-bold underline underline-offset-4')}>
-                    {group.label}
+                  <TableCell colSpan={COLUMN_COUNT} className={cn(cellPadding, 'pt-4 text-sm font-bold')}>
+                    <span className="underline underline-offset-4">{group.label}</span><ToDateBadge group={group} />
                   </TableCell>
                 </TableRow>
+                {group.rows.length === 0 && (
+                  <TableRow className="hover:bg-transparent dark:hover:bg-transparent">
+                    <TableCell colSpan={COLUMN_COUNT} className={cn(cellPadding, 'text-xs', mutedText)}>No verified payments.</TableCell>
+                  </TableRow>
+                )}
                 {group.rows.map((row) => {
                   const received = formatReceivedAt(row.receivedAt);
                   return (
@@ -293,7 +422,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
                   );
                 })}
                 <TableRow className="border-t-2 border-t-slate-400 bg-slate-100/70 text-sm font-semibold hover:bg-slate-100/70 dark:border-t-slate-500 dark:bg-slate-800/50 dark:hover:bg-slate-800/50">
-                  <TableCell colSpan={TEXT_COLUMN_COUNT} className={cn(cellPadding, 'text-right')}>{group.label} Totals ({paymentCount(group.totals.count)})</TableCell>
+                  <TableCell colSpan={TEXT_COLUMN_COUNT} className={cn(cellPadding, 'text-right')}>{totalsLabel(group)}</TableCell>
                   <AmountCells totals={group.totals} />
                 </TableRow>
               </Fragment>
@@ -310,34 +439,37 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 }
 
 /**
- * Revenue Report (Admin + Cashier, 2026-12-04): verified payments by day, week, month or year, and Save as PDF.
- * Filters (2026-12-05): Daily/Weekly/Monthly/Yearly change only the grouping; Custom shows or hides From/To.
+ * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF preview.
+ * 2026-12-05: opens on Month to date (the 1st to today, Manila), Daily. The grouping buttons change only the
+ * subtotal interval; Custom shows/hides From/To (kept while hidden), today or earlier only.
  */
 export function RevenueReportPage() {
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
   const today = useMemo(() => manilaToday(serverNow()), []);
   const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
-  // From/To are hidden until Custom is clicked (2026-12-05); hiding them keeps the dates in `params`.
+  // From/To are hidden until Custom is clicked; hiding them keeps the dates in `params`.
   const [customOpen, setCustomOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
 
-  const rangeProblem = revenueRangeProblem(params.dateFrom, params.dateTo);
+  const rangeProblem = revenueRangeProblem(params.dateFrom, params.dateTo, today);
   const { data: report, isLoading, isError, isFetching, refetch } = useRevenueReportOverview(params, !rangeProblem);
-  // The PDF is made from `params`, so it waits until the screen shows those same dates and grouping.
+  // The PDF must match the date range and grouping shown on screen.
   const showsSelection = report?.dateFrom === params.dateFrom && report?.dateTo === params.dateTo && report?.groupBy === params.groupBy;
+  const monthToDate = isMonthToDate(params, today);
 
   const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setParams((current) => ({ ...current, [key]: value }));
   const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => ({ ...current, groupBy }));
 
-  const handleSavePdf = async () => {
-    setSaving(true);
+  const handlePreviewPdf = async () => {
+    if (!report) return;
+    setPreviewing(true);
     try {
-      await downloadRevenueReportPdf(params);
+      await previewRevenueReportPdf(report);
     } catch (error) {
-      toast.error(extractErrorMessage(error, 'Failed to save the Revenue Report PDF'));
+      toast.error(error instanceof PreviewBlockedError ? error.message : extractErrorMessage(error, 'Failed to open the Revenue Report PDF preview'));
     } finally {
-      setSaving(false);
+      setPreviewing(false);
     }
   };
 
@@ -356,9 +488,9 @@ export function RevenueReportPage() {
             Verified payments received, grouped by day, week, month or year.
           </p>
         </div>
-        <Button className="rounded-lg" onClick={handleSavePdf} disabled={saving || Boolean(rangeProblem) || !showsSelection}>
-          {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-          Save as PDF
+        <Button variant="gold" className="rounded-lg" onClick={handlePreviewPdf} disabled={previewing || Boolean(rangeProblem) || !showsSelection}>
+          {previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}
+          Preview PDF
         </Button>
       </div>
 
@@ -368,20 +500,20 @@ export function RevenueReportPage() {
             <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
             <div className="flex flex-wrap items-center gap-2">
               <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
-                {REVENUE_GROUP_BY.map((groupBy) => (
+                {REVENUE_GROUP_BY.map((option) => (
                   <button
-                    key={groupBy}
+                    key={option}
                     type="button"
-                    aria-pressed={params.groupBy === groupBy}
-                    onClick={() => setGroupBy(groupBy)}
+                    aria-pressed={params.groupBy === option}
+                    onClick={() => setGroupBy(option)}
                     className={cn(
                       'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
-                      params.groupBy === groupBy
+                      params.groupBy === option
                         ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
                         : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
                     )}
                   >
-                    {REVENUE_GROUP_BY_BUTTON_LABELS[groupBy]}
+                    {REVENUE_GROUP_BY_BUTTON_LABELS[option]}
                   </button>
                 ))}
               </div>
@@ -408,16 +540,28 @@ export function RevenueReportPage() {
             <div id="revenue-custom-range" className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end sm:gap-4">
               <div className="space-y-1.5 sm:w-44">
                 <Label htmlFor="revenue-date-from">From</Label>
-                <Input id="revenue-date-from" type="date" value={params.dateFrom} max={params.dateTo || undefined}
-                  onChange={(event) => setDate('dateFrom', event.target.value)} />
+                <ReportDateField id="revenue-date-from" value={params.dateFrom}
+                  max={params.dateTo && params.dateTo < today ? params.dateTo : today}
+                  onChange={(day) => setDate('dateFrom', day)} />
               </div>
               <div className="space-y-1.5 sm:w-44">
                 <Label htmlFor="revenue-date-to">To</Label>
-                <Input id="revenue-date-to" type="date" value={params.dateTo} min={params.dateFrom || undefined}
-                  onChange={(event) => setDate('dateTo', event.target.value)} />
+                <ReportDateField id="revenue-date-to" value={params.dateTo} min={params.dateFrom || undefined} max={today}
+                  onChange={(day) => setDate('dateTo', day)} />
               </div>
             </div>
           )}
+          {/* The selected range, also while From/To are hidden. */}
+          <p id="revenue-selected-range" className={cn('flex flex-wrap items-center gap-2 text-sm', mutedText)}>
+            <span>Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">
+              {isReportDay(params.dateFrom) && isReportDay(params.dateTo) ? formatReportRange(params.dateFrom, params.dateTo) : '—'}
+            </span></span>
+            {monthToDate && (
+              <span className="rounded-full border border-[color:var(--color-border)] bg-white/60 px-2 py-0.5 text-xs font-semibold text-[#171b21] dark:bg-slate-800 dark:text-slate-100">
+                Month to date
+              </span>
+            )}
+          </p>
           {rangeProblem && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{rangeProblem}</p>}
           {!rangeProblem && isError && report && (
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">
@@ -460,7 +604,7 @@ export function RevenueReportPage() {
               )}
               {report.rowLimitReached && (
                 <p className={cn('px-4 py-3 text-xs', mutedText)}>
-                  Showing the first {report.rowCount.toLocaleString('en-PH')} of {report.totals.count.toLocaleString('en-PH')} payments. The totals include every payment.
+                  Showing the latest {report.rowCount.toLocaleString('en-PH')} of {report.totals.count.toLocaleString('en-PH')} payments. The totals include every payment.
                 </p>
               )}
             </CardContent>

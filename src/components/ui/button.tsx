@@ -15,6 +15,7 @@ const buttonVariants = cva(
         secondary: 'bg-[linear-gradient(180deg,rgba(233,237,241,0.98)_0%,rgba(210,216,224,0.98)_100%)] text-secondary-foreground dark:bg-[linear-gradient(180deg,rgba(59,70,82,0.96)_0%,rgba(37,45,55,0.96)_100%)] dark:text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.72),0_10px_22px_rgba(18,22,27,0.07)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_24px_rgba(0,0,0,0.24)] hover:-translate-y-0.5 hover:bg-[linear-gradient(180deg,rgba(242,245,248,1)_0%,rgba(218,224,231,1)_100%)] dark:hover:bg-[linear-gradient(180deg,rgba(73,84,97,0.98)_0%,rgba(44,52,63,0.98)_100%)]',
         ghost: 'text-[#5d6671] dark:text-slate-300 hover:bg-white/55 hover:text-[#161a20] dark:hover:bg-slate-800 dark:hover:text-slate-100',
         link: 'text-primary underline-offset-4 hover:underline',
+        gold: 'bg-[#ffd36b] text-slate-950 hover:bg-amber-200 focus-visible:ring-amber-500',
       },
       size: {
         default: 'h-10 px-4 py-2',

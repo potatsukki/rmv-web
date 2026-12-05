@@ -10,7 +10,7 @@ export const REVENUE_GROUP_BY = ['day', 'week', 'month', 'year'] as const;
 export type RevenueGroupBy = (typeof REVENUE_GROUP_BY)[number];
 /** "Group By: Day" on the table heading and the PDF; "by day" in the chart subtitle. */
 export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
-/** The grouping buttons (2026-12-05). They change only the grouping, never the From/To dates. */
+/** The grouping buttons (2026-12-05). They change only the subtotal interval, never the From/To dates. */
 export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueGroupBy, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
 /** A range may cover at most about ten years (the server's limit). */
@@ -55,6 +55,8 @@ export interface RevenueReportGroup {
   /** The part of this day/week/month/year inside the report range. */
   dateFrom: string;
   dateTo: string;
+  /** The current day/week/month/year, still running (shown as "To Date"). */
+  toDate?: boolean;
   totals: RevenueReportTotals;
   rows: RevenueReportRow[];
 }
@@ -63,9 +65,11 @@ export interface RevenueReportData {
   dateFrom: string;
   dateTo: string;
   groupBy: RevenueGroupBy;
+  /** Today in Manila on the server. */
+  today?: string;
   totals: RevenueReportTotals & { byMethod: Array<{ method: string; amount: number; count: number }> };
   groups: RevenueReportGroup[];
-  /** Rows listed in the groups (at most 5,000); the totals always count every payment. */
+  /** Rows listed in the groups (the newest 5,000 at most); the totals always count every payment. */
   rowCount: number;
   rowLimitReached: boolean;
 }
@@ -118,6 +122,19 @@ export function isReportDay(value: string): boolean {
   return !Number.isNaN(date.getTime()) && toDay(date) === value;
 }
 
+/** The day as a local-midnight Date for the calendar picker, or undefined when it is not a real day. */
+export function reportDayToDate(day: string): Date | undefined {
+  if (!isReportDay(day)) return undefined;
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  return new Date(year, month - 1, date);
+}
+
+/** The calendar picker's local Date back to YYYY-MM-DD. */
+export function dateToReportDay(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function addDays(day: string, days: number): string {
   const date = toUtcDate(day);
   date.setUTCDate(date.getUTCDate() + days);
@@ -147,10 +164,15 @@ export function defaultRevenueReportParams(today: string): RevenueReportParams {
   return { dateFrom: `${today.slice(0, 7)}-01`, dateTo: today, groupBy: 'day' };
 }
 
-/** Why the From/To dates cannot be reported, or null when they can (the server's rules). */
-export function revenueRangeProblem(dateFrom: string, dateTo: string): string | null {
+/** "Month to date": the 1st of today's month through today (Manila). */
+export const isMonthToDate = ({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }, today: string) =>
+  dateTo === today && dateFrom === `${today.slice(0, 7)}-01`;
+
+/** Why the From/To dates cannot be reported, or null when they can (the server's rules). `today` is a Manila day. */
+export function revenueRangeProblem(dateFrom: string, dateTo: string, today: string): string | null {
   if (!isReportDay(dateFrom) || !isReportDay(dateTo)) return 'Choose a From and a To date.';
   if (dateFrom > dateTo) return 'The From date must be on or before the To date.';
+  if (dateTo > today) return 'Dates cannot be in the future.';
   if (daysBetween(dateFrom, dateTo) > REVENUE_REPORT_MAX_DAYS) return 'Choose a date range of 10 years or less.';
   return null;
 }
@@ -277,7 +299,7 @@ export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint
     return {
       key: period.key,
       label: axisLabel(period, report.groupBy),
-      title: group?.label ?? periodTitle(period, report.groupBy),
+      title: `${group?.label ?? periodTitle(period, report.groupBy)}${group?.toDate ? ' (To Date)' : ''}`,
       total: group?.totals.revenue ?? 0,
       count: group?.totals.count ?? 0,
     };
