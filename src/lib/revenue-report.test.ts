@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   REVENUE_AMOUNT_COLUMNS, defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
-  paymentCount, quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
+  paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
@@ -9,17 +9,10 @@ import {
 // Revenue Report (2026-12-04). Today in these tests is Friday, Dec 4, 2026; the week runs Mon Nov 30 to Sun Dec 6.
 
 describe('date range', () => {
-  it('quick ranges end today; This Week starts on Monday', () => {
-    expect(quickRangeDates('today', '2026-12-04')).toEqual({ dateFrom: '2026-12-04', dateTo: '2026-12-04' });
-    expect(quickRangeDates('this_week', '2026-12-04')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-12-04' });
-    expect(quickRangeDates('this_week', '2026-11-30')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-11-30' });
-    expect(quickRangeDates('this_week', '2026-12-06')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-12-06' });
-    expect(quickRangeDates('this_month', '2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04' });
-    expect(quickRangeDates('this_year', '2026-12-04')).toEqual({ dateFrom: '2026-01-01', dateTo: '2026-12-04' });
-  });
-
-  it('opens on This Month, grouped by Day', () => {
+  it('opens on the 1st of this month to today, grouped by Day (no Quick Range since 2026-12-05)', () => {
     expect(defaultRevenueReportParams('2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' });
+    expect(defaultRevenueReportParams('2026-12-01')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-01', groupBy: 'day' });
+    expect(defaultRevenueReportParams('2027-01-31')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-31', groupBy: 'day' });
   });
 
   it('checks the range like the server', () => {

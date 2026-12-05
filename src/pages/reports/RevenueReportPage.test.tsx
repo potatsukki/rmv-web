@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  quickRangeDates, REVENUE_GROUP_BY, REVENUE_QUICK_RANGES, revenueChartPoints,
+  REVENUE_GROUP_BY, revenueChartPoints,
   type RevenueReportData, type RevenueReportRow,
 } from '@/lib/revenue-report';
 
@@ -68,13 +68,19 @@ beforeEach(() => {
 });
 
 describe('RevenueReportPage', () => {
-  describe.each(REVENUE_QUICK_RANGES)('$label revenue graph', ({ value }) => {
+  // Custom From/To ranges (the Quick Range buttons were removed 2026-12-05), each ending on Fri Dec 4, 2026.
+  describe.each([
+    { label: 'Single day', dateFrom: '2026-12-04' },
+    { label: 'Monday to today', dateFrom: '2026-11-30' },
+    { label: 'Month to date', dateFrom: '2026-12-01' },
+    { label: 'Year to date', dateFrom: '2026-01-01' },
+  ])('$label revenue graph', ({ dateFrom }) => {
     it.each(REVENUE_GROUP_BY)('renders the graph grouped by %s', (groupBy) => {
       const today = '2026-12-04';
       const key = { day: today, week: 'week:2026-11-30', month: '2026-12', year: '2026' }[groupBy];
       const group = { ...report.groups[1]!, key };
       const data = {
-        ...report, ...quickRangeDates(value, today), groupBy, groups: [group],
+        ...report, dateFrom, dateTo: today, groupBy, groups: [group],
         totals: { ...group.totals, byMethod: [{ method: 'gcash', amount: 1000, count: 1 }] }, rowCount: 1,
       };
       expect(render({ data })).toContain('recharts-responsive-container');
@@ -83,12 +89,13 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  it('opens on This Month (Dec 1 to today, Manila) grouped by Day', () => {
+  it('opens on Dec 1 to today (Manila) grouped by Day, with no Quick Range (2026-12-05)', () => {
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' }, true);
     expect(html).toContain('value="2026-12-01"');
     expect(html).toContain('value="2026-12-04"');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>This Month</);
+    for (const gone of ['Quick range', 'Today', 'This Week', 'This Month', 'This Year']) expect(html).not.toContain(`>${gone}<`);
+    expect(html).not.toContain('aria-label="Quick range"');
     expect(html).toMatch(/aria-pressed="true"[^>]*>Day</);
     expect(html).toContain('Save as PDF');
   });

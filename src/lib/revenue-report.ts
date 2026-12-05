@@ -139,30 +139,9 @@ function nextMonth(month: string): string {
 
 // ── Date range ──
 
-export type RevenueQuickRange = 'today' | 'this_week' | 'this_month' | 'this_year';
-
-export const REVENUE_QUICK_RANGES: Array<{ value: RevenueQuickRange; label: string }> = [
-  { value: 'today', label: 'Today' },
-  { value: 'this_week', label: 'This Week' },
-  { value: 'this_month', label: 'This Month' },
-  { value: 'this_year', label: 'This Year' },
-];
-
-/** From/To of a quick range ending today (a Manila day). Weeks start on Monday, like the report's weeks. */
-export function quickRangeDates(range: RevenueQuickRange, today: string) {
-  const dateFrom = range === 'today'
-    ? today
-    : range === 'this_week'
-      ? weekStart(today)
-      : range === 'this_month'
-        ? `${today.slice(0, 7)}-01`
-        : `${today.slice(0, 4)}-01-01`;
-  return { dateFrom, dateTo: today };
-}
-
-/** The page opens on This Month, grouped by day. */
+/** The page opens on the 1st of this month to today (a Manila day), grouped by day. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
-  return { ...quickRangeDates('this_month', today), groupBy: 'day' };
+  return { dateFrom: `${today.slice(0, 7)}-01`, dateTo: today, groupBy: 'day' };
 }
 
 /** Why the From/To dates cannot be reported, or null when they can (the server's rules). */
