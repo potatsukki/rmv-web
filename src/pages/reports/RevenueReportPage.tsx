@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import toast from 'react-hot-toast';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download, FileChartColumn, Loader2 } from 'lucide-react';
+import { CalendarRange, ChevronDown, Download, FileChartColumn, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -14,7 +14,7 @@ import { PageError } from '@/components/shared/PageError';
 import { downloadRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useReports';
 import { manilaToday } from '@/lib/delivery-schedule';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS,
   defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, paymentCount,
   revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem,
   type RevenueChartPoint, type RevenueGroupBy, type RevenueReportData, type RevenueReportParams,
@@ -165,22 +165,23 @@ function SummaryCards({ report }: { report: RevenueReportData }) {
   );
 }
 
-const cellPadding = 'px-2 py-2.5';
+const cellPadding = 'px-3 py-3 @min-[72rem]/report:px-4';
+const amountCell = cn(cellPadding, 'whitespace-nowrap text-right text-xs tabular-nums @min-[72rem]/report:text-sm');
 
 function AmountCells({ totals }: { totals: RevenueReportTotals }) {
   return (
     <>
       {REVENUE_AMOUNT_COLUMNS.map((column) => (
-        <TableCell key={column.type} className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(revenueColumnTotal(column, totals))}</TableCell>
+        <TableCell key={column.type} className={amountCell}>{formatReportAmount(revenueColumnTotal(column, totals))}</TableCell>
       ))}
-      <TableCell className={cn(cellPadding, 'whitespace-nowrap text-right tabular-nums')}>{formatReportAmount(totals.revenue)}</TableCell>
+      <TableCell className={amountCell}>{formatReportAmount(totals.revenue)}</TableCell>
     </>
   );
 }
 
 function StackedHead({ top, bottom, className }: { top: string; bottom?: string; className?: string }) {
   return (
-    <TableHead className={cn('h-auto px-2 py-2 align-bottom text-xs leading-tight', className)}>
+    <TableHead scope="col" className={cn('h-auto align-bottom text-xs leading-snug', cellPadding, className)}>
       <span className="block">{top}</span>
       {bottom && <span className="block font-normal">{bottom}</span>}
     </TableHead>
@@ -234,12 +235,20 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
       {/* Wide windows: the PDF's table */}
       <div className="hidden @min-[56rem]/report:block">
-        <Table>
+        <Table className="table-fixed">
+          <colgroup>
+            <col className="w-[16%]" />
+            <col className="w-[18%]" />
+            <col />
+            <col className="w-[14%]" />
+            <col className="w-[12%]" />
+            <col className="w-[14%]" />
+          </colgroup>
           <TableHeader>
             <TableRow>
               <StackedHead top="Date" bottom="OR No." />
-              <StackedHead top="Customer" bottom="Project ID" className="w-[18%]" />
-              <StackedHead top="Payment For" bottom="Method" className="w-[24%]" />
+              <StackedHead top="Customer" bottom="Project ID" />
+              <StackedHead top="Payment For" bottom="Method" />
               {REVENUE_AMOUNT_COLUMNS.map((column) => <StackedHead key={column.type} top={column.label} className="text-right" />)}
               <StackedHead top="Total Rev." className="text-right" />
             </TableRow>
@@ -248,38 +257,38 @@ function ReportTable({ report }: { report: RevenueReportData }) {
             {report.groups.map((group) => (
               <Fragment key={group.key}>
                 <TableRow className="hover:bg-transparent dark:hover:bg-transparent">
-                  <TableCell colSpan={COLUMN_COUNT} className="px-2 pb-2 pt-5 text-sm font-bold underline underline-offset-4">
+                  <TableCell colSpan={COLUMN_COUNT} className={cn(cellPadding, 'pt-4 text-sm font-bold underline underline-offset-4')}>
                     {group.label}
                   </TableCell>
                 </TableRow>
                 {group.rows.map((row) => {
                   const received = formatReceivedAt(row.receivedAt);
                   return (
-                    <TableRow key={`${row.source}-${row.id}`} className="align-top">
-                      <TableCell className={cn(cellPadding, 'whitespace-nowrap text-xs')}>
-                        <p>{received.date} <span className={mutedText}>{received.time}</span></p>
-                        <p className="mt-0.5 font-mono text-[11px]">{row.receiptNumber || '—'}</p>
+                    <TableRow key={`${row.source}-${row.id}`}>
+                      <TableCell className={cn(cellPadding, 'align-top text-xs')}>
+                        <p>{received.date} <span className={cn(mutedText, 'whitespace-nowrap')}>{received.time}</span></p>
+                        <p className="mt-1 font-mono text-[11px] [overflow-wrap:anywhere]">{row.receiptNumber || '-'}</p>
                       </TableCell>
-                      <TableCell className={cn(cellPadding, 'text-sm [overflow-wrap:anywhere]')}>
+                      <TableCell className={cn(cellPadding, 'align-top text-sm [overflow-wrap:anywhere]')}>
                         <p>{row.customerName}</p>
-                        <p className="mt-0.5"><RecordLink row={row} /></p>
+                        <p className="mt-1"><RecordLink row={row} /></p>
                       </TableCell>
-                      <TableCell className={cn(cellPadding, 'text-sm [overflow-wrap:anywhere]')}>
+                      <TableCell className={cn(cellPadding, 'align-top text-sm [overflow-wrap:anywhere]')}>
                         <p>{row.description}</p>
-                        <p className={cn('mt-0.5 text-xs', mutedText)}>{formatTransactionMethod(row.method)}</p>
+                        <p className={cn('mt-1 text-xs', mutedText)}>{formatTransactionMethod(row.method)}</p>
                       </TableCell>
                       {REVENUE_AMOUNT_COLUMNS.map((column) => {
                         const amount = revenueColumnRowAmount(column, row);
                         return (
                           <TableCell
                             key={column.type}
-                            className={cn(cellPadding, 'whitespace-nowrap text-right text-sm tabular-nums', amount === 0 && 'text-slate-400 dark:text-slate-500')}
+                            className={cn(amountCell, amount === 0 && 'text-slate-400 dark:text-slate-500')}
                           >
                             {formatReportAmount(amount)}
                           </TableCell>
                         );
                       })}
-                      <TableCell className={cn(cellPadding, 'whitespace-nowrap text-right text-sm font-semibold tabular-nums')}>{formatReportAmount(row.amount)}</TableCell>
+                      <TableCell className={cn(amountCell, 'font-semibold')}>{formatReportAmount(row.amount)}</TableCell>
                     </TableRow>
                   );
                 })}
@@ -300,16 +309,23 @@ function ReportTable({ report }: { report: RevenueReportData }) {
   );
 }
 
-/** Revenue Report (Admin + Cashier, 2026-12-04): verified payments by day, week, month or year, and Save as PDF. */
+/**
+ * Revenue Report (Admin + Cashier, 2026-12-04): verified payments by day, week, month or year, and Save as PDF.
+ * Filters (2026-12-05): Daily/Weekly/Monthly/Yearly change only the grouping; Custom shows or hides From/To.
+ */
 export function RevenueReportPage() {
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
   const today = useMemo(() => manilaToday(serverNow()), []);
   const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
+  // From/To are hidden until Custom is clicked (2026-12-05); hiding them keeps the dates in `params`.
+  const [customOpen, setCustomOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const rangeProblem = revenueRangeProblem(params.dateFrom, params.dateTo);
   const { data: report, isLoading, isError, isFetching, refetch } = useRevenueReportOverview(params, !rangeProblem);
+  // The PDF is made from `params`, so it waits until the screen shows those same dates and grouping.
+  const showsSelection = report?.dateFrom === params.dateFrom && report?.dateTo === params.dateTo && report?.groupBy === params.groupBy;
 
   const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setParams((current) => ({ ...current, [key]: value }));
   const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => ({ ...current, groupBy }));
@@ -340,7 +356,7 @@ export function RevenueReportPage() {
             Verified payments received, grouped by day, week, month or year.
           </p>
         </div>
-        <Button className="rounded-lg" onClick={handleSavePdf} disabled={saving || Boolean(rangeProblem)}>
+        <Button className="rounded-lg" onClick={handleSavePdf} disabled={saving || Boolean(rangeProblem) || !showsSelection}>
           {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
           Save as PDF
         </Button>
@@ -348,20 +364,10 @@ export function RevenueReportPage() {
 
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
-          <div className="grid grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:items-end lg:gap-4">
-            <div className="space-y-1.5 lg:w-44">
-              <Label htmlFor="revenue-date-from">From</Label>
-              <Input id="revenue-date-from" type="date" value={params.dateFrom} max={params.dateTo || undefined}
-                onChange={(event) => setDate('dateFrom', event.target.value)} />
-            </div>
-            <div className="space-y-1.5 lg:w-44">
-              <Label htmlFor="revenue-date-to">To</Label>
-              <Input id="revenue-date-to" type="date" value={params.dateTo} min={params.dateFrom || undefined}
-                onChange={(event) => setDate('dateTo', event.target.value)} />
-            </div>
-            <div className="col-span-2 space-y-1.5">
-              <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
-              <div role="group" aria-labelledby="revenue-group-by" className="grid grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 lg:inline-grid">
+          <div className="space-y-1.5">
+            <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
                 {REVENUE_GROUP_BY.map((groupBy) => (
                   <button
                     key={groupBy}
@@ -369,18 +375,49 @@ export function RevenueReportPage() {
                     aria-pressed={params.groupBy === groupBy}
                     onClick={() => setGroupBy(groupBy)}
                     className={cn(
-                      'h-8 rounded-lg px-4 text-sm font-medium transition-colors',
+                      'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
                       params.groupBy === groupBy
                         ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
                         : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
                     )}
                   >
-                    {REVENUE_GROUP_BY_LABELS[groupBy]}
+                    {REVENUE_GROUP_BY_BUTTON_LABELS[groupBy]}
                   </button>
                 ))}
               </div>
+              {/* Custom shows or hides From/To; it is not a grouping, so it sits outside the group. */}
+              <button
+                type="button"
+                aria-expanded={customOpen}
+                aria-controls="revenue-custom-range"
+                onClick={() => setCustomOpen((open) => !open)}
+                className={cn(
+                  'inline-flex h-[42px] w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors sm:w-auto',
+                  customOpen
+                    ? 'border-[#171b21] bg-white text-[#161a20] dark:border-slate-300 dark:bg-slate-800 dark:text-slate-100'
+                    : 'border-[color:var(--color-border)] bg-white/50 text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:bg-slate-900/50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                )}
+              >
+                <CalendarRange className="h-4 w-4" />
+                Custom
+                <ChevronDown className={cn('h-4 w-4', customOpen && 'rotate-180')} />
+              </button>
             </div>
           </div>
+          {customOpen && (
+            <div id="revenue-custom-range" className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end sm:gap-4">
+              <div className="space-y-1.5 sm:w-44">
+                <Label htmlFor="revenue-date-from">From</Label>
+                <Input id="revenue-date-from" type="date" value={params.dateFrom} max={params.dateTo || undefined}
+                  onChange={(event) => setDate('dateFrom', event.target.value)} />
+              </div>
+              <div className="space-y-1.5 sm:w-44">
+                <Label htmlFor="revenue-date-to">To</Label>
+                <Input id="revenue-date-to" type="date" value={params.dateTo} min={params.dateFrom || undefined}
+                  onChange={(event) => setDate('dateTo', event.target.value)} />
+              </div>
+            </div>
+          )}
           {rangeProblem && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{rangeProblem}</p>}
           {!rangeProblem && isError && report && (
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">

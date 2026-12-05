@@ -13,12 +13,11 @@ vi.mock('@/stores/auth.store', () => ({ useAuthStore: () => ({ user: { roles: mo
 vi.mock('../visit-reports/VisitReportsListPage', () => ({ VisitReportsListPage: () => null }));
 vi.mock('./RevenueReportPage', () => ({ RevenueReportPage: () => <section>REVENUE-REPORT-TAB</section> }));
 vi.mock('@/hooks/useReports', () => ({
-  useRevenueReport: loaded({ items: [{ label: '2026-12', total: 128147 }], totalPayments: 132 }),
   useProjectPipelineReport: loaded([]),
   usePaymentStageReport: mocks.paymentStages,
   useWorkloadReport: loaded([]),
   useConversionReport: loaded(undefined),
-  useDashboardSummary: loaded({ revenueThisMonth: 128147, activeProjects: 3 }),
+  useDashboardSummary: loaded({ revenueThisMonth: 70750.75, paymentsThisMonth: 4, activeProjects: 3 }),
 }));
 
 import { ReportsPage } from './ReportsPage';
@@ -51,7 +50,13 @@ describe('ReportsPage', () => {
   it('no longer shows the Revenue graph; it lives on the Revenue Report (2026-12-04)', () => {
     const html = render({ byStatus: [], stageGroups, overdueAfterDays: 3, amountsReceivable: 130601, totalPlans: 77 });
     expect(html).toContain('Total Payments');
-    expect(html).toContain('>132<');
+    // 2026-12-05: both cards = the Revenue Report's own total and count for this month (not all-time).
+    // Centavos like the Revenue Report's Total revenue (not rounded to ₱70,751).
+    expect(html).toContain('₱70,750.75');
+    expect(html).toContain('>4<');
+    expect(html).toContain('Verified payments this month');
+    expect(html).toContain('This month · same as the Revenue Report');
+    expect(html).not.toContain('>132<');
     expect(html).not.toContain('Review incoming verified payments');
     expect(html).not.toContain('No revenue data available');
   });

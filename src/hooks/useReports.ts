@@ -18,6 +18,11 @@ interface DashboardSummary {
   pendingPayments: number;
   unpaidProjects: number;
   revenueThisMonth: number;
+  /**
+   * Verified payments this month (Manila, 1st -> today): the Revenue Report's own rows, so the Reports
+   * cards match it (2026-12-05).
+   */
+  paymentsThisMonth?: number;
   conversionRate: number;
   fabricationInProgress: number;
   pendingVisitReports: number;
