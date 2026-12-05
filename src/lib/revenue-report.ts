@@ -79,11 +79,11 @@ export interface RevenueAmountColumn {
  * The amount columns of the table, in the same order as the PDF. Since 2026-12-02 the shop drawing is
  * billed in the project costing and paid in payment stages, so no new "Shop Drawing" (design_fee)
  * payments are made; the old ones are counted under Project Payment (2026-12-04) and their rows still
- * say "Shop Drawing — …" in Payment For.
+ * say "Shop Drawing — …" in Payment For. No Revision Fee column either (2026-12-05): revision fees
+ * count under Project Payment too, their rows still say "Revision Fee — …".
  */
 export const REVENUE_AMOUNT_COLUMNS: readonly RevenueAmountColumn[] = [
-  { type: 'project_payment', label: TRANSACTION_TYPE_LABELS.project_payment, types: ['project_payment', 'design_fee'] },
-  { type: 'revision_fee', label: TRANSACTION_TYPE_LABELS.revision_fee, types: ['revision_fee'] },
+  { type: 'project_payment', label: TRANSACTION_TYPE_LABELS.project_payment, types: ['project_payment', 'design_fee', 'revision_fee'] },
   { type: 'ocular_fee', label: TRANSACTION_TYPE_LABELS.ocular_fee, types: ['ocular_fee'] },
 ];
 

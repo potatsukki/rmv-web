@@ -106,19 +106,20 @@ describe('chart periods', () => {
 describe('amount columns (2026-12-04: no Shop Drawing column)', () => {
   const byType = { project_payment: 6000.1, design_fee: 1000.2, revision_fee: 1000, ocular_fee: 1700 };
 
-  it('lists Project Payment, Revision Fee and Ocular Fee, like the PDF', () => {
-    expect(REVENUE_AMOUNT_COLUMNS.map((column) => column.label)).toEqual(['Project Payment', 'Revision Fee', 'Ocular Fee']);
+  it('lists Project Payment and Ocular Fee only (no Revision Fee, 2026-12-05), like the PDF', () => {
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => column.label)).toEqual(['Project Payment', 'Ocular Fee']);
   });
 
-  it('puts an old Shop Drawing payment under Project Payment', () => {
+  it('puts an old Shop Drawing payment and a revision fee under Project Payment', () => {
     const shopDrawing = { type: 'design_fee' as const, amount: 1000 };
-    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, shopDrawing))).toEqual([1000, 0, 0]);
-    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'ocular_fee', amount: 1700 }))).toEqual([0, 0, 1700]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, shopDrawing))).toEqual([1000, 0]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'revision_fee', amount: 500 }))).toEqual([500, 0]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'ocular_fee', amount: 1700 }))).toEqual([0, 1700]);
   });
 
   it('adds the column totals up to the total revenue, counting in cents', () => {
     const totals = REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnTotal(column, { byType }));
-    expect(totals).toEqual([7000.3, 1000, 1700]);
+    expect(totals).toEqual([8000.3, 1700]);
     expect(totals.reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(9700.3, 2);
   });
 });

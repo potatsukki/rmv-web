@@ -34,7 +34,7 @@ const CHART_SURFACE = {
 const AXIS_TEXT = 'var(--text-metal-muted-color)';
 const GRID = 'var(--color-border)';
 // On screen the PDF's six text columns are stacked in three (Date/OR No., Customer/Project, Payment For/Method),
-// so the four amount columns and Total Rev. fit a 1280 px window.
+// so the amount columns (Project Payment, Ocular Fee) and Total Rev. fit a 1280 px window.
 const TEXT_COLUMN_COUNT = 3;
 const COLUMN_COUNT = TEXT_COLUMN_COUNT + REVENUE_AMOUNT_COLUMNS.length + 1;
 
@@ -209,7 +209,8 @@ function ReportTable({ report }: { report: RevenueReportData }) {
                       <p className="shrink-0 text-sm font-bold tabular-nums">{formatPeso(row.amount)}</p>
                     </div>
                     <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs', mutedText)}>
-                      <span>{TRANSACTION_TYPE_LABELS[row.type]}</span>
+                      {/* No "Revision Fee" tag (2026-12-05): no Revision Fee column; Payment For already names it. */}
+                      {row.type !== 'revision_fee' && <span>{TRANSACTION_TYPE_LABELS[row.type]}</span>}
                       <span>{formatTransactionMethod(row.method)}</span>
                       <span>{received.date} {received.time}</span>
                       {row.receiptNumber && <span className="font-mono">OR {row.receiptNumber}</span>}

@@ -112,19 +112,33 @@ describe('RevenueReportPage', () => {
     const text = (fragment: string) => fragment.replace(/<[^>]+>/g, '|').split('|').map((part) => part.trim()).filter(Boolean);
 
     const byTypeCard = html.match(/By type<\/p><dl[^>]*>([\s\S]*?)<\/dl>/)?.[1] ?? '';
-    expect(text(byTypeCard)).toEqual(['Project Payment', '₱7,000.00', 'Revision Fee', '₱0.00', 'Ocular Fee', '₱1,700.00']);
+    expect(text(byTypeCard)).toEqual(['Project Payment', '₱7,000.00', 'Ocular Fee', '₱1,700.00']);
 
     const header = html.match(/<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1] ?? '';
-    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project ID', 'Payment For', 'Method', 'Project Payment', 'Revision Fee', 'Ocular Fee', 'Total Rev.']);
+    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project ID', 'Payment For', 'Method', 'Project Payment', 'Ocular Fee', 'Total Rev.']);
 
     // The old row keeps its "Shop Drawing — …" text; its amount sits in Project Payment.
     const tableRows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
     const shopDrawingRow = tableRows.find((tableRow) => tableRow.includes('Shop Drawing — Railings Project')) ?? '';
-    expect(text(shopDrawingRow).slice(-4)).toEqual(['1,000.00', '0.00', '0.00', '1,000.00']);
+    expect(text(shopDrawingRow).slice(-3)).toEqual(['1,000.00', '0.00', '1,000.00']);
     const groupTotals = tableRows.find((tableRow) => tableRow.includes('Friday, December 4, 2026 Totals')) ?? '';
-    expect(text(groupTotals).slice(-4)).toEqual(['1,000.00', '0.00', '0.00', '1,000.00']);
+    expect(text(groupTotals).slice(-3)).toEqual(['1,000.00', '0.00', '1,000.00']);
     const grandTotal = tableRows.find((tableRow) => tableRow.includes('Grand Total')) ?? '';
-    expect(text(grandTotal).slice(-4)).toEqual(['7,000.00', '0.00', '1,700.00', '8,700.00']);
+    expect(text(grandTotal).slice(-3)).toEqual(['7,000.00', '1,700.00', '8,700.00']);
+  });
+
+  it('shows no "Revision Fee" type tag on a mobile card; its Payment For still names it (2026-12-05)', () => {
+    const revision = row('p-revision', '2026-12-03T05:00:00.000Z', {
+      type: 'revision_fee', amount: 500, description: 'Revision Fee — Kitchen Counter', receiptNumber: 'RMV-2026-00013',
+    });
+    const withRevision = { ...report, groups: [{ ...report.groups[0]!, rows: [revision] }] };
+    const html = render({ data: withRevision });
+    const card = html.match(/<div class="space-y-1 px-4 py-3">([\s\S]*?RMV-2026-00013[\s\S]*?)<\/div><\/div>/)?.[1] ?? '';
+    expect(card).toContain('Revision Fee — Kitchen Counter');
+    expect(card).toContain('OR RMV-2026-00013');
+    expect(card).not.toContain('<span>Revision Fee</span>');
+    // Other rows keep their tag.
+    expect(render({ data: report })).toContain('<span>Ocular Fee</span>');
   });
 
   it('lists the payments like the PDF: gray bar, group headers, rows, Totals and Grand Total', () => {
