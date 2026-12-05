@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { extractErrorMessage } from '@/lib/utils';
+import { cn, extractErrorMessage } from '@/lib/utils';
 import { useSignature } from '@/hooks/useUsers';
 import { useGcashQueue, type GcashQueueFilter } from '@/hooks/useGcash';
 import { PageError } from '@/components/shared/PageError';
@@ -30,6 +30,7 @@ export interface GcashQueuePayment {
 const APPROVE_BUTTON_CLASS = 'border border-emerald-400/45 bg-[linear-gradient(180deg,rgba(34,197,94,0.94)_0%,rgba(21,128,61,0.98)_100%)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_14px_28px_rgba(6,78,59,0.3)] hover:bg-[linear-gradient(180deg,rgba(52,211,153,0.98)_0%,rgba(22,163,74,0.98)_100%)]';
 const money = (value: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(value);
 const date = (value: string) => value ? new Date(value).toLocaleString('en-PH') : '—';
+const queueDate = (value: string) => value ? new Date(value).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
 /**
  * The customer's GCash receipt image for the Cashier and the Admin (backup cashier): a thumbnail
  * that opens the zoom viewer, or "No receipt image attached." (2026-12-01).
@@ -80,25 +81,39 @@ export function GcashVerificationQueue({ readOnly = false }: { readOnly?: boolea
     } catch (error) { toast.error(extractErrorMessage(error, 'Payment review failed')); }
     finally { setBusy(false); }
   };
-  const actions = (payment: GcashQueuePayment) => <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => setSelected(payment)}>View</Button>{!readOnly && payment.paymentStatus === 'pending_verification' && <>{!payment.duplicateReference && <Button size="sm" className={APPROVE_BUTTON_CLASS} onClick={() => startApprove(payment)}>Approve</Button>}<Button size="sm" variant="destructive" onClick={() => { setSelected(payment); setDecision('reject'); }}>Reject</Button></>}</div>;
+  const actions = (payment: GcashQueuePayment, layout: 'table' | 'card') => (
+    <div className={cn('flex gap-2', layout === 'card' ? 'flex-wrap' : 'w-max flex-nowrap')}>
+      <Button size="sm" variant="outline" onClick={() => setSelected(payment)}>View</Button>
+      {!readOnly && payment.paymentStatus === 'pending_verification' && (
+        <>
+          {!payment.duplicateReference && <Button size="sm" className={APPROVE_BUTTON_CLASS} onClick={() => startApprove(payment)}>Approve</Button>}
+          <Button size="sm" variant="destructive" onClick={() => { setSelected(payment); setDecision('reject'); }}>Reject</Button>
+        </>
+      )}
+    </div>
+  );
   const duplicateNote = <p className="mt-1 font-sans font-semibold text-destructive">Duplicate reference number</p>;
-  // QA 2026-12-05: the 11-column table needed a sideways scroll to reach Approve/Reject (Cashier + Admin).
-  // Now it fits its panel: a 7-column table (related values stacked) on wide panels, one card per payment on narrow ones.
+  // Switch to cards before the panel gets too narrow for the dates and the action buttons.
   const renderTable = (rows: GcashQueuePayment[]) => <div className="@container min-w-0">
-    <table className="hidden w-full text-sm @4xl:table"><thead><tr className="border-b text-left">{['Booking', 'Customer', 'Amount', 'GCash Reference', 'Dates', 'Status', 'Actions'].map((label) => <th className="p-3 whitespace-nowrap" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((payment) => <tr key={payment._id} className="border-b align-top">
+    <table className="hidden w-full text-sm @5xl:table"><thead><tr className="border-b text-left">{['Booking', 'Customer', 'Amount', 'GCash Reference', 'Dates', 'Status', 'Actions'].map((label) => <th scope="col" className="p-3 whitespace-nowrap" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((payment) => <tr key={payment._id} className="border-b align-top">
       <td className="p-3"><p className="font-medium whitespace-nowrap">{payment.bookingReference}</p><p className="text-xs text-muted-foreground">{payment.service}</p></td>
-      <td className="p-3">{payment.customerName}</td>
+      <td className="p-3 [overflow-wrap:anywhere]">{payment.customerName}</td>
       <td className="p-3 whitespace-nowrap"><p className="font-semibold">{money(payment.amountPaid)}</p><p className="text-xs text-muted-foreground">Required {money(payment.amountRequired)}</p></td>
       <td className="p-3"><p className="font-mono">{payment.referenceNumber}</p><p className="text-xs text-muted-foreground">Proof: {payment.proofKey ? 'Uploaded' : 'None'}</p>{payment.duplicateReference && duplicateNote}</td>
-      <td className="p-3 text-xs"><p><span className="text-muted-foreground">Paid </span>{date(payment.paymentDate)}</p><p><span className="text-muted-foreground">Submitted </span>{date(payment.createdAt)}</p></td>
+      <td className="p-3 text-xs">
+        <dl className="space-y-2">
+          <div><dt className="text-muted-foreground">Paid</dt><dd className="whitespace-nowrap">{queueDate(payment.paymentDate)}</dd></div>
+          <div><dt className="text-muted-foreground">Submitted</dt><dd className="whitespace-nowrap">{queueDate(payment.createdAt)}</dd></div>
+        </dl>
+      </td>
       <td className="p-3"><StatusBadge status={payment.paymentStatus} /></td>
-      <td className="p-3">{actions(payment)}</td>
+      <td className="w-px p-3">{actions(payment, 'table')}</td>
     </tr>)}</tbody></table>
-    <ul className="space-y-3 @4xl:hidden">{rows.map((payment) => <li key={payment._id} className="space-y-3 rounded-xl border border-white/10 p-4 text-sm">
+    <ul className="space-y-3 @5xl:hidden">{rows.map((payment) => <li key={payment._id} className="space-y-3 rounded-xl border border-white/10 p-4 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="font-semibold">{payment.bookingReference}</p><p className="text-muted-foreground">{payment.customerName} · {payment.service}</p></div><StatusBadge status={payment.paymentStatus} /></div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 [overflow-wrap:anywhere]">{Object.entries({ 'Amount Required': money(payment.amountRequired), 'Amount Submitted': money(payment.amountPaid), 'GCash Reference': payment.referenceNumber, Proof: payment.proofKey ? 'Uploaded' : 'None', 'Payment Date': date(payment.paymentDate), 'Date Submitted': date(payment.createdAt) }).map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className={label === 'GCash Reference' ? 'font-mono' : 'font-medium'}>{value}</dd></div>)}</dl>
       {payment.duplicateReference && duplicateNote}
-      {actions(payment)}
+      {actions(payment, 'card')}
     </li>)}</ul>
   </div>;
   return <>

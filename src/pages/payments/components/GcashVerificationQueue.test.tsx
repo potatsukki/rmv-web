@@ -86,8 +86,11 @@ describe('GcashVerificationQueue fits its panel', () => {
     expect(html).not.toContain('overflow-x-auto');
     const headers = [...html.slice(html.indexOf('<thead>'), html.indexOf('</thead>')).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(([, label]) => label);
     expect(headers).toEqual(['Booking', 'Customer', 'Amount', 'GCash Reference', 'Dates', 'Status', 'Actions']);
-    expect(html).toContain('hidden w-full text-sm @4xl:table');
-    const start = html.indexOf('<ul class="space-y-3 @4xl:hidden">');
+    expect(html).toContain('hidden w-full text-sm @5xl:table');
+    const table = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
+    expect(table).toMatch(/class="[^"]*\bw-max flex-nowrap"[^>]*><button/);
+    expect(table.match(/<dd class="whitespace-nowrap">/g)).toHaveLength(2);
+    const start = html.indexOf('<ul class="space-y-3 @5xl:hidden">');
     const cards = html.slice(start, html.indexOf('</ul>', start));
     expect([...cards.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(([, label]) => label)).toEqual(['View', 'Approve', 'Reject']);
     expect(cards).toContain('0965843265489');
