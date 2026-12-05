@@ -64,7 +64,7 @@ type LocalReportsTab = 'analytics' | 'visit_reports';
 const reportsTabClass = (active: boolean) =>
   `shrink-0 whitespace-nowrap px-4 py-2 text-sm font-semibold rounded-t-lg transition-colors ${
     active
-      ? 'text-[var(--color-card-foreground)] border-b-2 border-cyan-500 bg-[color:var(--color-muted)]/40'
+      ? 'text-[#ffd36b] border-b-2 border-[#f5b400] bg-[#f5b400]/10' // the sidebar's gold (QA 2026-12-05)
       : 'text-[var(--text-metal-color)] hover:text-[var(--color-card-foreground)] hover:bg-[color:var(--color-muted)]/20'
   }`;
 

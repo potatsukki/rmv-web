@@ -455,7 +455,8 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="metal-pill rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--text-metal-color)]">
+          {/* Bright white date (QA 2026-12-05: the gray was too dim). */}
+          <span className="metal-pill rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-50">
             {new Date().toLocaleDateString('en-US', {
               weekday: 'long',
               month: 'long',

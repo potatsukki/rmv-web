@@ -33,6 +33,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { cn } from '@/lib/utils';
+import { GOLD_BUTTON_CLASS } from '@/lib/button-styles';
 import {
   useBlockedSlots,
   useCreateBlockedSlot,
@@ -394,7 +395,7 @@ export function SlotManagementPage() {
               <Button
                 size="sm"
                 onClick={() => setAddHolidayOpen(true)}
-                className="rounded-lg"
+                className={cn('rounded-lg', GOLD_BUTTON_CLASS)}
               >
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add Holiday
