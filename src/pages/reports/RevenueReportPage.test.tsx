@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  quickRangeDates, REVENUE_GROUP_BY, REVENUE_QUICK_RANGES, revenueChartPoints,
+  REVENUE_GROUP_BY, revenueChartPoints,
   type RevenueReportData, type RevenueReportRow,
 } from '@/lib/revenue-report';
 
@@ -68,13 +68,19 @@ beforeEach(() => {
 });
 
 describe('RevenueReportPage', () => {
-  describe.each(REVENUE_QUICK_RANGES)('$label revenue graph', ({ value }) => {
+  // Custom From/To ranges (the Quick Range buttons were removed 2026-12-05), each ending on Fri Dec 4, 2026.
+  describe.each([
+    { label: 'Single day', dateFrom: '2026-12-04' },
+    { label: 'Monday to today', dateFrom: '2026-11-30' },
+    { label: 'Month to date', dateFrom: '2026-12-01' },
+    { label: 'Year to date', dateFrom: '2026-01-01' },
+  ])('$label revenue graph', ({ dateFrom }) => {
     it.each(REVENUE_GROUP_BY)('renders the graph grouped by %s', (groupBy) => {
       const today = '2026-12-04';
       const key = { day: today, week: 'week:2026-11-30', month: '2026-12', year: '2026' }[groupBy];
       const group = { ...report.groups[1]!, key };
       const data = {
-        ...report, ...quickRangeDates(value, today), groupBy, groups: [group],
+        ...report, dateFrom, dateTo: today, groupBy, groups: [group],
         totals: { ...group.totals, byMethod: [{ method: 'gcash', amount: 1000, count: 1 }] }, rowCount: 1,
       };
       expect(render({ data })).toContain('recharts-responsive-container');
@@ -83,12 +89,13 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  it('opens on This Month (Dec 1 to today, Manila) grouped by Day', () => {
+  it('opens on Dec 1 to today (Manila) grouped by Day, with no Quick Range (2026-12-05)', () => {
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' }, true);
     expect(html).toContain('value="2026-12-01"');
     expect(html).toContain('value="2026-12-04"');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>This Month</);
+    for (const gone of ['Quick range', 'Today', 'This Week', 'This Month', 'This Year']) expect(html).not.toContain(`>${gone}<`);
+    expect(html).not.toContain('aria-label="Quick range"');
     expect(html).toMatch(/aria-pressed="true"[^>]*>Day</);
     expect(html).toContain('Save as PDF');
   });
@@ -105,19 +112,33 @@ describe('RevenueReportPage', () => {
     const text = (fragment: string) => fragment.replace(/<[^>]+>/g, '|').split('|').map((part) => part.trim()).filter(Boolean);
 
     const byTypeCard = html.match(/By type<\/p><dl[^>]*>([\s\S]*?)<\/dl>/)?.[1] ?? '';
-    expect(text(byTypeCard)).toEqual(['Project Payment', '₱7,000.00', 'Revision Fee', '₱0.00', 'Ocular Fee', '₱1,700.00']);
+    expect(text(byTypeCard)).toEqual(['Project Payment', '₱7,000.00', 'Ocular Fee', '₱1,700.00']);
 
     const header = html.match(/<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1] ?? '';
-    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project ID', 'Payment For', 'Method', 'Project Payment', 'Revision Fee', 'Ocular Fee', 'Total Rev.']);
+    expect(text(header)).toEqual(['Date', 'OR No.', 'Customer', 'Project ID', 'Payment For', 'Method', 'Project Payment', 'Ocular Fee', 'Total Rev.']);
 
     // The old row keeps its "Shop Drawing — …" text; its amount sits in Project Payment.
     const tableRows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
     const shopDrawingRow = tableRows.find((tableRow) => tableRow.includes('Shop Drawing — Railings Project')) ?? '';
-    expect(text(shopDrawingRow).slice(-4)).toEqual(['1,000.00', '0.00', '0.00', '1,000.00']);
+    expect(text(shopDrawingRow).slice(-3)).toEqual(['1,000.00', '0.00', '1,000.00']);
     const groupTotals = tableRows.find((tableRow) => tableRow.includes('Friday, December 4, 2026 Totals')) ?? '';
-    expect(text(groupTotals).slice(-4)).toEqual(['1,000.00', '0.00', '0.00', '1,000.00']);
+    expect(text(groupTotals).slice(-3)).toEqual(['1,000.00', '0.00', '1,000.00']);
     const grandTotal = tableRows.find((tableRow) => tableRow.includes('Grand Total')) ?? '';
-    expect(text(grandTotal).slice(-4)).toEqual(['7,000.00', '0.00', '1,700.00', '8,700.00']);
+    expect(text(grandTotal).slice(-3)).toEqual(['7,000.00', '1,700.00', '8,700.00']);
+  });
+
+  it('shows no "Revision Fee" type tag on a mobile card; its Payment For still names it (2026-12-05)', () => {
+    const revision = row('p-revision', '2026-12-03T05:00:00.000Z', {
+      type: 'revision_fee', amount: 500, description: 'Revision Fee — Kitchen Counter', receiptNumber: 'RMV-2026-00013',
+    });
+    const withRevision = { ...report, groups: [{ ...report.groups[0]!, rows: [revision] }] };
+    const html = render({ data: withRevision });
+    const card = html.match(/<div class="space-y-1 px-4 py-3">([\s\S]*?RMV-2026-00013[\s\S]*?)<\/div><\/div>/)?.[1] ?? '';
+    expect(card).toContain('Revision Fee — Kitchen Counter');
+    expect(card).toContain('OR RMV-2026-00013');
+    expect(card).not.toContain('<span>Revision Fee</span>');
+    // Other rows keep their tag.
+    expect(render({ data: report })).toContain('<span>Ocular Fee</span>');
   });
 
   it('lists the payments like the PDF: gray bar, group headers, rows, Totals and Grand Total', () => {

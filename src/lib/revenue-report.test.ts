@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   REVENUE_AMOUNT_COLUMNS, defaultRevenueReportParams, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
-  paymentCount, quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
+  paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
@@ -9,17 +9,10 @@ import {
 // Revenue Report (2026-12-04). Today in these tests is Friday, Dec 4, 2026; the week runs Mon Nov 30 to Sun Dec 6.
 
 describe('date range', () => {
-  it('quick ranges end today; This Week starts on Monday', () => {
-    expect(quickRangeDates('today', '2026-12-04')).toEqual({ dateFrom: '2026-12-04', dateTo: '2026-12-04' });
-    expect(quickRangeDates('this_week', '2026-12-04')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-12-04' });
-    expect(quickRangeDates('this_week', '2026-11-30')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-11-30' });
-    expect(quickRangeDates('this_week', '2026-12-06')).toEqual({ dateFrom: '2026-11-30', dateTo: '2026-12-06' });
-    expect(quickRangeDates('this_month', '2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04' });
-    expect(quickRangeDates('this_year', '2026-12-04')).toEqual({ dateFrom: '2026-01-01', dateTo: '2026-12-04' });
-  });
-
-  it('opens on This Month, grouped by Day', () => {
+  it('opens on the 1st of this month to today, grouped by Day (no Quick Range since 2026-12-05)', () => {
     expect(defaultRevenueReportParams('2026-12-04')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' });
+    expect(defaultRevenueReportParams('2026-12-01')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-01', groupBy: 'day' });
+    expect(defaultRevenueReportParams('2027-01-31')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-31', groupBy: 'day' });
   });
 
   it('checks the range like the server', () => {
@@ -113,19 +106,20 @@ describe('chart periods', () => {
 describe('amount columns (2026-12-04: no Shop Drawing column)', () => {
   const byType = { project_payment: 6000.1, design_fee: 1000.2, revision_fee: 1000, ocular_fee: 1700 };
 
-  it('lists Project Payment, Revision Fee and Ocular Fee, like the PDF', () => {
-    expect(REVENUE_AMOUNT_COLUMNS.map((column) => column.label)).toEqual(['Project Payment', 'Revision Fee', 'Ocular Fee']);
+  it('lists Project Payment and Ocular Fee only (no Revision Fee, 2026-12-05), like the PDF', () => {
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => column.label)).toEqual(['Project Payment', 'Ocular Fee']);
   });
 
-  it('puts an old Shop Drawing payment under Project Payment', () => {
+  it('puts an old Shop Drawing payment and a revision fee under Project Payment', () => {
     const shopDrawing = { type: 'design_fee' as const, amount: 1000 };
-    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, shopDrawing))).toEqual([1000, 0, 0]);
-    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'ocular_fee', amount: 1700 }))).toEqual([0, 0, 1700]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, shopDrawing))).toEqual([1000, 0]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'revision_fee', amount: 500 }))).toEqual([500, 0]);
+    expect(REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnRowAmount(column, { type: 'ocular_fee', amount: 1700 }))).toEqual([0, 1700]);
   });
 
   it('adds the column totals up to the total revenue, counting in cents', () => {
     const totals = REVENUE_AMOUNT_COLUMNS.map((column) => revenueColumnTotal(column, { byType }));
-    expect(totals).toEqual([7000.3, 1000, 1700]);
+    expect(totals).toEqual([8000.3, 1700]);
     expect(totals.reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(9700.3, 2);
   });
 });

@@ -14,10 +14,10 @@ import { PageError } from '@/components/shared/PageError';
 import { downloadRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useReports';
 import { manilaToday } from '@/lib/delivery-schedule';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS, REVENUE_QUICK_RANGES,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS,
   defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, paymentCount,
-  quickRangeDates, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem,
-  type RevenueChartPoint, type RevenueGroupBy, type RevenueQuickRange, type RevenueReportData, type RevenueReportParams,
+  revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem,
+  type RevenueChartPoint, type RevenueGroupBy, type RevenueReportData, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
 import { serverNow } from '@/lib/server-clock';
@@ -34,7 +34,7 @@ const CHART_SURFACE = {
 const AXIS_TEXT = 'var(--text-metal-muted-color)';
 const GRID = 'var(--color-border)';
 // On screen the PDF's six text columns are stacked in three (Date/OR No., Customer/Project, Payment For/Method),
-// so the four amount columns and Total Rev. fit a 1280 px window.
+// so the amount columns (Project Payment, Ocular Fee) and Total Rev. fit a 1280 px window.
 const TEXT_COLUMN_COUNT = 3;
 const COLUMN_COUNT = TEXT_COLUMN_COUNT + REVENUE_AMOUNT_COLUMNS.length + 1;
 
@@ -209,7 +209,8 @@ function ReportTable({ report }: { report: RevenueReportData }) {
                       <p className="shrink-0 text-sm font-bold tabular-nums">{formatPeso(row.amount)}</p>
                     </div>
                     <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs', mutedText)}>
-                      <span>{TRANSACTION_TYPE_LABELS[row.type]}</span>
+                      {/* No "Revision Fee" tag (2026-12-05): no Revision Fee column; Payment For already names it. */}
+                      {row.type !== 'revision_fee' && <span>{TRANSACTION_TYPE_LABELS[row.type]}</span>}
                       <span>{formatTransactionMethod(row.method)}</span>
                       <span>{received.date} {received.time}</span>
                       {row.receiptNumber && <span className="font-mono">OR {row.receiptNumber}</span>}
@@ -305,20 +306,12 @@ export function RevenueReportPage() {
   const isDark = resolvedTheme === 'dark';
   const today = useMemo(() => manilaToday(serverNow()), []);
   const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
-  const [quickRange, setQuickRange] = useState<RevenueQuickRange | null>('this_month');
   const [saving, setSaving] = useState(false);
 
   const rangeProblem = revenueRangeProblem(params.dateFrom, params.dateTo);
   const { data: report, isLoading, isError, isFetching, refetch } = useRevenueReportOverview(params, !rangeProblem);
 
-  const applyQuickRange = (range: RevenueQuickRange) => {
-    setQuickRange(range);
-    setParams((current) => ({ ...current, ...quickRangeDates(range, today) }));
-  };
-  const setDate = (key: 'dateFrom' | 'dateTo', value: string) => {
-    setQuickRange(null);
-    setParams((current) => ({ ...current, [key]: value }));
-  };
+  const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setParams((current) => ({ ...current, [key]: value }));
   const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => ({ ...current, groupBy }));
 
   const handleSavePdf = async () => {
@@ -355,22 +348,6 @@ export function RevenueReportPage() {
 
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick range">
-            <span className={cn('mr-1 text-xs font-medium uppercase tracking-wider', mutedText)}>Quick range</span>
-            {REVENUE_QUICK_RANGES.map((range) => (
-              <Button
-                key={range.value}
-                type="button"
-                size="sm"
-                variant={quickRange === range.value ? 'prominent' : 'outline'}
-                aria-pressed={quickRange === range.value}
-                className="h-8 rounded-lg px-3 text-xs"
-                onClick={() => applyQuickRange(range.value)}
-              >
-                {range.label}
-              </Button>
-            ))}
-          </div>
           <div className="grid grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:items-end lg:gap-4">
             <div className="space-y-1.5 lg:w-44">
               <Label htmlFor="revenue-date-from">From</Label>
@@ -383,7 +360,7 @@ export function RevenueReportPage() {
                 onChange={(event) => setDate('dateTo', event.target.value)} />
             </div>
             <div className="col-span-2 space-y-1.5">
-              <span id="revenue-group-by" className="text-sm font-medium leading-none">Group By</span>
+              <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
               <div role="group" aria-labelledby="revenue-group-by" className="grid grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 lg:inline-grid">
                 {REVENUE_GROUP_BY.map((groupBy) => (
                   <button

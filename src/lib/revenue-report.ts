@@ -79,11 +79,11 @@ export interface RevenueAmountColumn {
  * The amount columns of the table, in the same order as the PDF. Since 2026-12-02 the shop drawing is
  * billed in the project costing and paid in payment stages, so no new "Shop Drawing" (design_fee)
  * payments are made; the old ones are counted under Project Payment (2026-12-04) and their rows still
- * say "Shop Drawing — …" in Payment For.
+ * say "Shop Drawing — …" in Payment For. No Revision Fee column either (2026-12-05): revision fees
+ * count under Project Payment too, their rows still say "Revision Fee — …".
  */
 export const REVENUE_AMOUNT_COLUMNS: readonly RevenueAmountColumn[] = [
-  { type: 'project_payment', label: TRANSACTION_TYPE_LABELS.project_payment, types: ['project_payment', 'design_fee'] },
-  { type: 'revision_fee', label: TRANSACTION_TYPE_LABELS.revision_fee, types: ['revision_fee'] },
+  { type: 'project_payment', label: TRANSACTION_TYPE_LABELS.project_payment, types: ['project_payment', 'design_fee', 'revision_fee'] },
   { type: 'ocular_fee', label: TRANSACTION_TYPE_LABELS.ocular_fee, types: ['ocular_fee'] },
 ];
 
@@ -139,30 +139,9 @@ function nextMonth(month: string): string {
 
 // ── Date range ──
 
-export type RevenueQuickRange = 'today' | 'this_week' | 'this_month' | 'this_year';
-
-export const REVENUE_QUICK_RANGES: Array<{ value: RevenueQuickRange; label: string }> = [
-  { value: 'today', label: 'Today' },
-  { value: 'this_week', label: 'This Week' },
-  { value: 'this_month', label: 'This Month' },
-  { value: 'this_year', label: 'This Year' },
-];
-
-/** From/To of a quick range ending today (a Manila day). Weeks start on Monday, like the report's weeks. */
-export function quickRangeDates(range: RevenueQuickRange, today: string) {
-  const dateFrom = range === 'today'
-    ? today
-    : range === 'this_week'
-      ? weekStart(today)
-      : range === 'this_month'
-        ? `${today.slice(0, 7)}-01`
-        : `${today.slice(0, 4)}-01-01`;
-  return { dateFrom, dateTo: today };
-}
-
-/** The page opens on This Month, grouped by day. */
+/** The page opens on the 1st of this month to today (a Manila day), grouped by day. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
-  return { ...quickRangeDates('this_month', today), groupBy: 'day' };
+  return { dateFrom: `${today.slice(0, 7)}-01`, dateTo: today, groupBy: 'day' };
 }
 
 /** Why the From/To dates cannot be reported, or null when they can (the server's rules). */

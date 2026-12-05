@@ -82,7 +82,10 @@ export interface FabricationWorkloadTrack {
   currentStage: string | null;
   stageIndex: number;
   stageCount: number;
+  /** Fixed percent of the stage (QC = 75 on both lifecycles). */
   progressPercent?: number;
+  /** An item without an update of its own: it reads the project-level update (counted once). */
+  shared?: boolean;
 }
 
 /** One fabrication staff member and the projects they are currently on (engineer's and lead's pickers). */
@@ -105,7 +108,7 @@ export interface FabricationStaffWorkload {
     stageIndex?: number;
     stageCount?: number;
     progressPercent?: number;
-    /** All items together (each stage reached / stage count); 100 only when every item is Done. */
+    /** All items together (stage milestone %, QC = 75); 100 only when every item is Done. */
     averagePercent?: number;
     /** One lifecycle per item (or one project-level track when it has no items). */
     tracks?: FabricationWorkloadTrack[];
