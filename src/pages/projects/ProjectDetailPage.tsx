@@ -3345,6 +3345,7 @@ export function ProjectDetailPage() {
                   <label className="mb-1 block text-xs font-medium text-[#6e6e73] dark:text-slate-400">Lead Fabricator *</label>
                   <FabricationStaffPicker
                     ariaLabel="Lead fabricator"
+                    collapsible
                     mode="single"
                     staff={fabWorkload.data}
                     isLoading={fabWorkload.isLoading}
@@ -3365,6 +3366,7 @@ export function ProjectDetailPage() {
                   <label className="mb-1 block text-xs font-medium text-[#6e6e73] dark:text-slate-400">Assistants (optional)</label>
                   <FabricationStaffPicker
                     ariaLabel="Assistant fabricators"
+                    collapsible
                     mode="multi"
                     staff={fabWorkload.data}
                     isLoading={fabWorkload.isLoading}
@@ -3481,6 +3483,7 @@ export function ProjectDetailPage() {
                     )}
                     <FabricationStaffPicker
                       ariaLabel="Your assistants"
+                      collapsible
                       mode="multi"
                       staff={fabWorkload.data}
                       isLoading={fabWorkload.isLoading}

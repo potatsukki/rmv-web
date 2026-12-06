@@ -547,3 +547,54 @@ describe('reserving a busy lead on a project not started yet', () => {
     expect(fabricatorRecommendation([later, member({ _id: 'free' })], 'project-x')).toEqual({ id: 'free', label: 'Recommended' });
   });
 });
+
+// QA 2026-12-06: once chosen, the team picker shows only the chosen people; a click opens the list.
+describe('collapsible team picker', () => {
+  const staff = [
+    member({ _id: 'ana', firstName: 'Ana', lastName: 'Reyes' }),
+    member({ _id: 'ben', firstName: 'Ben', lastName: 'Cruz' }),
+    member({ _id: 'cara', firstName: 'Cara', lastName: 'Lim' }),
+  ];
+  const render = (props: Partial<Parameters<typeof FabricationStaffPicker>[0]>) => renderToStaticMarkup(createElement(FabricationStaffPicker, {
+    staff, ariaLabel: 'Lead fabricator', mode: 'single', onToggle: () => {}, currentProjectId: 'project-x', collapsible: true, ...props,
+  }));
+
+  it('shows only the chosen lead with Change, not the other rows', () => {
+    const html = render({ selectedIds: ['ben'] });
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Ben Cruz');
+    expect(html).not.toContain('Ana Reyes');
+    expect(html).not.toContain('Cara Lim');
+    expect(html).toContain('Change');
+    expect(html).not.toContain('role="radiogroup"');
+  });
+
+  it('opens the full list when nobody is chosen (or the chosen one is not listed)', () => {
+    for (const selectedIds of [[], ['someone-else']]) {
+      const html = render({ selectedIds });
+      expect(html).toContain('role="radiogroup"');
+      expect(html).toContain('Ana Reyes');
+      expect(html).toContain('Cara Lim');
+      expect(html).not.toContain('aria-expanded');
+    }
+  });
+
+  it('shows every chosen assistant with Add or remove; an open assistant list has Done', () => {
+    const closed = render({ ariaLabel: 'Assistant fabricators', mode: 'multi', selectedIds: ['ana', 'cara'] });
+    expect(closed).toContain('Ana Reyes');
+    expect(closed).toContain('Cara Lim');
+    expect(closed).not.toContain('Ben Cruz');
+    expect(closed).toContain('Add or remove');
+    const open = render({ ariaLabel: 'Assistant fabricators', mode: 'multi', selectedIds: [] });
+    expect(open).toContain('role="group"');
+    expect(open).toContain('>Done</button>');
+  });
+
+  it('leaves non-collapsible pickers as a full list', () => {
+    const html = render({ collapsible: false, selectedIds: ['ben'] });
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('Ana Reyes');
+    expect(html).not.toContain('Done');
+    expect(html).not.toContain('aria-expanded');
+  });
+});
