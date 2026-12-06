@@ -1,4 +1,5 @@
-import { AlertTriangle, Check, Clock, Loader2, Lock } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, Check, ChevronDown, Clock, Loader2, Lock } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { FabricationStatus } from '@/lib/constants';
@@ -450,6 +451,11 @@ interface FabricationStaffPickerProps {
   recommendation?: { id: string; label: string } | null;
   /** Installation crew presentation; does not change the shared team/auto-assignment ordering. */
   listView?: 'default' | 'schedule';
+  /**
+   * QA 2026-12-06: once someone is chosen, show only the chosen people; a click opens the full list
+   * again. Single mode closes on a pick; multi mode closes with Done.
+   */
+  collapsible?: boolean;
 }
 
 /**
@@ -474,7 +480,10 @@ export function FabricationStaffPicker({
   getInfo,
   recommendation,
   listView = 'default',
+  collapsible = false,
 }: FabricationStaffPickerProps) {
+  // null = automatic: closed when someone chosen is in the list, else open.
+  const [openState, setOpenState] = useState<boolean | null>(null);
   if (isLoading) {
     return (
       <p className="flex items-center gap-2 text-xs text-[#6e6e73] dark:text-slate-400">
@@ -497,7 +506,12 @@ export function FabricationStaffPicker({
     : teamPickerSections(offered, currentProjectId);
   const today = manilaToday(serverNow());
 
-  const renderRow = (member: FabricationStaffWorkload) => {
+  const chosen = offered.filter((member) => selectedIds.includes(member._id));
+  const canCollapse = collapsible && Boolean(onToggle);
+  const open = !canCollapse || (openState ?? chosen.length === 0);
+
+  /** `staticRow`: shown inside the collapsed box (one button), so the row is not a button itself. */
+  const renderRow = (member: FabricationStaffWorkload, staticRow = false) => {
     const { status: workloadDisplay, projects } = effectiveWorkload(member, currentProjectId);
     const status = schedule ? workloadDisplay : teamDisplayStatus(member, currentProjectId);
     const selected = selectedIds.includes(member._id);
@@ -597,6 +611,14 @@ export function FabricationStaffPicker({
       </>
     );
 
+    if (staticRow) {
+      return (
+        <span key={member._id} data-chosen-row className="flex items-start gap-3 px-3 py-3">
+          {body}
+        </span>
+      );
+    }
+
     return onToggle ? (
       <button
         key={member._id}
@@ -606,7 +628,11 @@ export function FabricationStaffPicker({
         aria-disabled={disabled}
         disabled={disabled}
         title={schedule ? undefined : blockedReason ?? info ?? undefined}
-        onClick={() => onToggle(member._id)}
+        onClick={() => {
+          onToggle(member._id);
+          // Single closes on a pick; multi stays open until Done (leave automatic mode).
+          if (canCollapse) setOpenState(mode !== 'single');
+        }}
         className={cn(
           'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-[#f5f5f7] dark:hover:bg-slate-800',
           selected && 'bg-violet-50 dark:bg-violet-950/40',
@@ -622,7 +648,32 @@ export function FabricationStaffPicker({
     );
   };
 
-  return (
+  if (!open) {
+    return (
+      <button
+        type="button"
+        aria-expanded={false}
+        aria-label={`${ariaLabel}: ${chosen.length ? chosen.map((member) => `${member.firstName} ${member.lastName}`.trim()).join(', ') : 'none selected'}. ${mode === 'single' ? 'Change' : 'Add or remove'}`}
+        onClick={() => setOpenState(true)}
+        className={cn(
+          'block w-full overflow-hidden rounded-lg border border-[#d2d2d7] bg-white text-left transition-colors hover:border-violet-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-violet-500/70',
+          className,
+        )}
+      >
+        <span className="block divide-y divide-[#e8e8ed] bg-violet-50 dark:divide-slate-700 dark:bg-violet-950/40">
+          {chosen.length ? chosen.map((member) => renderRow(member, true)) : (
+            <span className="block px-3 py-3 text-xs text-[#6e6e73] dark:text-slate-400">No one selected</span>
+          )}
+        </span>
+        <span className="flex items-center justify-center gap-1 border-t border-[#e8e8ed] px-3 py-2 text-xs font-semibold text-violet-700 dark:border-slate-700 dark:text-violet-300">
+          {mode === 'single' ? 'Change' : chosen.length ? 'Add or remove' : 'Choose'}
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
+      </button>
+    );
+  }
+
+  const list = (
     <div
       role={onToggle ? (mode === 'single' ? 'radiogroup' : 'group') : 'list'}
       aria-label={ariaLabel}
@@ -634,9 +685,24 @@ export function FabricationStaffPicker({
     >
       {sections.map((section) => (
         <div key={section.key} className="divide-y divide-[#e8e8ed] dark:divide-slate-700">
-          {section.members.map(renderRow)}
+          {section.members.map((member) => renderRow(member))}
         </div>
       ))}
+    </div>
+  );
+  if (!canCollapse || mode === 'single') return list;
+  return (
+    <div className="space-y-2">
+      {list}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setOpenState(false)}
+          className="rounded-md border border-violet-300 px-3 py-1 text-xs font-semibold text-violet-700 transition-colors hover:bg-violet-50 dark:border-violet-500/50 dark:text-violet-200 dark:hover:bg-violet-950/50"
+        >
+          Done
+        </button>
+      </div>
     </div>
   );
 }
