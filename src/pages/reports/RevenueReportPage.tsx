@@ -18,8 +18,8 @@ import { manilaToday } from '@/lib/delivery-schedule';
 import { PreviewBlockedError } from '@/lib/export-preview';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS,
-  dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isMonthToDate,
-  isReportDay, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeProblem, reportDayToDate,
+  dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
+  isReportDay, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueDefaultRange, revenueRangeProblem, reportDayToDate,
   type RevenueChartPoint, type RevenueGroupBy, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
@@ -465,15 +465,17 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
 /**
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF preview.
- * 2026-12-05: opens on Month to date (the 1st to today, Manila), Daily. The grouping buttons change only the
- * subtotal interval; Custom shows/hides From/To (kept while hidden), today or earlier only.
+ * 2026-12-06: each grouping has its default range, past to current, ending today (Manila): Daily = last
+ * 7 days (the page opens here), Weekly = last 4 weeks, Monthly = last 12 months, Yearly = last 5 years.
+ * Custom shows From/To (today or earlier); while it is open the buttons change only the grouping, and
+ * closing it goes back to the grouping's default range. No range label on screen or PDF, dates only.
  */
 export function RevenueReportPage() {
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
   const today = useMemo(() => manilaToday(serverNow()), []);
   const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
-  // From/To are hidden until Custom is clicked; hiding them keeps the dates in `params`.
+  // From/To are hidden until Custom is clicked.
   const [customOpen, setCustomOpen] = useState(false);
   const [previewing, setPreviewing] = useState(false);
 
@@ -481,10 +483,17 @@ export function RevenueReportPage() {
   const { data: report, isLoading, isError, isFetching, refetch } = useRevenueReportOverview(params, !rangeProblem);
   // The PDF must match the date range and grouping shown on screen.
   const showsSelection = report?.dateFrom === params.dateFrom && report?.dateTo === params.dateTo && report?.groupBy === params.groupBy;
-  const monthToDate = isMonthToDate(params, today);
 
   const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setParams((current) => ({ ...current, [key]: value }));
-  const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => ({ ...current, groupBy }));
+  // Custom closed: the grouping's default range. Custom open: the grouping only, the Custom From/To stay.
+  const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => (customOpen
+    ? { ...current, groupBy }
+    : { ...revenueDefaultRange(groupBy, today), groupBy }));
+  // Opening Custom starts from the dates on screen; closing it goes back to the grouping's default range.
+  const toggleCustom = () => {
+    if (customOpen) setParams((current) => ({ ...revenueDefaultRange(current.groupBy, today), groupBy: current.groupBy }));
+    setCustomOpen(!customOpen);
+  };
 
   const handlePreviewPdf = async () => {
     if (!report) return;
@@ -546,7 +555,7 @@ export function RevenueReportPage() {
                 type="button"
                 aria-expanded={customOpen}
                 aria-controls="revenue-custom-range"
-                onClick={() => setCustomOpen((open) => !open)}
+                onClick={toggleCustom}
                 className={cn(
                   'inline-flex h-[42px] w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors sm:w-auto',
                   customOpen
@@ -575,16 +584,11 @@ export function RevenueReportPage() {
               </div>
             </div>
           )}
-          {/* The selected range, also while From/To are hidden. */}
+          {/* The selected range, also while From/To are hidden: dates only, no range label (2026-12-06). */}
           <p id="revenue-selected-range" className={cn('flex flex-wrap items-center gap-2 text-sm', mutedText)}>
             <span>Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">
               {isReportDay(params.dateFrom) && isReportDay(params.dateTo) ? formatReportRange(params.dateFrom, params.dateTo) : '—'}
             </span></span>
-            {monthToDate && (
-              <span className="rounded-full border border-[color:var(--color-border)] bg-white/60 px-2 py-0.5 text-xs font-semibold text-[#171b21] dark:bg-slate-800 dark:text-slate-100">
-                Month to date
-              </span>
-            )}
           </p>
           {rangeProblem && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{rangeProblem}</p>}
           {!rangeProblem && isError && report && (

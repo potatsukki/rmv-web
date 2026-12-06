@@ -10,7 +10,10 @@ export const REVENUE_GROUP_BY = ['day', 'week', 'month', 'year'] as const;
 export type RevenueGroupBy = (typeof REVENUE_GROUP_BY)[number];
 /** "Group By: Day" on the table heading and the PDF; "by day" in the chart subtitle. */
 export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
-/** The grouping buttons (2026-12-05). They change only the subtotal interval, never the From/To dates. */
+/**
+ * The grouping buttons. Since 2026-12-06 each one also sets its default range (`revenueDefaultRange`),
+ * unless Custom is open: then they change only the grouping and keep the Custom From/To.
+ */
 export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueGroupBy, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
 /** A range may cover at most about ten years (the server's limit). */
@@ -159,14 +162,26 @@ function nextMonth(month: string): string {
 
 // ── Date range ──
 
-/** The page opens on the 1st of this month to today (a Manila day), grouped by day. */
-export function defaultRevenueReportParams(today: string): RevenueReportParams {
-  return { dateFrom: `${today.slice(0, 7)}-01`, dateTo: today, groupBy: 'day' };
+/**
+ * Each grouping's default range, ending today (a Manila day), past to current (2026-12-06):
+ * Daily = the last 7 days, Weekly = the last 4 Monday-to-Sunday weeks, Monthly = the last 12 months,
+ * Yearly = the last 5 years. The current day/week/month/year is the last one (To Date).
+ */
+export function revenueDefaultRange(groupBy: RevenueGroupBy, today: string): { dateFrom: string; dateTo: string } {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  let dateFrom: string;
+  if (groupBy === 'week') dateFrom = addDays(weekStart(today), -21);
+  else if (groupBy === 'month') dateFrom = toDay(new Date(Date.UTC(year, month - 12, 1)));
+  else if (groupBy === 'year') dateFrom = `${year - 4}-01-01`;
+  else dateFrom = addDays(today, -6);
+  return { dateFrom, dateTo: today };
 }
 
-/** "Month to date": the 1st of today's month through today (Manila). */
-export const isMonthToDate = ({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }, today: string) =>
-  dateTo === today && dateFrom === `${today.slice(0, 7)}-01`;
+/** The page opens on Daily: the last 7 days. */
+export function defaultRevenueReportParams(today: string): RevenueReportParams {
+  return { ...revenueDefaultRange('day', today), groupBy: 'day' };
+}
 
 /** Why the From/To dates cannot be reported, or null when they can (the server's rules). `today` is a Manila day. */
 export function revenueRangeProblem(dateFrom: string, dateTo: string, today: string): string | null {

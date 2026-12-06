@@ -57,7 +57,7 @@ describe('ReportsPage', () => {
     expect(html).toContain('₱70,750.75');
     expect(html).toContain('>4<');
     expect(html).toContain('Verified payments this month');
-    expect(html).toContain('This month · same as the Revenue Report');
+    expect(html).toContain('This month (1st to today)');
     expect(html).not.toContain('>132<');
     expect(html).not.toContain('Review incoming verified payments');
     expect(html).not.toContain('No revenue data available');
