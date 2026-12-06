@@ -283,7 +283,7 @@ export function ReportsPage() {
           label="Monthly Revenue"
           value={formatPeso(dashboard?.revenueThisMonth ?? 0)}
           icon={Coins}
-          subtitle="This month · same as the Revenue Report"
+          subtitle="This month (1st to today)"
           isLoading={anyKpiLoading}
           isDark={isDark}
         />

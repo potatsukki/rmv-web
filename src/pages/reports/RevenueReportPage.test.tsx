@@ -25,7 +25,7 @@ const byType = (project: number, design: number, ocular: number) => ({ project_p
 
 const report: RevenueReportData = {
   today: '2026-12-04',
-  dateFrom: '2026-12-01',
+  dateFrom: '2026-11-28',
   dateTo: '2026-12-04',
   groupBy: 'day',
   totals: {
@@ -90,11 +90,12 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  it('opens on Month to date (Dec 1 to today, Manila), Daily, with From/To hidden behind Custom (2026-12-05)', () => {
+  it('opens on Daily, the last 7 days to today (Manila), with From/To hidden behind Custom (2026-12-06)', () => {
     const html = render({ data: report });
-    expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day' }, true);
-    // The selected range shows while From/To are hidden, named Month to date.
-    expect(html).toMatch(/id="revenue-selected-range"[^>]*>[\s\S]*?Date range: <span[^>]*>12\/01\/2026 - 12\/04\/2026<\/span><\/span><span[^>]*>Month to date<\/span><\/p>/);
+    expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-11-28', dateTo: '2026-12-04', groupBy: 'day' }, true);
+    // The selected range shows while From/To are hidden: dates only, no label ("Month to date", "Last 7 days").
+    expect(html).toMatch(/id="revenue-selected-range"[^>]*><span>Date range: <span[^>]*>11\/28\/2026 - 12\/04\/2026<\/span><\/span><\/p>/);
+    for (const label of ['Month to date', 'Last 7 days', 'Last 4 weeks', 'Last 12 months', 'Last 5 years']) expect(html).not.toContain(label);
 
     const group = html.match(/<div role="group" aria-labelledby="revenue-group-by"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
     expect([...group.matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map(([, pressed, label]) => `${label}:${pressed}`))
@@ -107,7 +108,7 @@ describe('RevenueReportPage', () => {
     for (const gone of ['id="revenue-custom-range"', 'id="revenue-date-from"', 'id="revenue-date-to"', 'type="date"']) expect(html).not.toContain(gone);
 
     // The report heading still names the active range while the inputs are hidden.
-    expect(html).toContain('12/01/2026 - 12/04/2026 · Group By: Day');
+    expect(html).toContain('11/28/2026 - 12/04/2026 · Group By: Day');
     for (const gone of ['Quick range', 'Today', 'This Week', 'This Month', 'This Year']) expect(html).not.toContain(`>${gone}<`);
     expect(html).not.toContain('aria-label="Quick range"');
   });
@@ -141,7 +142,7 @@ describe('RevenueReportPage', () => {
     expect(table).toContain('>To Date</span>');
     expect(table.match(/No verified payments\./g)).toHaveLength(2);
     // The graph still runs oldest to newest, the running day says To Date.
-    expect(revenueChartPoints({ ...report, groups: days }).map((point) => [point.key, point.total, point.title])).toEqual([
+    expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days }).map((point) => [point.key, point.total, point.title])).toEqual([
       ['2026-12-01', 7700, 'Tuesday, December 1, 2026'], ['2026-12-02', 0, 'Wednesday, December 2, 2026'],
       ['2026-12-03', 0, 'Thursday, December 3, 2026'], ['2026-12-04', 1000, 'Friday, December 4, 2026 (To Date)'],
     ]);
@@ -150,7 +151,7 @@ describe('RevenueReportPage', () => {
   it('shows the totals by type and method', () => {
     const html = render({ data: report });
     expect(html).toContain('₱8,700.00');
-    expect(html).toContain('3 payments · 12/01/2026 - 12/04/2026');
+    expect(html).toContain('3 payments · 11/28/2026 - 12/04/2026');
     expect(html).toContain('QR Ph');
   });
 
@@ -191,7 +192,7 @@ describe('RevenueReportPage', () => {
   it('lists the payments like the PDF: gray bar, group headers, rows, Totals and Grand Total', () => {
     const html = render({ data: report });
     expect(html).toContain('Verified Payments');
-    expect(html).toContain('12/01/2026 - 12/04/2026 · Group By: Day');
+    expect(html).toContain('11/28/2026 - 12/04/2026 · Group By: Day');
     expect(html).toContain('Tuesday, December 1, 2026 Totals (2 payments)');
     expect(html).toContain('Friday, December 4, 2026 (To Date) Totals (1 payment)');
     expect(html).toContain('Grand Total (3 payments)');
@@ -208,11 +209,12 @@ describe('RevenueReportPage', () => {
   it('says so when no payment came in', () => {
     const html = render({ data: emptyReport });
     expect(html).toContain('recharts-responsive-container');
-    expect(revenueChartPoints(emptyReport).map((point) => point.total)).toEqual([0, 0, 0, 0]);
-    expect(html).toContain('No verified payments from 12/01/2026 to 12/04/2026.');
+    // The last 7 days, Nov 28 to Dec 4: seven zero days.
+    expect(revenueChartPoints(emptyReport).map((point) => point.total)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(html).toContain('No verified payments from 11/28/2026 to 12/04/2026.');
     expect(html).not.toContain('Grand Total');
     // Zero total on the summary card (2026-12-05).
-    expect(html).toMatch(/Total revenue<\/p><p[^>]*>₱0\.00<\/p><p[^>]*>0 payments · 12\/01\/2026 - 12\/04\/2026/);
+    expect(html).toMatch(/Total revenue<\/p><p[^>]*>₱0\.00<\/p><p[^>]*>0 payments · 11\/28\/2026 - 12\/04\/2026/);
   });
 
   it('notes when the list was cut but the totals were not', () => {

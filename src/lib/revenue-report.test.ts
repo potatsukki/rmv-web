@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, defaultRevenueReportParams, isMonthToDate, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
   paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
   type RevenueReportData, type RevenueReportGroup,
@@ -16,14 +16,36 @@ describe('date range', () => {
     expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_LABELS[groupBy])).toEqual(['Day', 'Week', 'Month', 'Year']);
   });
 
-  it('opens on Month to date, Daily; only the 1st of this month to today is "Month to date" (2026-12-05)', () => {
-    expect(defaultRevenueReportParams('2026-12-05')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-05', groupBy: 'day' });
-    expect(defaultRevenueReportParams('2027-01-01')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-01', groupBy: 'day' });
-    expect(isMonthToDate({ dateFrom: '2026-12-01', dateTo: '2026-12-05' }, '2026-12-05')).toBe(true);
-    expect(isMonthToDate({ dateFrom: '2026-11-01', dateTo: '2026-11-30' }, '2026-12-05')).toBe(false);
-    // On Jan 1, 2027 a full December is a past month: allowed, not Month to date.
-    expect(isMonthToDate({ dateFrom: '2026-12-01', dateTo: '2026-12-31' }, '2027-01-01')).toBe(false);
-    expect(revenueRangeProblem('2026-12-01', '2026-12-31', '2027-01-01')).toBeNull();
+  // 2026-12-06: Daily = last 7 days, Weekly = last 4 weeks, Monthly = last 12 months, Yearly = last 5 years, ending today.
+  it('gives each grouping its default range, past to current, ending today (Sun Dec 6, 2026)', () => {
+    const today = '2026-12-06';
+    expect(REVENUE_GROUP_BY.map((groupBy) => revenueDefaultRange(groupBy, today))).toEqual([
+      { dateFrom: '2026-11-30', dateTo: today },
+      { dateFrom: '2026-11-09', dateTo: today },
+      { dateFrom: '2026-01-01', dateTo: today },
+      { dateFrom: '2022-01-01', dateTo: today },
+    ]);
+    // One period each: 7 days, 4 Monday-to-Sunday weeks, 12 months, 5 years, oldest first, today's last.
+    expect(REVENUE_GROUP_BY.map((groupBy) => {
+      const range = revenueDefaultRange(groupBy, today);
+      return revenuePeriods(range.dateFrom, range.dateTo, groupBy).map((period) => period.key);
+    })).toEqual([
+      ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'],
+      ['week:2026-11-09', 'week:2026-11-16', 'week:2026-11-23', 'week:2026-11-30'],
+      ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'],
+      ['2022', '2023', '2024', '2025', '2026'],
+    ]);
+    expect(defaultRevenueReportParams(today)).toEqual({ dateFrom: '2026-11-30', dateTo: today, groupBy: 'day' });
+  });
+
+  it('crosses the year on Fri Jan 1, 2027 and on a Monday keeps the whole current week', () => {
+    expect(REVENUE_GROUP_BY.map((groupBy) => revenueDefaultRange(groupBy, '2027-01-01').dateFrom))
+      .toEqual(['2026-12-26', '2026-12-07', '2026-02-01', '2023-01-01']);
+    expect(revenueDefaultRange('week', '2026-11-30')).toEqual({ dateFrom: '2026-11-09', dateTo: '2026-11-30' });
+    for (const groupBy of REVENUE_GROUP_BY) {
+      const range = revenueDefaultRange(groupBy, '2027-01-01');
+      expect(revenueRangeProblem(range.dateFrom, range.dateTo, '2027-01-01')).toBeNull();
+    }
     expect(revenueRangeProblem('2026-12-01', '2026-12-31', '2026-12-05')).toBe('Dates cannot be in the future.');
   });
 
