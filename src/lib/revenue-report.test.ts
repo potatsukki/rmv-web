@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY, REVENUE_PERIOD_GROUP_BY,
   REVENUE_RANGES, isRevenueGroupByAllowed, isRevenueHourlyChart, revenueHourlyPoints, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
-  paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
+  paymentCount, revenueAxisFormatter, revenueChartEnd, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
@@ -190,7 +190,7 @@ describe('chart periods', () => {
       { key: '2026-12', label: 'December 2026', dateFrom: '2026-12-01', dateTo: '2026-12-05', toDate: true, totals: totals(300, 1), rows: [] },
     ];
     expect(revenueChartPoints(report('2026-10-01', '2026-12-05', 'month', groups)).map((point) => [point.label, point.title, point.total])).toEqual([
-      ['Oct 2026', 'October 2026', 0], ['Nov 2026', 'November 2026', 700], ['Dec 2026', 'December 2026 (To Date)', 300],
+      ['Oct', 'October 2026', 0], ['Nov', 'November 2026', 700], ['Dec', 'December 2026 (To Date)', 300],
     ]);
   });
 
@@ -204,8 +204,40 @@ describe('chart periods', () => {
     expect(points('2026-12-28', '2027-01-04', 'week')).toEqual([
       ['Dec 28-Jan 3', 'Dec 28, 2026 - Jan 3, 2027'], ['Jan 4', 'Jan 4, 2027'],
     ]);
-    expect(points('2026-11-15', '2026-12-04', 'month')).toEqual([['Nov 2026', 'November 2026'], ['Dec 2026', 'December 2026']]);
+    expect(points('2026-11-15', '2026-12-04', 'month')).toEqual([['Nov', 'November 2026'], ['Dec', 'December 2026']]);
     expect(points('2025-06-01', '2026-12-04', 'year')).toEqual([['2025', '2025'], ['2026', '2026']]);
+  });
+
+  it('gives every month of the Yearly graph a short label, and keeps the year when the range spans years (2026-12-07)', () => {
+    const points = (from: string, to: string) => revenueChartPoints(report(from, to, 'month')).map((point) => [point.label, point.title]);
+    expect(points('2026-01-01', '2026-12-07').map(([label]) => label)).toEqual([
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ]);
+    expect(points('2025-11-01', '2026-02-10')).toEqual([
+      ['Nov 2025', 'November 2025'], ['Dec 2025', 'December 2025'], ['Jan 2026', 'January 2026'], ['Feb 2026', 'February 2026'],
+    ]);
+  });
+
+  it('shows every week of the month on the Monthly graph, the weeks still to come at zero (2026-12-07)', () => {
+    const groups = [
+      { key: 'week:2026-11-30', label: 'Dec 1 - Dec 6, 2026', dateFrom: '2026-12-01', dateTo: '2026-12-06', totals: totals(195147, 18), rows: [] },
+      { key: 'week:2026-12-07', label: 'Dec 7, 2026', dateFrom: '2026-12-07', dateTo: '2026-12-07', toDate: true, totals: totals(500, 1), rows: [] },
+    ];
+    const monthly = report('2026-12-01', '2026-12-07', 'week', groups);
+    expect(revenueChartEnd('month', monthly)).toBe('2026-12-31');
+    expect(revenueChartPoints(monthly, revenueChartEnd('month', monthly)).map((point) => [point.label, point.title, point.total])).toEqual([
+      ['Dec 1-6', 'Dec 1 - Dec 6, 2026', 195147],
+      ['Dec 7-13', 'Dec 7, 2026 (To Date)', 500],
+      ['Dec 14-20', 'Dec 14 - Dec 20, 2026', 0],
+      ['Dec 21-27', 'Dec 21 - Dec 27, 2026', 0],
+      ['Dec 28-31', 'Dec 28 - Dec 31, 2026', 0],
+    ]);
+    // November 2026 starts on a Sunday: 6 weeks.
+    expect(revenueChartPoints(report('2026-11-01', '2026-11-10', 'week'), revenueChartEnd('month', { dateTo: '2026-11-10' })).map((point) => point.label))
+      .toEqual(['Nov 1', 'Nov 2-8', 'Nov 9-15', 'Nov 16-22', 'Nov 23-29', 'Nov 30']);
+    // Every other Period (Custom included) ends with the report.
+    for (const range of ['day', 'week', 'year', 'custom', undefined] as const) expect(revenueChartEnd(range, monthly)).toBe('2026-12-07');
+    expect(revenueChartPoints(monthly).map((point) => point.label)).toEqual(['Dec 1-6', 'Dec 7']);
   });
 });
 

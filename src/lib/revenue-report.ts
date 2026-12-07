@@ -276,6 +276,7 @@ export function revenueAxisFormatter(maxValue: number) {
 const SHORT_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 const LONG_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 const SHORT_MONTH = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' });
+const MONTH_ONLY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short' });
 const LONG_MONTH = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 
 const shortDay = (day: string) => SHORT_DAY.format(toUtcDate(day));
@@ -313,14 +314,18 @@ export function revenuePeriods(dateFrom: string, dateTo: string, groupBy: Revenu
   return periods;
 }
 
-function axisLabel(period: RevenuePeriod, groupBy: RevenueGroupBy): string {
+/**
+ * Month labels drop the year when the whole range is one year ("Jan" … "Dec"), so all 12 fit under the
+ * Yearly graph; the date range above the graph shows the year (2026-12-07, QA "hindi nakikita ang label ng months").
+ */
+function axisLabel(period: RevenuePeriod, groupBy: RevenueGroupBy, sameYear: boolean): string {
   if (groupBy === 'day') return shortDay(period.dateFrom);
   if (groupBy === 'week') {
     if (period.dateFrom === period.dateTo) return shortDay(period.dateFrom);
     const sameMonth = period.dateFrom.slice(0, 7) === period.dateTo.slice(0, 7);
     return `${shortDay(period.dateFrom)}-${sameMonth ? Number(period.dateTo.slice(8)) : shortDay(period.dateTo)}`;
   }
-  if (groupBy === 'month') return SHORT_MONTH.format(toUtcDate(`${period.key}-01`));
+  if (groupBy === 'month') return (sameYear ? MONTH_ONLY : SHORT_MONTH).format(toUtcDate(`${period.key}-01`));
   return period.key;
 }
 
@@ -333,7 +338,7 @@ function periodTitle(period: RevenuePeriod, groupBy: RevenueGroupBy): string {
 
 export interface RevenueChartPoint {
   key: string;
-  /** Short axis label: "Dec 2", "Dec 1-6", "Dec 2026" or "2026". */
+  /** Short axis label: "Dec 2", "Dec 1-6", "Dec" ("Dec 2026" when the range spans years) or "2026". */
   label: string;
   /** Full label for the tooltip, the same as the group header. */
   title: string;
@@ -341,14 +346,26 @@ export interface RevenueChartPoint {
   count: number;
 }
 
-/** One point per period of the range, with zero where no payment came in, so the time axis stays true. */
-export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint[] {
+/**
+ * The last day the graph shows. Monthly shows every week of its month, the weeks still to come at ₱0
+ * (2026-12-07, user: "makikita dapat ang ilang weeks meron ang buwan"); every other Period ends with the report.
+ */
+export function revenueChartEnd(range: RevenueRange | undefined, report: Pick<RevenueReportData, 'dateTo'>): string {
+  return range === 'month' ? lastDayOfMonth(report.dateTo.slice(0, 7)) : report.dateTo;
+}
+
+/**
+ * One point per period from the report's start to `through` (the report's end unless the graph shows more),
+ * with zero where no payment came in, so the time axis stays true.
+ */
+export function revenueChartPoints(report: RevenueReportData, through: string = report.dateTo): RevenueChartPoint[] {
   const groups = new Map(report.groups.map((group) => [group.key, group]));
-  return revenuePeriods(report.dateFrom, report.dateTo, report.groupBy).map((period) => {
+  const sameYear = report.dateFrom.slice(0, 4) === through.slice(0, 4);
+  return revenuePeriods(report.dateFrom, through, report.groupBy).map((period) => {
     const group = groups.get(period.key);
     return {
       key: period.key,
-      label: axisLabel(period, report.groupBy),
+      label: axisLabel(period, report.groupBy, sameYear),
       title: `${group?.label ?? periodTitle(period, report.groupBy)}${group?.toDate ? ' (To Date)' : ''}`,
       total: group?.totals.revenue ?? 0,
       count: group?.totals.count ?? 0,
