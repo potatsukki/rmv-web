@@ -13,7 +13,7 @@ import {
 
 const search = (query: string) => parseCashFlowSearch(new URLSearchParams(query));
 
-describe('Cash Flow filter and pages', () => {
+describe('Cash Collections filter and pages', () => {
   it('opens the dashboard card link on the collected (To Receive) records, page 1', () => {
     expect(search('status=collected')).toEqual({ filter: 'collected', page: 1 });
     expect(cashFlowQueryParams('collected', 1)).toEqual({ status: 'collected', page: '1', limit: String(CASH_FLOW_PAGE_SIZE) });

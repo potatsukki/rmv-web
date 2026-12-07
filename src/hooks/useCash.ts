@@ -19,51 +19,11 @@ export interface CashDiscrepancy {
   createdAt: string;
 }
 
-export interface PendingCashAppointment {
-  _id: string;
-  date: string;
-  slotCode: string;
-  status: string;
-  type: string;
-  ocularFee: number;
-  ocularFeeStatus: string;
-  ocularFeeNonRefundableAckAt?: string | null;
-  appointmentNumber?: string;
-  ocularFeeBreakdown?: {
-    label: string;
-    isWithinNCR: boolean;
-    baseFee: number;
-    baseCoveredKm: number;
-    perKmRate: number;
-    additionalDistanceKm: number;
-    additionalFee: number;
-    total: number;
-  };
-  formattedAddress?: string;
-  customerId: string;
-  customerName?: string;
-  customerEmail?: string;
-  customerPhone?: string;
-  salesStaffId?: string;
-  salesStaffName?: string;
-}
-
 const KEYS = {
   all: ['cash'] as const,
   collections: (params?: Record<string, unknown>) => [...KEYS.all, 'collections', params] as const,
   discrepancies: (params?: Record<string, unknown>) => [...KEYS.all, 'discrepancies', params] as const,
-  pendingAppointments: ['cash', 'pending-appointments'] as const,
 };
-
-export function usePendingCashAppointments() {
-  return useQuery({
-    queryKey: KEYS.pendingAppointments,
-    queryFn: async () => {
-      const { data } = await api.get<ApiResponse<PendingCashAppointment[]>>('/cash/pending-appointments');
-      return extractItems<PendingCashAppointment>(data.data);
-    },
-  });
-}
 
 export interface CashListPage<T> {
   items: T[];
@@ -103,7 +63,7 @@ export function useCashCollections(params?: Record<string, string>) {
 }
 
 /**
- * After cash is collected, received or a discrepancy resolved: Cash Flow and the dashboard's
+ * After cash is collected, received or a discrepancy resolved: Cash Collections and the dashboard's
  * Cash to Receive / Pending Turnover count reload at once.
  */
 export function invalidateCashQueries(qc: ReturnType<typeof useQueryClient>) {
@@ -157,7 +117,7 @@ export interface OnsiteCashResult {
   collection: CashCollection;
 }
 
-/** Everything that shows a fee's status: the ocular appointment, its report, the project, payments, Cash Flow. */
+/** Everything that shows a fee's status: the ocular appointment, its report, the project, payments, Cash Collections. */
 function invalidateAfterOnsiteCash(qc: ReturnType<typeof useQueryClient>) {
   invalidateCashQueries(qc);
   for (const queryKey of [['appointments'], ['visit-reports'], ['projects'], ['payments'], ['gcash']]) {

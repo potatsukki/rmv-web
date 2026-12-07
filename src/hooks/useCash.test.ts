@@ -48,7 +48,7 @@ describe('normalizeCashCollectionPage', () => {
   });
 });
 
-describe('cash actions refresh Cash Flow and the dashboard count', () => {
+describe('cash actions refresh Cash Collections and the dashboard count', () => {
   it.each([
     ['Receive Cash', useReceiveCash],
     ['Resolve Discrepancy', useResolveDiscrepancy],

@@ -524,7 +524,7 @@ export function RevenueReportPage() {
         </div>
         <Button variant="gold" className="rounded-lg" onClick={handlePreviewPdf} disabled={previewing || Boolean(rangeProblem) || !showsSelection}>
           {previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}
-          Preview PDF
+          Generate Report
         </Button>
       </div>
 

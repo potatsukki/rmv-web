@@ -1,11 +1,31 @@
-import { AppointmentStatus, AppointmentType } from '@/lib/constants';
+import { AppointmentStatus, AppointmentType, Role } from '@/lib/constants';
 import type { CashCollection } from '@/lib/types';
 
 /**
  * On-site cash: during the ocular visit the sales staff records the cash the customer hands over for
  * the ocular fee (outside Metro Manila) or the design fee. It counts as paid at once; the cashier
- * receives the cash later in Cash Flow.
+ * receives the cash later in Payments → Cash Collections.
  */
+
+/**
+ * Payments → Cash Collections (2026-12-07): the recorded on-site collections, which replaced the
+ * Cash Flow page (/cash). `query` adds its filters, e.g. "status=collected" or "discrepancy=unresolved".
+ */
+export const CASH_COLLECTIONS_TAB = 'cash-collections';
+
+export function cashCollectionsPath(query: string | URLSearchParams = '') {
+  const params = new URLSearchParams(query);
+  params.delete('tab');
+  const rest = params.toString();
+  return `/payments?tab=${CASH_COLLECTIONS_TAB}${rest ? `&${rest}` : ''}`;
+}
+
+/** Who sees the Cash Collections tab: the Cashier and Admin receive the cash, the Sales Staff turn it over. */
+export const CASH_COLLECTIONS_ROLES: readonly Role[] = [Role.SALES_STAFF, Role.CASHIER, Role.ADMIN];
+
+export function canSeeCashCollections(roles?: readonly string[] | null) {
+  return Boolean(roles?.some((role) => CASH_COLLECTIONS_ROLES.includes(role as Role)));
+}
 
 /** The sales staff is at the site, or has just finished the ocular visit. */
 export const ONSITE_CASH_STATUSES: readonly string[] = [
@@ -68,13 +88,13 @@ export function cashPersonName(ref: CashCollection['salesStaffId'] | undefined) 
   return ref && typeof ref === 'object' ? `${ref.firstName} ${ref.lastName}`.trim() : undefined;
 }
 
-/** "Collection No. CC-2026-00001 · OR pending" / "… · OR RMV-2026-00042" for a Cash Flow row. */
+/** "Collection No. CC-2026-00001 · OR pending" / "… · OR RMV-2026-00042" for a Cash Collections row. */
 export function describeCollectionReceipt(collection: Pick<CashCollection, 'collectionNumber' | 'receiptNumber'>) {
   const or = collection.receiptNumber ? `OR ${collection.receiptNumber}` : 'OR pending';
   return collection.collectionNumber ? `Collection No. ${collection.collectionNumber} · ${or}` : collection.receiptNumber ? or : '';
 }
 
-/** Cash Flow row label, e.g. "Ocular Fee · Juan Dela Cruz · APT-20261126-0001". */
+/** Cash Collections row label, e.g. "Ocular Fee · Juan Dela Cruz · APT-20261126-0001". */
 export function describeCashCollection(collection: CashCollection) {
   const fee = collection.feeType === 'design_fee' ? 'Shop Drawing' : 'Ocular Fee';
   const project = typeof collection.projectId === 'object' ? collection.projectId : undefined;

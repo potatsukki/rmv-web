@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   canRecordOcularCashNow,
+  canSeeCashCollections,
   canSubmitOnsiteCash,
+  cashCollectionsPath,
   describeCashCollection,
   describeCollectionReceipt,
   isUnpaidOcularFeeStatus,
@@ -63,7 +65,26 @@ describe('on-site ocular fee cash', () => {
   });
 });
 
-describe('Cash Flow collection label', () => {
+describe('Payments → Cash Collections (was the Cash Flow page)', () => {
+  it('builds the tab link with its filters', () => {
+    expect(cashCollectionsPath()).toBe('/payments?tab=cash-collections');
+    expect(cashCollectionsPath('status=collected')).toBe('/payments?tab=cash-collections&status=collected');
+    // The old /cash URL keeps its filters (the /cash redirect passes location.search).
+    expect(cashCollectionsPath('?status=received&page=2')).toBe('/payments?tab=cash-collections&status=received&page=2');
+    expect(cashCollectionsPath('?discrepancy=unresolved&dpage=3')).toBe('/payments?tab=cash-collections&discrepancy=unresolved&dpage=3');
+    // A tab already in the query is not repeated.
+    expect(cashCollectionsPath('?tab=cashier-queue&status=collected')).toBe('/payments?tab=cash-collections&status=collected');
+  });
+
+  it('shows the tab to the Sales Staff, Cashier and Admin only', () => {
+    for (const role of ['sales_staff', 'cashier', 'admin']) expect(canSeeCashCollections([role])).toBe(true);
+    for (const role of ['customer', 'appointment_agent', 'engineer', 'fabrication_staff']) expect(canSeeCashCollections([role])).toBe(false);
+    expect(canSeeCashCollections(undefined)).toBe(false);
+    expect(canSeeCashCollections([])).toBe(false);
+  });
+});
+
+describe('Cash Collections row label', () => {
   const base: CashCollection = {
     _id: 'c1',
     appointmentId: { _id: 'a1', appointmentNumber: 'APT-20261126-0001' },

@@ -56,7 +56,7 @@ import {
 import { usePendingOcularFees, useUnpaidOcularFees } from '@/hooks/useAppointments';
 import { isInitialPaymentVerified, resolvePaymentWorkflowStatus, resolveProjectWorkflowStatus, type WorkflowStatus } from '@/lib/workflow-status';
 import { isProjectListingStage, PROJECT_STAGE_LABELS } from '@/lib/project-stage-filter';
-import { PAYMENT_STAGE_FILTERS, paymentStageFilterOf } from '@/lib/payment-stage-filters';
+import { PAYMENT_STAGE_FILTERS, paymentStageFilterFromUrl, paymentStageFilterOf } from '@/lib/payment-stage-filters';
 import type { Project, ProjectPaymentDue } from '@/lib/types';
 import { getProjectDisplaySiteAddress } from '@/lib/project-display';
 import { summarizeProjectPaymentPlans } from '@/lib/project-payment-summary';
@@ -67,6 +67,8 @@ import { useLatestBlueprint } from '@/hooks/useBlueprints';
 import { CashierQueuePage } from './CashierQueuePage';
 import { GcashPayment } from './components/GcashPayment';
 import { OcularFeeQueuePage } from '../appointments/OcularFeeQueuePage';
+import { CashCollectionsPage } from '../cash/CashCollectionsPage';
+import { CASH_COLLECTIONS_TAB, canSeeCashCollections } from '@/lib/onsite-cash';
 
 const formatCurrency = (v: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(v);
@@ -74,7 +76,7 @@ const formatCurrency = (v: number) =>
 const PAYMENT_READY_PROJECT_STATUSES = new Set(['payment_pending', 'fabrication', 'completed']);
 const PAYMENT_READY_ITEM_STATUSES = new Set(['payment_pending', 'fabrication', 'completed']);
 
-// Same stages as the Projects page filters, so "Billing" means the same thing on both pages.
+// Same stages as the Projects page filters; the Payments chips group them (Billing is under Fabrication).
 const getProjectStageStatus = (project: { status: string; items?: { status: string }[] }) =>
   resolveProjectWorkflowStatus({ project: project as unknown as Project }).stage;
 
@@ -145,10 +147,8 @@ const PAYMENT_STATUS_BADGES: Record<PaymentListStatus, { status: string; label: 
 const formatStatusLabel = (status: string) =>
   status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 
-const formatProjectStageFilterLabel = (status: string) => {
-  if (status === 'paid') return 'Fully Paid';
-  return isProjectListingStage(status) ? PROJECT_STAGE_LABELS[status] : formatStatusLabel(status);
-};
+const formatProjectStageFilterLabel = (status: string) =>
+  isProjectListingStage(status) ? PROJECT_STAGE_LABELS[status] : formatStatusLabel(status);
 
 const derivePaymentListStatus = (plans: any[]): PaymentListStatus => {
   if (!plans.some((plan) => plan.stages?.length)) return 'not_billed';
@@ -283,9 +283,11 @@ export function PaymentsPage() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [selectedProjectItemId, setSelectedProjectItemId] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
-  // Cashier Pending Payments opens Billing; keep legacy Needs Payment links working.
-  const [projectStageFilter, setProjectStageFilter] = useState(() => {
-    if (searchParams.get('stage') === 'billing') return 'billing';
+  // Cashier Pending Payments opens Fabrication (?stage=fabrication; the older ?stage=billing too);
+  // keep legacy Needs Payment links working.
+  const [projectStageFilter, setProjectStageFilter] = useState<string>(() => {
+    const stage = paymentStageFilterFromUrl(searchParams.get('stage'));
+    if (stage) return stage;
     return searchParams.get('filter') === 'due' ? 'due' : 'all';
   });
   const [activeTab, setActiveTab] = useState('payments');
@@ -311,6 +313,8 @@ export function PaymentsPage() {
 
   const location = useLocation();
   const isCashier = user?.roles.some((r: string) => [Role.CASHIER, Role.ADMIN].includes(r as Role));
+  // Cash Collections (2026-12-07, was the Cash Flow page): Cashier, Admin and Sales Staff.
+  const canSeeCash = canSeeCashCollections(user?.roles);
   const shouldHideAmount = user?.roles.some((r: string) => [Role.ADMIN, Role.APPOINTMENT_AGENT].includes(r as Role));
   const { data: unpaidOcularFees } = useUnpaidOcularFees();
   const { data: pendingOcularFees } = usePendingOcularFees(!!isCashier);
@@ -445,14 +449,22 @@ export function PaymentsPage() {
   // Handle ?tab= query param for deep linking
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab && ['payments', 'cashier-queue', 'ocular-fees'].includes(tab)) {
+    const cashTab = tab === CASH_COLLECTIONS_TAB && canSeeCash;
+    if (tab && (['payments', 'cashier-queue', 'ocular-fees'].includes(tab) || cashTab)) {
       setActiveTab(tab);
       // If we switched to a tab, clear project selection to show the tab content
       if (tab !== 'payments') {
         setSelectedProjectId('');
       }
     }
-  }, [searchParams]);
+  }, [searchParams, canSeeCash]);
+
+  // A tab click goes in the URL (2026-12-07): a refresh or Back stays on that tab, and the
+  // Cash Collections filters (status, page, discrepancy) do not follow into another tab.
+  const selectTab = (tab: string) => {
+    setActiveTab(tab);
+    setSearchParams({ tab }, { replace: true });
+  };
 
   // Detect ?paid=1 redirect from PayMongo checkout
   useEffect(() => {
@@ -598,6 +610,7 @@ export function PaymentsPage() {
               { key: 'cashier-queue', label: 'Cashier Queue', show: !!isCashier },
               { key: 'ocular-fees', label: pendingOcularFeeCount ? `Ocular Fees (${pendingOcularFeeCount})` : 'Ocular Fees', show: !!isCashier },
               { key: 'design-fees', label: 'Project Fees', show: !!isCashier },
+              { key: CASH_COLLECTIONS_TAB, label: 'Cash Collections', show: canSeeCash },
             ].filter((tab) => tab.show);
 
             if (availableTabs.length <= 1) return null;
@@ -608,7 +621,7 @@ export function PaymentsPage() {
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setActiveTab(tab.key)}
+                    onClick={() => selectTab(tab.key)}
                     aria-pressed={activeTab === tab.key}
                     className={`whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-medium transition-all ${
                       activeTab === tab.key
@@ -640,7 +653,7 @@ export function PaymentsPage() {
                 filters={[
                   { value: 'all', label: 'All Project Stages' },
                   ...(isCustomer ? [{ value: 'due', label: 'Needs Payment' }] : []),
-                  // Fixed chips, Completed last (2026-12-05): they no longer come and go with the loaded data.
+                  // Fixed chips (2026-12-05), only the stages that need a payment (2026-12-07).
                   ...PAYMENT_STAGE_FILTERS.map((status) => ({
                     value: status,
                     label: formatProjectStageFilterLabel(status),
@@ -861,6 +874,11 @@ export function PaymentsPage() {
           {/* ── TAB: Design Fees ── */}
           {activeTab === 'design-fees' && isCashier && (
             <DesignFeeQueue />
+          )}
+
+          {/* ── TAB: Cash Collections (was the Cash Flow page) ── */}
+          {activeTab === CASH_COLLECTIONS_TAB && canSeeCash && (
+            <CashCollectionsPage />
           )}
 
 

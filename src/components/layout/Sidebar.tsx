@@ -15,6 +15,9 @@ import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { BrandLogo } from '@/components/shared/BrandLogo';
 import { LogoutConfirmModal } from '@/components/shared/LogoutConfirmModal';
+import { Role } from '@/lib/constants';
+
+const PAYMENTS_BADGE_ROLES: Role[] = [Role.CUSTOMER, Role.CASHIER, Role.ADMIN];
 
 function isNavItemActive(pathname: string, search: string, itemPath: string): boolean {
   // Separate path and query from itemPath
@@ -37,15 +40,9 @@ function isNavItemActive(pathname: string, search: string, itemPath: string): bo
   }
 
   // Default path matching
-  const isActive = pathname === baseItemPath || pathname.startsWith(`${baseItemPath}/`);
-  
-  // Special case: if we are on /payments?tab=..., we don't want the base /payments to be active
-  // if another item matches more specifically.
-  if (itemPath === '/payments' && search.includes('tab=')) {
-    return false;
-  }
-
-  return isActive;
+  // Payments stays active on every one of its tabs (2026-12-07): no sidebar item points at a single
+  // tab any more, and a tab click now writes ?tab= (Cash Collections, which was Cash Flow, is a tab).
+  return pathname === baseItemPath || pathname.startsWith(`${baseItemPath}/`);
 }
 
 export function Sidebar() {
@@ -92,6 +89,9 @@ export function Sidebar() {
   const newPayments = Math.max(0, (dashboardSummary?.pendingPayments ?? 0) - seenPayments.current);
 
   if (!user) return null;
+  // The Payments count is customer payments to make, or proofs waiting for the cashier. Sales Staff
+  // see Payments only for Cash Collections (2026-12-07), so it gets no count for them.
+  const showPaymentsBadge = user.roles.some((role) => PAYMENTS_BADGE_ROLES.includes(role));
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
@@ -185,7 +185,7 @@ export function Sidebar() {
                               {newAppointments > 9 ? '9+' : newAppointments}
                             </span>
                           )}
-                          {item.label === 'Payments' && !isActive && newPayments > 0 && (
+                          {item.label === 'Payments' && showPaymentsBadge && !isActive && newPayments > 0 && (
                             <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
                               {newPayments > 9 ? '9+' : newPayments}
                             </span>

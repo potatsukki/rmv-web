@@ -123,7 +123,7 @@ export function TransactionHistoryPage() {
         </div>
         <Button variant="gold" className="rounded-lg" onClick={handlePreviewCsv} disabled={previewing || total === 0}>
           {previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}
-          Preview CSV
+          Generate CSV
         </Button>
       </div>
 

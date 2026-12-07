@@ -123,10 +123,10 @@ describe('Cash to Receive / Pending Turnover card', () => {
   function cashCard(html: string) {
     return html.split('<a ').slice(1)
       .map((chunk) => chunk.slice(0, chunk.indexOf('</a>')))
-      .find((card) => card.includes('href="/cash?status=collected"'));
+      .find((card) => card.includes('href="/payments?tab=cash-collections&amp;status=collected"'));
   }
 
-  it.each([Role.CASHIER, Role.ADMIN])('%s: counts collected cash to receive and opens the same filtered Cash Flow list', (role) => {
+  it.each([Role.CASHIER, Role.ADMIN])('%s: counts collected cash to receive and opens the same filtered Cash Collections list', (role) => {
     auth.user.roles = [role];
     const html = renderDashboard();
     const card = cashCard(html);
@@ -155,10 +155,10 @@ describe('Admin Discrepancies to Review card', () => {
   function discrepancyCard(html: string) {
     return html.split('<a ').slice(1)
       .map((chunk) => chunk.slice(0, chunk.indexOf('</a>')))
-      .find((card) => card.includes('href="/cash?discrepancy=unresolved"'));
+      .find((card) => card.includes('href="/payments?tab=cash-collections&amp;discrepancy=unresolved"'));
   }
 
-  it('counts unresolved discrepancies and opens the same Unresolved list in Cash Flow', () => {
+  it('counts unresolved discrepancies and opens the same Unresolved list in Cash Collections', () => {
     auth.user.roles = [Role.ADMIN];
     const card = discrepancyCard(renderDashboard());
     expect(card).toContain('Discrepancies to Review');

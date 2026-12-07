@@ -33,6 +33,7 @@ import { useTodaySchedule } from '@/hooks/useAppointments';
 import { useNow } from '@/hooks/useNow';
 import { useAuthStore } from '@/stores/auth.store';
 import { ProjectStatus, Role } from '@/lib/constants';
+import { cashCollectionsPath } from '@/lib/onsite-cash';
 import type { Project } from '@/lib/types';
 import { WorkspacePageHeader } from '@/components/workspace/WorkspacePageHeader';
 import { StatusBadge } from '@/components/shared/StatusBadge';
@@ -178,7 +179,6 @@ function roleCanOpenDashboardPath(role: Role, path: string) {
     { prefix: '/projects', roles: [Role.CUSTOMER, Role.SALES_STAFF, Role.ENGINEER, Role.FABRICATION_STAFF, Role.ADMIN] },
     { prefix: '/appointments', roles: [Role.CUSTOMER, Role.APPOINTMENT_AGENT, Role.SALES_STAFF, Role.ADMIN] },
     { prefix: '/payments', roles: [Role.CUSTOMER, Role.CASHIER, Role.SALES_STAFF, Role.ADMIN] },
-    { prefix: '/cash', roles: [Role.SALES_STAFF, Role.CASHIER, Role.ADMIN] },
     { prefix: '/visit-reports', roles: [Role.SALES_STAFF, Role.ENGINEER, Role.ADMIN] },
     { prefix: '/reports', roles: [Role.CASHIER, Role.ADMIN] },
     { prefix: '/users', roles: [Role.ADMIN] },
@@ -189,9 +189,10 @@ function roleCanOpenDashboardPath(role: Role, path: string) {
   return !rule || rule.roles.includes(role);
 }
 
-const CASH_TO_RECEIVE_PATH = '/cash?status=collected';
+// Payments → Cash Collections (was Cash Flow until 2026-12-07).
+const CASH_TO_RECEIVE_PATH = cashCollectionsPath('status=collected');
 const PENDING_REPORTS_PATH = '/visit-reports/pending';
-const DISCREPANCY_REVIEW_PATH = '/cash?discrepancy=unresolved';
+const DISCREPANCY_REVIEW_PATH = cashCollectionsPath('discrepancy=unresolved');
 
 function getRoleKpis(
   role: Role,
@@ -220,8 +221,8 @@ function getRoleKpis(
     color: 'text-[#2b3138] silver-sheen',
     badgeTone: 'progress',
   };
-  // Cash collected on site and not yet received by the cashier: same records and total as Cash Flow's
-  // "To Receive" filter (2026-11-29). Unpaid cash ocular fees are listed separately in Cash Flow.
+  // Cash collected on site and not yet received by the cashier: same records and total as Cash
+  // Collections' "To Receive" filter (2026-11-29). Unpaid cash ocular fees are not counted here.
   const cashToReceive: KpiItem = {
     label: 'Cash to Receive',
     value: d?.cashToReceive ?? 0,
@@ -265,7 +266,7 @@ function getRoleKpis(
       ];
     case Role.CASHIER:
       return [
-        { label: 'Pending Payments', value: d?.unpaidProjects ?? 0, icon: CreditCard, description: 'Projects with unpaid balances', detail: 'Projects with payment plans that still have an unpaid balance, including partially paid projects and payments awaiting verification. Each project is counted once.', path: '/payments?stage=billing', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
+        { label: 'Pending Payments', value: d?.unpaidProjects ?? 0, icon: CreditCard, description: 'Projects with unpaid balances', detail: 'Projects with payment plans that still have an unpaid balance, including partially paid projects and payments awaiting verification. Each project is counted once.', path: '/payments?stage=fabrication', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         { label: 'Monthly Revenue', value: formatCurrencyDashboard(d?.revenueThisMonth ?? 0), icon: Coins, description: 'Collected this month', detail: 'Total verified revenue collected during the current month.', path: '/reports', trend: 'up', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'success' },
         { label: 'Awaiting Verification', value: d?.pendingPayments ?? 0, icon: CreditCard, description: 'Records to review', detail: 'Received payment records that still need cashier review before they can be marked paid.', path: '/payments?tab=cashier-queue', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         cashToReceive,
@@ -287,8 +288,8 @@ function getRoleKpis(
         { label: 'In Fabrication', value: d?.fabricationInProgress ?? 0, icon: Hammer, description: 'Being built', detail: 'Projects currently active in the workshop.', path: '/projects?stage=fabrication', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'fabrication' },
         { label: 'Pending Requests', value: d?.pendingAppointments ?? 0, icon: Clock, description: 'Appointment requests', detail: 'Customer appointment requests still waiting for scheduling action.', path: '/appointments', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'pending' },
         cashToReceive,
-        // Same records and total as Cash Flow's Unresolved discrepancies (2026-11-29).
-        { label: 'Discrepancies to Review', value: d?.discrepanciesToReview ?? 0, icon: AlertTriangle, description: 'Cash differences', detail: 'Cash turnovers where the cashier received a different amount than collected. Resolve each one in Cash Flow.', path: DISCREPANCY_REVIEW_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
+        // Same records and total as Cash Collections' Unresolved discrepancies (2026-11-29).
+        { label: 'Discrepancies to Review', value: d?.discrepanciesToReview ?? 0, icon: AlertTriangle, description: 'Cash differences', detail: 'Cash turnovers where the cashier received a different amount than collected. Resolve each one in Payments → Cash Collections.', path: DISCREPANCY_REVIEW_PATH, color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'attention' },
         { label: 'Team Members', value: d?.totalUsers ?? 0, icon: Users, description: 'Active accounts', detail: 'User accounts currently active in the system.', path: '/users', color: 'text-[#1d1d1f] bg-[#f0f0f5]', badgeTone: 'neutral' },
       ];
     default:
@@ -317,7 +318,7 @@ function getRoleActions(role: Role): QuickAction[] {
       actions.push(
         { label: 'Calendar', path: '/appointments', icon: CalendarDays, description: 'View appointments', color: 'from-[#1d1d1f] to-[#2d2d2f]' },
         { label: 'Visit Reports', path: '/visit-reports', icon: FileText, description: 'Site inspections', color: 'from-[#3a3a3e] to-[#2a2a2e]' },
-        { label: 'Cash Flow', path: '/cash', icon: Banknote, description: 'Pending cash payments', color: 'from-[#4a4a4e] to-[#3a3a3e]' },
+        { label: 'Cash Collections', path: cashCollectionsPath(), icon: Banknote, description: 'Cash to hand over', color: 'from-[#4a4a4e] to-[#3a3a3e]' },
         { label: 'Projects', path: '/projects', icon: FolderOpen, description: 'View projects', color: 'from-[#5a5a5e] to-[#4a4a4e]' },
       );
       break;
