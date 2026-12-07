@@ -13,7 +13,7 @@ import { CashAmountWarning } from '@/components/shared/CashAmountWarning';
 import { api } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { CollectionToolbar } from '@/components/shared/CollectionToolbar';
+import { CollectionToolbar, FilterChipGroup } from '@/components/shared/CollectionToolbar';
 import { DesignFeePanel, DesignFeeQueue } from '@/components/shared/DesignFeePanel';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -57,6 +57,7 @@ import { usePendingOcularFees, useUnpaidOcularFees } from '@/hooks/useAppointmen
 import { isInitialPaymentVerified, resolvePaymentWorkflowStatus, resolveProjectWorkflowStatus, type WorkflowStatus } from '@/lib/workflow-status';
 import { isProjectListingStage, PROJECT_STAGE_LABELS } from '@/lib/project-stage-filter';
 import { PAYMENT_STAGE_FILTERS, paymentStageFilterFromUrl, paymentStageFilterOf } from '@/lib/payment-stage-filters';
+import { PAYMENT_STATUS_FILTERS, PAYMENT_STATUS_FILTER_LABELS, paymentStatusFilterOf } from '@/lib/payment-status-filters';
 import type { Project, ProjectPaymentDue } from '@/lib/types';
 import { getProjectDisplaySiteAddress } from '@/lib/project-display';
 import { summarizeProjectPaymentPlans } from '@/lib/project-payment-summary';
@@ -178,6 +179,12 @@ const getPaymentPlanTargets = (project: PaymentListProject) => {
   return [];
 };
 
+/** A row's Payment Status badge; the Payment Status chips filter on the same badge (2026-12-07). */
+const getPaymentBadge = (project: PaymentListProject, paymentStatus: PaymentListStatus, paymentDetail?: WorkflowStatus) =>
+  paymentDetail
+    ? { status: paymentDetail.key, label: paymentDetail.label }
+    : getPaymentDueBadge(project) ?? PAYMENT_STATUS_BADGES[paymentStatus];
+
 function PaymentProjectRow({
   project,
   paymentStatus,
@@ -191,9 +198,7 @@ function PaymentProjectRow({
   initialPaymentVerified?: boolean;
   onSelect: (projectId: string) => void;
 }) {
-  const paymentBadge = paymentDetail
-    ? { status: paymentDetail.key, label: paymentDetail.label }
-    : getPaymentDueBadge(project) ?? PAYMENT_STATUS_BADGES[paymentStatus];
+  const paymentBadge = getPaymentBadge(project, paymentStatus, paymentDetail);
   const projectWorkflow = resolveProjectWorkflowStatus({ project: project as unknown as Project, initialPaymentVerified });
   const projectStageBadge = { status: projectWorkflow.key, label: projectWorkflow.label };
   const siteAddress = getProjectDisplaySiteAddress(project);
@@ -290,6 +295,8 @@ export function PaymentsPage() {
     if (stage) return stage;
     return searchParams.get('filter') === 'due' ? 'due' : 'all';
   });
+  // Second chip row (staff): the row's Payment Status badge, together with the stage chip (2026-12-07).
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('payments');
 
 
@@ -527,6 +534,12 @@ export function PaymentsPage() {
     } else if (projectStageFilter !== 'all') {
       items = items.filter((p) => getEffectiveProjectStageStatus(p) === projectStageFilter);
     }
+    if (!isCustomer && paymentStatusFilter !== 'all') {
+      items = items.filter((p) => {
+        const entry = paymentStatusByProject.get(String(p._id));
+        return paymentStatusFilterOf(getPaymentBadge(p as PaymentListProject, entry?.bucket || 'not_billed', entry?.detail).status) === paymentStatusFilter;
+      });
+    }
     if (projectSearch.trim()) {
       const q = projectSearch.toLowerCase();
       items = items.filter((p) =>
@@ -537,7 +550,8 @@ export function PaymentsPage() {
       );
     }
     return items;
-  }, [basePaymentProjects, projectStageFilter, paymentStatusByProject, projectSearch]);
+  }, [basePaymentProjects, projectStageFilter, paymentStatusFilter, isCustomer, paymentStatusByProject, projectSearch]);
+  const filtersActive = projectStageFilter !== 'all' || (!isCustomer && paymentStatusFilter !== 'all');
 
 
 
@@ -646,7 +660,9 @@ export function PaymentsPage() {
             <div className="px-4 pb-3 pt-4 sm:px-6">
               <CollectionToolbar
                 title="Find a payment-ready project"
-                description="Search by project details, then filter by project stage."
+                description={isCustomer
+                  ? 'Search by project details, then filter by project stage.'
+                  : 'Search by project details, then filter by project stage and payment status.'}
                 searchPlaceholder="Search projects"
                 searchValue={projectSearch}
                 onSearchChange={setProjectSearch}
@@ -662,6 +678,17 @@ export function PaymentsPage() {
                 activeFilter={projectStageFilter}
                 onFilterChange={setProjectStageFilter}
                 filterGroupLabel="Project stage filters"
+                footer={isCustomer ? undefined : (
+                  <FilterChipGroup
+                    filters={[
+                      { value: 'all', label: 'All Payment Statuses' },
+                      ...PAYMENT_STATUS_FILTERS.map((status) => ({ value: status, label: PAYMENT_STATUS_FILTER_LABELS[status] })),
+                    ]}
+                    activeFilter={paymentStatusFilter}
+                    onFilterChange={setPaymentStatusFilter}
+                    label="Payment status filters"
+                  />
+                )}
               />
             </div>
 
@@ -737,9 +764,9 @@ export function PaymentsPage() {
                 <div className="p-4">
                   <EmptyState
                     icon={<CreditCard className="h-6 w-6" />}
-                    title={projectSearch || projectStageFilter !== 'all' ? 'No matching projects' : 'No projects found'}
-                    description={projectSearch || projectStageFilter !== 'all'
-                      ? 'Try adjusting the search terms or project stage filter.'
+                    title={projectSearch || filtersActive ? 'No matching projects' : 'No projects found'}
+                    description={projectSearch || filtersActive
+                      ? (isCustomer ? 'Try adjusting the search terms or project stage filter.' : 'Try adjusting the search terms or filters.')
                       : 'Projects with payment plans will appear here once payment-ready work is created.'}
                     className="border-0 bg-transparent py-10 shadow-none"
                   />
