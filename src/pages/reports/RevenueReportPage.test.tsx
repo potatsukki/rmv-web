@@ -102,7 +102,11 @@ describe('RevenueReportPage', () => {
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-11-28', dateTo: '2026-12-04', groupBy: 'day' }, false);
 
     const trigger = (id: string) => html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>[\\s\\S]*?</button>`))?.[0] ?? '';
-    expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Period<\/label>/);
+    // 2026-12-07 night: the label is "Report Interval" (was "Period"); the intervals are groupings, not exact lengths.
+    expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Report Interval<\/label>/);
+    expect(html).toContain('Choose a Report Interval, then click Generate Report.');
+    expect(html).toContain('Choose a Report Interval (11/28/2026 - 12/04/2026) and click');
+    expect(html).not.toMatch(/>Period<|Choose a Period/);
     expect(trigger('revenue-range')).toContain('role="combobox"');
     expect(trigger('revenue-range').replace(/<[^>]+>/g, '')).toBe('Daily');
     // 2026-12-07 (QA: "alisin na yung group by"): the Period sets the grouping; no Group By dropdown.
