@@ -56,7 +56,7 @@ import {
 import { usePendingOcularFees, useUnpaidOcularFees } from '@/hooks/useAppointments';
 import { isInitialPaymentVerified, resolvePaymentWorkflowStatus, resolveProjectWorkflowStatus, type WorkflowStatus } from '@/lib/workflow-status';
 import { isProjectListingStage, PROJECT_STAGE_LABELS } from '@/lib/project-stage-filter';
-import { PAYMENT_STAGE_FILTERS, paymentStageFilterOf } from '@/lib/payment-stage-filters';
+import { PAYMENT_STAGE_FILTERS, paymentStageFilterFromUrl, paymentStageFilterOf } from '@/lib/payment-stage-filters';
 import type { Project, ProjectPaymentDue } from '@/lib/types';
 import { getProjectDisplaySiteAddress } from '@/lib/project-display';
 import { summarizeProjectPaymentPlans } from '@/lib/project-payment-summary';
@@ -76,7 +76,7 @@ const formatCurrency = (v: number) =>
 const PAYMENT_READY_PROJECT_STATUSES = new Set(['payment_pending', 'fabrication', 'completed']);
 const PAYMENT_READY_ITEM_STATUSES = new Set(['payment_pending', 'fabrication', 'completed']);
 
-// Same stages as the Projects page filters, so "Billing" means the same thing on both pages.
+// Same stages as the Projects page filters; the Payments chips group them (Billing is under Fabrication).
 const getProjectStageStatus = (project: { status: string; items?: { status: string }[] }) =>
   resolveProjectWorkflowStatus({ project: project as unknown as Project }).stage;
 
@@ -147,10 +147,8 @@ const PAYMENT_STATUS_BADGES: Record<PaymentListStatus, { status: string; label: 
 const formatStatusLabel = (status: string) =>
   status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 
-const formatProjectStageFilterLabel = (status: string) => {
-  if (status === 'paid') return 'Fully Paid';
-  return isProjectListingStage(status) ? PROJECT_STAGE_LABELS[status] : formatStatusLabel(status);
-};
+const formatProjectStageFilterLabel = (status: string) =>
+  isProjectListingStage(status) ? PROJECT_STAGE_LABELS[status] : formatStatusLabel(status);
 
 const derivePaymentListStatus = (plans: any[]): PaymentListStatus => {
   if (!plans.some((plan) => plan.stages?.length)) return 'not_billed';
@@ -285,9 +283,11 @@ export function PaymentsPage() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [selectedProjectItemId, setSelectedProjectItemId] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
-  // Cashier Pending Payments opens Billing; keep legacy Needs Payment links working.
-  const [projectStageFilter, setProjectStageFilter] = useState(() => {
-    if (searchParams.get('stage') === 'billing') return 'billing';
+  // Cashier Pending Payments opens Fabrication (?stage=fabrication; the older ?stage=billing too);
+  // keep legacy Needs Payment links working.
+  const [projectStageFilter, setProjectStageFilter] = useState<string>(() => {
+    const stage = paymentStageFilterFromUrl(searchParams.get('stage'));
+    if (stage) return stage;
     return searchParams.get('filter') === 'due' ? 'due' : 'all';
   });
   const [activeTab, setActiveTab] = useState('payments');
@@ -653,7 +653,7 @@ export function PaymentsPage() {
                 filters={[
                   { value: 'all', label: 'All Project Stages' },
                   ...(isCustomer ? [{ value: 'due', label: 'Needs Payment' }] : []),
-                  // Fixed chips, Completed last (2026-12-05): they no longer come and go with the loaded data.
+                  // Fixed chips (2026-12-05), only the stages that need a payment (2026-12-07).
                   ...PAYMENT_STAGE_FILTERS.map((status) => ({
                     value: status,
                     label: formatProjectStageFilterLabel(status),
