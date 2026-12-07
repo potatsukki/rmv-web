@@ -318,7 +318,7 @@ function ProjectsList() {
         />
       ) : (
         <>
-          {/* â”€â”€ Desktop table (md+) â”€â”€ */}
+          {/* ── Desktop table (md+) ── */}
           <div className="metal-panel hidden overflow-hidden rounded-[1.5rem] md:block">
             <Table>
               <TableHeader>
@@ -382,7 +382,7 @@ function ProjectsList() {
                         <StatusBadge status={displayStatus} label={displayLabel} className="text-[11px] uppercase" />
                       </TableCell>
 
-                      {/* Customer â€” lg+ staff only */}
+                      {/* Customer — lg+ staff only */}
                       {isStaff && (
                         <TableCell className="py-5 hidden lg:table-cell">
                           {customer ? (
@@ -442,7 +442,7 @@ function ProjectsList() {
             </div>
           </div>
 
-          {/* â”€â”€ Mobile cards (< md) â”€â”€ */}
+          {/* ── Mobile cards (< md) ── */}
           <div className="md:hidden space-y-2">
             {sections.map((section) => (
               <div key={section.key} className="space-y-2">
