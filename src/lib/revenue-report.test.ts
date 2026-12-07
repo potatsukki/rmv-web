@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY, REVENUE_PERIOD_GROUP_BY,
-  REVENUE_RANGES, isRevenueGroupByAllowed, isRevenueHourlyChart, revenueHourlyPoints, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_GROUP_BY,
+  REVENUE_RANGES, isRevenueHourlyChart, revenueHourlyPoints, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
   paymentCount, revenueAxisFormatter, revenueChartEnd, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
   type RevenueReportData, type RevenueReportGroup,
@@ -39,22 +39,11 @@ describe('date range', () => {
     expect(defaultRevenueReportParams(today)).toEqual({ dateFrom: today, dateTo: today, groupBy: 'day' });
   });
 
-  // 2026-12-07 (user spec): Daily by day (graph per hour), Weekly by day, Monthly by week, Yearly by month; Custom keeps all four.
-  it('fixes the grouping of each Period and leaves Custom all four Group By options', () => {
-    expect(REVENUE_RANGES.map((range) => REVENUE_PERIOD_ALLOWED_GROUP_BY[range])).toEqual([
-      ['day'],
-      ['day'],
-      ['week'],
-      ['month'],
-      ['day', 'week', 'month', 'year'],
+  // 2026-12-07 (user spec): Daily by day (graph per hour), Weekly by day, Monthly by week, Yearly by month, Custom by day.
+  it('fixes the grouping of every Period, Custom included (no Group By to choose)', () => {
+    expect(REVENUE_RANGES.map((range) => [range, REVENUE_PERIOD_GROUP_BY[range]])).toEqual([
+      ['day', 'day'], ['week', 'day'], ['month', 'week'], ['year', 'month'], ['custom', 'day'],
     ]);
-    expect(isRevenueGroupByAllowed('day', 'week')).toBe(false);
-    expect(isRevenueGroupByAllowed('week', 'week')).toBe(false);
-    expect(isRevenueGroupByAllowed('month', 'day')).toBe(false);
-    expect(isRevenueGroupByAllowed('year', 'year')).toBe(false);
-    expect(isRevenueGroupByAllowed('year', 'month')).toBe(true);
-    expect(isRevenueGroupByAllowed('custom', 'year')).toBe(true);
-    for (const period of REVENUE_GROUP_BY) expect(isRevenueGroupByAllowed(period, REVENUE_PERIOD_GROUP_BY[period])).toBe(true);
   });
 
   // 2026-12-07 (user spec "Daily = revenue per hour"): a one-day report's graph shows its 24 Manila hours.

@@ -95,8 +95,8 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  // QA Issue #2 (2026-12-07): Period + Group By + Generate Report; nothing on screen until Generate Report.
-  it('opens with Period Daily (today), no Group By (Custom only), Generate Report, no report and Export PDF disabled', () => {
+  // QA Issue #2 (2026-12-07): Period + Generate Report; nothing on screen until Generate Report.
+  it('opens with Period Daily (today), no Group By, Generate Report, no report and Export PDF disabled', () => {
     // Even a cached report for this selection stays hidden until Generate Report.
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'day' }, false);
@@ -105,7 +105,7 @@ describe('RevenueReportPage', () => {
     expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Period<\/label>/);
     expect(trigger('revenue-range')).toContain('role="combobox"');
     expect(trigger('revenue-range').replace(/<[^>]+>/g, '')).toBe('Daily');
-    // 2026-12-07 (QA: "alisin na yung group by"): the Period sets the grouping; only Custom has a Group By.
+    // 2026-12-07 (QA: "alisin na yung group by"): the Period sets the grouping; no Group By dropdown.
     expect(html).not.toContain('revenue-group-by');
     expect(html).not.toContain('Group By (Graph)');
     expect(html).toContain('Generate Report');
@@ -125,7 +125,7 @@ describe('RevenueReportPage', () => {
     expect(html).not.toContain('Preview PDF');
   });
 
-  it('Period sets the dates and a starting Group By; Custom keeps the selection (2026-12-07)', () => {
+  it('Period sets the dates and the grouping; Custom keeps the dates, by day (2026-12-07)', () => {
     expect(REVENUE_RANGES.map((range) => REVENUE_RANGE_LABELS[range])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly', 'Custom']);
     const today = '2026-12-07';
     const selected = { dateFrom: '2026-11-01', dateTo: '2026-11-30', groupBy: 'week' as const };
@@ -136,7 +136,10 @@ describe('RevenueReportPage', () => {
       { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
     ]);
     for (const range of REVENUE_GROUP_BY) expect(revenueRangeParams(range, selected, today)).toMatchObject(revenueDefaultRange(range, today));
-    expect(revenueRangeParams('custom', selected, today)).toEqual(selected);
+    // Custom after Monthly (week) or Yearly (month) goes back to by day.
+    for (const groupBy of REVENUE_GROUP_BY) {
+      expect(revenueRangeParams('custom', { ...selected, groupBy }, today)).toEqual({ ...selected, groupBy: 'day' });
+    }
     expect(sameRevenueParams(selected, { ...selected })).toBe(true);
     expect(sameRevenueParams(selected, { ...selected, groupBy: 'day' })).toBe(false);
   });
