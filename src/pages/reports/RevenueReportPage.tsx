@@ -559,7 +559,7 @@ export function RevenueReportPage() {
               </Select>
             </div>
             <div className="min-w-0 space-y-1.5 sm:w-44">
-              <Label htmlFor="revenue-group-by" className="block">Group By</Label>
+              <Label htmlFor="revenue-group-by" className="block">Group By (Graph)</Label>
               <Select value={draft.groupBy} onValueChange={(value) => setGroupBy(value as RevenueGroupBy)}>
                 <SelectTrigger id="revenue-group-by" className={selectClass}>
                   <SelectValue>{REVENUE_GROUP_BY_LABELS[draft.groupBy]}</SelectValue>
