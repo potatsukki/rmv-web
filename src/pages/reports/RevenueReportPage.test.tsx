@@ -130,7 +130,7 @@ describe('RevenueReportPage', () => {
     const selected = { dateFrom: '2026-11-01', dateTo: '2026-11-30', groupBy: 'week' as const };
     expect(REVENUE_GROUP_BY.map((range) => revenueRangeParams(range, selected, today))).toEqual([
       { dateFrom: '2026-12-07', dateTo: today, groupBy: 'day' },
-      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' },
+      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'week' },
       { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' },
       { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
     ]);

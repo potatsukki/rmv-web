@@ -174,10 +174,10 @@ export function revenueDefaultRange(period: RevenueGroupBy, today: string): { da
 }
 
 /**
- * The Group By a Period starts with (2026-12-07); the user may change it. Daily, Weekly and Monthly by day,
- * Yearly by month. (Daily by hour is not offered: the report groups by day at the finest.)
+ * The Group By a Period starts with (2026-12-07): Daily and Monthly by day, Weekly by week (QA Issue #1,
+ * Errol 12/7), Yearly by month. (Daily by hour is not offered: the report groups by day at the finest.)
  */
-export const REVENUE_PERIOD_GROUP_BY: Record<RevenueGroupBy, RevenueGroupBy> = { day: 'day', week: 'day', month: 'day', year: 'month' };
+export const REVENUE_PERIOD_GROUP_BY: Record<RevenueGroupBy, RevenueGroupBy> = { day: 'day', week: 'week', month: 'day', year: 'month' };
 
 /** The page's first selection: Period Daily (today), by day. No report until Generate Report. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
@@ -188,6 +188,21 @@ export function defaultRevenueReportParams(today: string): RevenueReportParams {
 export const REVENUE_RANGES = [...REVENUE_GROUP_BY, 'custom'] as const;
 export type RevenueRange = (typeof REVENUE_RANGES)[number];
 export const REVENUE_RANGE_LABELS: Record<RevenueRange, string> = { ...REVENUE_GROUP_BY_BUTTON_LABELS, custom: 'Custom' };
+
+/**
+ * The Group By options each Period offers (QA Issue #1, Errol 12/7/2026); the others are not listed:
+ * Daily = Day only, Weekly = Week only, Monthly = Day, Week or Month, Yearly and Custom = all four.
+ */
+export const REVENUE_PERIOD_ALLOWED_GROUP_BY: Record<RevenueRange, readonly RevenueGroupBy[]> = {
+  day: ['day'],
+  week: ['week'],
+  month: ['day', 'week', 'month'],
+  year: REVENUE_GROUP_BY,
+  custom: REVENUE_GROUP_BY,
+};
+
+export const isRevenueGroupByAllowed = (range: RevenueRange, groupBy: RevenueGroupBy) =>
+  REVENUE_PERIOD_ALLOWED_GROUP_BY[range].includes(groupBy);
 
 /**
  * The selection after a Period pick: Daily/Weekly/Monthly/Yearly = its dates and its starting Group By;
