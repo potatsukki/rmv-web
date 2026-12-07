@@ -483,9 +483,11 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
 /**
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
- * The Period sets the dates, ending today (Manila) (user spec, 2026-12-07): Daily = today and the 6 days before it, Weekly =
- * this week and the 3 before it, Monthly = this month and the 11 before it, Yearly = this year and the 4 before it, Custom =
- * From/To by day (one day = hourly graph). No Period has a Group By dropdown (2026-12-07). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
+ * The Report Interval (labelled "Period" until 2026-12-07 night) sets the dates, ending today (Manila) (user spec, 2026-12-07):
+ * Daily = today and the 6 days before it, Weekly = this week and the 3 before it, Monthly = this month and the 11 before it,
+ * Yearly = this year and the 4 before it, Custom = From/To by day (one day = hourly graph). The interval is the grouping, not
+ * the exact length of the range (the newest week/month/year is "To Date"). No interval has a Group By dropdown (2026-12-07).
+ * Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
 export function RevenueReportPage() {
@@ -542,7 +544,7 @@ export function RevenueReportPage() {
             <FileChartColumn className="h-6 w-6" /> Revenue Report
           </h1>
           <p className="mt-1 text-sm text-[#616a74] dark:text-slate-400">
-            Choose a Period, then click Generate Report.
+            Choose a Report Interval, then click Generate Report.
           </p>
         </div>
         <Button variant="gold" className="rounded-lg" onClick={handleExportPdf} disabled={previewing || !showsApplied}>
@@ -553,10 +555,10 @@ export function RevenueReportPage() {
 
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
-          {/* Period sets the dates and the grouping; Custom shows From/To (2026-12-07). */}
+          {/* Report Interval sets the dates and the grouping; Custom shows From/To (2026-12-07). */}
           <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
             <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1 sm:w-44">
-              <Label htmlFor="revenue-range" className="block">Period</Label>
+              <Label htmlFor="revenue-range" className="block">Report Interval</Label>
               <Select value={range} onValueChange={(value) => pickRange(value as RevenueRange)}>
                 <SelectTrigger id="revenue-range" className={selectClass}>
                   <SelectValue>{REVENUE_RANGE_LABELS[range]}</SelectValue>
@@ -612,7 +614,7 @@ export function RevenueReportPage() {
         <div id="revenue-no-report" className="rounded-2xl border border-dashed border-[color:var(--color-border)] px-4 py-8 text-center">
           <p className="text-sm font-medium text-[#171b21] dark:text-slate-100">No report yet.</p>
           <p className={cn('mt-1 text-sm', mutedText)}>
-            Choose a Period ({selectedRange}) and click <span className="font-semibold text-[#9a6b00] dark:text-[#ffd36b]">Generate Report</span>.
+            Choose a Report Interval ({selectedRange}) and click <span className="font-semibold text-[#9a6b00] dark:text-[#ffd36b]">Generate Report</span>.
           </p>
         </div>
       ) : isError && !report ? (
