@@ -32,12 +32,19 @@ function formatWhen(value?: string) {
   return Number.isNaN(date.getTime()) ? '' : format(date, 'MMM d, yyyy · h:mm a');
 }
 
+/** Date and time that break onto two lines only at the "·", never inside the date or time. */
+function When({ value }: { value?: string }) {
+  const [day, time] = formatWhen(value).split(' · ');
+  if (!day) return null;
+  return <><span className="whitespace-nowrap">{day}</span> · <span className="whitespace-nowrap">{time}</span></>;
+}
+
 function RecordLink({ row }: { row: Transaction }) {
   if (row.projectId) {
-    return <Link to={`/projects/${row.projectId}`} className="font-mono text-xs underline underline-offset-4">{row.projectNumber || 'Project'}</Link>;
+    return <Link to={`/projects/${row.projectId}`} className="whitespace-nowrap font-mono text-xs underline underline-offset-4">{row.projectNumber || 'Project'}</Link>;
   }
   if (row.appointmentId) {
-    return <Link to={`/appointments/${row.appointmentId}`} className="font-mono text-xs underline underline-offset-4">{row.appointmentNumber || 'Appointment'}</Link>;
+    return <Link to={`/appointments/${row.appointmentId}`} className="whitespace-nowrap font-mono text-xs underline underline-offset-4">{row.appointmentNumber || 'Appointment'}</Link>;
   }
   return <span className="text-xs text-slate-500">—</span>;
 }
@@ -148,7 +155,7 @@ export function TransactionHistoryPage() {
       )}
 
       <Card className="rounded-2xl">
-        <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-6 lg:items-end">
+        <CardContent className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-6 xl:items-end">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="transaction-search">Search</Label>
             <div className="relative">
@@ -187,7 +194,7 @@ export function TransactionHistoryPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-1 lg:grid-cols-1">
+          <div className="grid grid-cols-2 gap-2 sm:col-span-2 xl:col-span-1 xl:grid-cols-1">
             <div className="space-y-1.5">
               <Label htmlFor="transaction-date-from">From</Label>
               <Input id="transaction-date-from" type="date" value={dateFrom} max={dateTo || undefined}
@@ -200,7 +207,7 @@ export function TransactionHistoryPage() {
             </div>
           </div>
           {hasFilters && (
-            <div className="sm:col-span-2 lg:col-span-6">
+            <div className="sm:col-span-2 xl:col-span-6">
               <Button variant="ghost" size="sm" onClick={() => changeFilter(() => {
                 setSearchInput(''); setSearch(''); setDateFrom(''); setDateTo(''); setType(ALL); setMethod(ALL); setStatus(ALL);
               })}>
@@ -212,7 +219,8 @@ export function TransactionHistoryPage() {
       </Card>
 
       <Card className="overflow-hidden rounded-2xl">
-        <CardContent className="p-0">
+        {/* The table needs about 56rem; narrower panels (tablet, laptop with sidebar) get cards so nothing is cut off. */}
+        <CardContent className="@container p-0">
           {isLoading ? (
             <div className="space-y-2 p-4">
               {[0, 1, 2, 3, 4].map((key) => <Skeleton key={key} className="h-10 w-full" />)}
@@ -221,77 +229,98 @@ export function TransactionHistoryPage() {
             <p className="p-6 text-sm text-slate-500 dark:text-slate-400">No transactions match these filters.</p>
           ) : (
             <>
-              {/* Mobile: cards */}
-              <div className={cn('divide-y divide-[color:var(--color-border)] md:hidden', isFetching && 'opacity-60')}>
+              {/* Narrow panel: cards */}
+              <div className={cn('divide-y divide-[color:var(--color-border)] @4xl:hidden', isFetching && 'opacity-60')}>
                 {items.map((row) => (
                   <div key={row._id} className="space-y-1.5 p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold">{row.customerName}</p>
-                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">{row.description}</p>
+                        <p className="break-words text-sm font-semibold">{row.customerName}</p>
+                        <p className="break-words text-xs text-slate-500 dark:text-slate-400">
+                          <span className="font-medium text-[var(--color-card-foreground)]">{TRANSACTION_TYPE_LABELS[row.type]}</span> · {row.description}
+                        </p>
                       </div>
                       <StatusBadge status={row.status} label={STATUS_LABELS[row.status]} />
                     </div>
+                    {row.status === 'rejected' && row.rejectionReason && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">{row.rejectionReason}</p>
+                    )}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                       <span className="text-sm font-bold text-[var(--color-card-foreground)]">{money(row.amount)}</span>
                       <span>{formatTransactionMethod(row.method)}</span>
-                      <span>{formatWhen(row.date)}</span>
+                      <span><When value={row.date} /></span>
                     </div>
+                    {row.referenceNumber && <p className="break-all font-mono text-[11px] text-slate-500 dark:text-slate-400">Ref: {row.referenceNumber}</p>}
                     <div className="flex flex-wrap items-center gap-3">
                       <RecordLink row={row} />
                       {row.receiptNumber && <span className="font-mono text-xs">{row.receiptNumber}</span>}
                       <ReceiptButton row={row} />
                     </div>
+                    {row.handledBy && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Handled by <span className="text-[var(--color-card-foreground)]">{row.handledBy}</span>
+                        {row.handledAt && <> · <When value={row.handledAt} /></>}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
 
-              {/* Desktop: table */}
-              <div className="hidden overflow-x-auto md:block">
+              {/* Wide panel: table. Related fields share a column so all of it fits without a sideways scroll. */}
+              <div className="hidden @4xl:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="whitespace-nowrap">Date</TableHead>
-                      <TableHead>Receipt No.</TableHead>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Project / Appointment</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead className="whitespace-nowrap">Receipt No.</TableHead>
+                      <TableHead className="h-auto py-2">
+                        Customer
+                        <span className="block whitespace-nowrap text-[11px] font-normal">Project / Appointment</span>
+                      </TableHead>
                       <TableHead>Transaction</TableHead>
-                      <TableHead>Method</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead className="h-auto py-2 text-right">
+                        Amount
+                        <span className="block text-[11px] font-normal">Method</span>
+                      </TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Handled By</TableHead>
-                      <TableHead>Receipt</TableHead>
+                      <TableHead className="whitespace-nowrap">Handled By</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody className={cn(isFetching && 'opacity-60')}>
                     {items.map((row) => (
                       <TableRow key={row._id}>
-                        <TableCell className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{formatWhen(row.date)}</TableCell>
-                        <TableCell className="whitespace-nowrap font-mono text-xs">{row.receiptNumber || '—'}</TableCell>
-                        <TableCell className="text-sm">{row.customerName}</TableCell>
-                        <TableCell><RecordLink row={row} /></TableCell>
-                        <TableCell className="max-w-[260px]">
+                        <TableCell className="text-xs text-slate-500 dark:text-slate-400"><When value={row.date} /></TableCell>
+                        <TableCell>
+                          <p className="whitespace-nowrap font-mono text-xs">{row.receiptNumber || '—'}</p>
+                          {row.hasReceipt && <div className="mt-1.5"><ReceiptButton row={row} /></div>}
+                        </TableCell>
+                        <TableCell>
+                          <p className="break-words text-sm">{row.customerName}</p>
+                          <div className="mt-0.5"><RecordLink row={row} /></div>
+                        </TableCell>
+                        <TableCell className="min-w-[11rem]">
                           <p className="text-sm font-medium">{TRANSACTION_TYPE_LABELS[row.type]}</p>
-                          <p className="truncate text-xs text-slate-500 dark:text-slate-400" title={row.description}>{row.description}</p>
+                          <p className="break-words text-xs text-slate-500 dark:text-slate-400">{row.description}</p>
                           {row.referenceNumber && <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">Ref: {row.referenceNumber}</p>}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap text-sm">{formatTransactionMethod(row.method)}</TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-sm font-semibold">{money(row.amount)}</TableCell>
+                        <TableCell className="text-right">
+                          <p className="whitespace-nowrap text-sm font-semibold">{money(row.amount)}</p>
+                          <p className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{formatTransactionMethod(row.method)}</p>
+                        </TableCell>
                         <TableCell>
                           <StatusBadge status={row.status} label={STATUS_LABELS[row.status]} />
                           {row.status === 'rejected' && row.rejectionReason && (
-                            <p className="mt-1 max-w-[180px] text-[11px] text-red-600 dark:text-red-400">{row.rejectionReason}</p>
+                            <p className="mt-1 max-w-[10rem] text-[11px] text-red-600 dark:text-red-400">{row.rejectionReason}</p>
                           )}
                         </TableCell>
                         <TableCell className="text-xs">
                           {row.handledBy ? (
                             <>
                               <p className="text-sm">{row.handledBy}</p>
-                              <p className="text-slate-500 dark:text-slate-400">{formatWhen(row.handledAt)}</p>
+                              <p className="text-slate-500 dark:text-slate-400"><When value={row.handledAt} /></p>
                             </>
                           ) : '—'}
                         </TableCell>
-                        <TableCell><ReceiptButton row={row} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

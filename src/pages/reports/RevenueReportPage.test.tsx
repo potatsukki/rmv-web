@@ -105,7 +105,7 @@ describe('RevenueReportPage', () => {
     expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Period<\/label>/);
     expect(trigger('revenue-range')).toContain('role="combobox"');
     expect(trigger('revenue-range').replace(/<[^>]+>/g, '')).toBe('Daily');
-    expect(html).toMatch(/<label[^>]*for="revenue-group-by"[^>]*>Group By<\/label>/);
+    expect(html).toMatch(/<label[^>]*for="revenue-group-by"[^>]*>Group By \(Graph\)<\/label>/);
     expect(trigger('revenue-group-by').replace(/<[^>]+>/g, '')).toBe('Day');
     expect(html).toContain('Generate Report');
     expect(html).not.toContain('Quick Range');
