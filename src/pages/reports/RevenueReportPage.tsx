@@ -215,13 +215,13 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
 
   return (
     <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
-      <CardContent className="p-5 sm:p-6">
+      <CardContent className="p-4 sm:p-5">
         <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
         <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
           Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}, by {REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
         </p>
-        <div className={cn('mt-5 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
-          <ResponsiveContainer width="100%" height={300}>
+        <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
+          <ResponsiveContainer width="100%" height={260}>
             {points.length <= REVENUE_CHART_BAR_LIMIT ? (
               <BarChart data={points}>
                 {grid}
@@ -259,20 +259,20 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
 function SummaryCards({ report }: { report: RevenueReportData }) {
   const { totals } = report;
   return (
-    <div className="grid gap-3 md:grid-cols-3">
+    <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-1">
       <Card className="rounded-2xl">
-        <CardContent className="p-4">
+        <CardContent className="p-3">
           <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>Total revenue</p>
-          <p className="mt-1 text-2xl font-bold">{formatPeso(totals.revenue)}</p>
+          <p className="mt-0.5 text-xl font-bold">{formatPeso(totals.revenue)}</p>
           <p className={cn('mt-1 text-xs', mutedText)}>
             {paymentCount(totals.count)} · {formatReportRange(report.dateFrom, report.dateTo)}
           </p>
         </CardContent>
       </Card>
       <Card className="rounded-2xl">
-        <CardContent className="p-4">
+        <CardContent className="p-3">
           <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>By type</p>
-          <dl className="mt-2 space-y-1 text-sm">
+          <dl className="mt-1.5 space-y-0.5 text-sm">
             {REVENUE_AMOUNT_COLUMNS.map((column) => (
               <div key={column.type} className="flex items-center justify-between gap-3">
                 <dt className={mutedText}>{column.label}</dt>
@@ -283,12 +283,12 @@ function SummaryCards({ report }: { report: RevenueReportData }) {
         </CardContent>
       </Card>
       <Card className="rounded-2xl">
-        <CardContent className="p-4">
+        <CardContent className="p-3">
           <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>By method</p>
           {totals.byMethod.length === 0 ? (
-            <p className={cn('mt-2 text-sm', mutedText)}>—</p>
+            <p className={cn('mt-1.5 text-sm', mutedText)}>—</p>
           ) : (
-            <dl className="mt-2 space-y-1 text-sm">
+            <dl className="mt-1.5 space-y-0.5 text-sm">
               {totals.byMethod.map((entry) => (
                 <div key={entry.method} className="flex items-center justify-between gap-3">
                   <dt className={mutedText}>{formatTransactionMethod(entry.method)} <span className="text-xs">({entry.count})</span></dt>
@@ -625,11 +625,11 @@ export function RevenueReportPage() {
       ) : isError && !report ? (
         <PageError message="Failed to load the revenue report" onRetry={refetch} />
       ) : !report ? (
-        <div className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-3">
-            {[0, 1, 2].map((key) => <Skeleton key={key} className="h-28 w-full rounded-2xl" />)}
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
+          <div className="grid gap-3 md:grid-cols-3 xl:order-2 xl:grid-cols-1">
+            {[0, 1, 2].map((key) => <Skeleton key={key} className="h-24 w-full rounded-2xl" />)}
           </div>
-          <Skeleton className="h-64 w-full rounded-2xl" />
+          <Skeleton className="h-80 w-full rounded-2xl xl:order-1" />
         </div>
       ) : (
         <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} />
@@ -641,12 +641,15 @@ export function RevenueReportPage() {
 /** The generated report: its date range, cards, graph and table, all from the same report. */
 export function RevenueReportView({ report, isDark, isFetching = false }: { report: RevenueReportData; isDark: boolean; isFetching?: boolean }) {
   return (
-    <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
+    <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
       <p id="revenue-selected-range" className={cn('text-sm', mutedText)}>
         Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatReportRange(report.dateFrom, report.dateTo)}</span>
       </p>
-      <SummaryCards report={report} />
-      <RevenueChart report={report} isDark={isDark} />
+      {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
+        <div className="min-w-0 xl:order-2"><SummaryCards report={report} /></div>
+        <div className="min-w-0 xl:order-1"><RevenueChart report={report} isDark={isDark} /></div>
+      </div>
 
       <Card className="overflow-hidden rounded-2xl">
         <CardContent className="@container/report p-0">
