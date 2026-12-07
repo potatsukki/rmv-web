@@ -568,7 +568,7 @@ function FilePreviewThumb({
     );
   }
 
-  // Non-image file or no URL � show icon placeholder
+  // Non-image file or no URL — show icon placeholder
   const isPdf = fileKey ? /\.pdf$/i.test(fileKey) : false;
   const isSpreadsheet = fileKey ? /\.(xlsx?|csv)$/i.test(fileKey) : false;
   const placeholder = (
