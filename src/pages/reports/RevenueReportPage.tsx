@@ -21,7 +21,7 @@ import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartEnd, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
   sameRevenueParams,
   type RevenueChartPoint, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
@@ -204,13 +204,12 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
 }
 
 /** Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04). */
-function RevenueChart({ report, isDark, range }: { report: RevenueReportData; isDark: boolean; range?: RevenueRange }) {
-  // A one-day report (Daily) shows its 24 hours; every other report one bar per day/week/month/year (2026-12-07).
-  // Monthly runs to the month's last week (`revenueChartEnd`).
+function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
+  // A one-day report (Custom) shows its 24 hours; every other report one bar per day/week/month/year (2026-12-07).
   const hourly = isRevenueHourlyChart(report);
   const points = useMemo(
-    () => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report, revenueChartEnd(range, report))),
-    [hourly, range, report],
+    () => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report)),
+    [hourly, report],
   );
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
 
@@ -484,9 +483,9 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
 /**
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
- * The Period sets the dates, ending today (Manila) (user spec, 2026-12-07): Daily = today (hourly graph), Weekly =
- * the last 7 days by day, Monthly = this month by week, Yearly = this year by month, Custom =
- * From/To by day. No Period has a Group By dropdown (2026-12-07). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
+ * The Period sets the dates, ending today (Manila) (user spec, 2026-12-07): Daily = today and the 6 days before it, Weekly =
+ * this week and the 3 before it, Monthly = this month and the 11 before it, Yearly = this year and the 4 before it, Custom =
+ * From/To by day (one day = hourly graph). No Period has a Group By dropdown (2026-12-07). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
 export function RevenueReportPage() {
@@ -497,8 +496,6 @@ export function RevenueReportPage() {
   const [draft, setDraft] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
   const [applied, setApplied] = useState<RevenueReportParams | null>(null);
   const [range, setRange] = useState<RevenueRange>('day');
-  // The Period of the report on screen: picking another Period does not change the graph until Generate Report.
-  const [appliedRange, setAppliedRange] = useState<RevenueRange>('day');
   const customOpen = range === 'custom';
   const [previewing, setPreviewing] = useState(false);
 
@@ -519,7 +516,6 @@ export function RevenueReportPage() {
   };
   const generate = () => {
     if (rangeProblem) return;
-    setAppliedRange(range);
     if (applied && sameRevenueParams(applied, draft)) void refetch();
     else setApplied({ ...draft });
   };
@@ -629,15 +625,15 @@ export function RevenueReportPage() {
           <Skeleton className="h-80 w-full rounded-2xl xl:order-1" />
         </div>
       ) : (
-        <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} range={appliedRange} />
+        <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} />
       )}
     </div>
   );
 }
 
 /** The generated report: its date range, cards, graph and table, all from the same report. */
-export function RevenueReportView({ report, isDark, isFetching = false, range }: {
-  report: RevenueReportData; isDark: boolean; isFetching?: boolean; /** The Period it was generated with. */ range?: RevenueRange;
+export function RevenueReportView({ report, isDark, isFetching = false }: {
+  report: RevenueReportData; isDark: boolean; isFetching?: boolean;
 }) {
   return (
     <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
@@ -647,7 +643,7 @@ export function RevenueReportView({ report, isDark, isFetching = false, range }:
       {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
         <div className="min-w-0 xl:order-2"><SummaryCards report={report} /></div>
-        <div className="min-w-0 xl:order-1"><RevenueChart report={report} isDark={isDark} range={range} /></div>
+        <div className="min-w-0 xl:order-1"><RevenueChart report={report} isDark={isDark} /></div>
       </div>
 
       <Card className="overflow-hidden rounded-2xl">

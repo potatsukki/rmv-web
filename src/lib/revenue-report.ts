@@ -160,28 +160,28 @@ function nextMonth(month: string): string {
 // ── Date range ──
 
 /**
- * Each Period's dates, ending today (a Manila day) (user spec, 2026-12-07): Daily = today only, Weekly = the
- * last 7 days (today and the 6 before it), Monthly = the 1st of this month to today, Yearly = January 1 of this
- * year to today.
+ * Each Period's dates, ending today (a Manila day) (user spec, 2026-12-07 evening): Daily = today and the 6 days before it, Weekly =
+ * this Monday-to-Sunday week and the 3 before it, Monthly = this month and the 11 before it, Yearly = this year
+ * and the 4 before it, each from the first day of its oldest week/month/year.
  */
 export function revenueDefaultRange(period: RevenueGroupBy, today: string): { dateFrom: string; dateTo: string } {
   const [year, month] = today.split('-').map(Number) as [number, number];
   let dateFrom: string;
-  if (period === 'week') dateFrom = addDays(today, -6);
-  else if (period === 'month') dateFrom = `${year}-${String(month).padStart(2, '0')}-01`;
-  else if (period === 'year') dateFrom = `${year}-01-01`;
-  else dateFrom = today;
+  if (period === 'week') dateFrom = addDays(weekStart(today), -21);
+  else if (period === 'month') dateFrom = toDay(new Date(Date.UTC(year, month - 12, 1)));
+  else if (period === 'year') dateFrom = `${year - 4}-01-01`;
+  else dateFrom = addDays(today, -6);
   return { dateFrom, dateTo: today };
 }
 
 /**
- * How each Period groups the report (2026-12-07, user spec): Daily = today by day (its graph is per hour, see
- * `revenueHourlyPoints`), Weekly by day, Monthly by week (Monday to Sunday), Yearly by month, Custom by day.
+ * How each Period groups the report (2026-12-07, user spec): Daily by day, Weekly by week (Monday to Sunday),
+ * Monthly by month, Yearly by year, Custom by day (one day = per hour, see `revenueHourlyPoints`).
  * There is no Group By to choose.
  */
-export const REVENUE_PERIOD_GROUP_BY: Record<RevenueRange, RevenueGroupBy> = { day: 'day', week: 'day', month: 'week', year: 'month', custom: 'day' };
+export const REVENUE_PERIOD_GROUP_BY: Record<RevenueRange, RevenueGroupBy> = { day: 'day', week: 'week', month: 'month', year: 'year', custom: 'day' };
 
-/** The page's first selection: Period Daily (today), by day. No report until Generate Report. */
+/** The page's first selection: Period Daily (the last 7 days), by day. No report until Generate Report. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
   return { ...revenueDefaultRange('day', today), groupBy: REVENUE_PERIOD_GROUP_BY.day };
 }
@@ -302,7 +302,7 @@ export function revenuePeriods(dateFrom: string, dateTo: string, groupBy: Revenu
 
 /**
  * Month labels drop the year when the whole range is one year ("Jan" … "Dec"), so all 12 fit under the
- * Yearly graph; the date range above the graph shows the year (2026-12-07, QA "hindi nakikita ang label ng months").
+ * Monthly graph; the date range above the graph shows the year (2026-12-07, QA "hindi nakikita ang label ng months").
  */
 function axisLabel(period: RevenuePeriod, groupBy: RevenueGroupBy, sameYear: boolean): string {
   if (groupBy === 'day') return shortDay(period.dateFrom);
@@ -332,22 +332,11 @@ export interface RevenueChartPoint {
   count: number;
 }
 
-/**
- * The last day the graph shows. Monthly shows every week of its month, the weeks still to come at ₱0
- * (2026-12-07, user: "makikita dapat ang ilang weeks meron ang buwan"); every other Period ends with the report.
- */
-export function revenueChartEnd(range: RevenueRange | undefined, report: Pick<RevenueReportData, 'dateTo'>): string {
-  return range === 'month' ? lastDayOfMonth(report.dateTo.slice(0, 7)) : report.dateTo;
-}
-
-/**
- * One point per period from the report's start to `through` (the report's end unless the graph shows more),
- * with zero where no payment came in, so the time axis stays true.
- */
-export function revenueChartPoints(report: RevenueReportData, through: string = report.dateTo): RevenueChartPoint[] {
+/** One point per period of the report, oldest first, with zero where no payment came in, so the time axis stays true. */
+export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint[] {
   const groups = new Map(report.groups.map((group) => [group.key, group]));
-  const sameYear = report.dateFrom.slice(0, 4) === through.slice(0, 4);
-  return revenuePeriods(report.dateFrom, through, report.groupBy).map((period) => {
+  const sameYear = report.dateFrom.slice(0, 4) === report.dateTo.slice(0, 4);
+  return revenuePeriods(report.dateFrom, report.dateTo, report.groupBy).map((period) => {
     const group = groups.get(period.key);
     return {
       key: period.key,
@@ -359,9 +348,9 @@ export function revenueChartPoints(report: RevenueReportData, through: string = 
   });
 }
 
-// ── Hourly graph (Daily) ──
+// ── Hourly graph (a one-day Custom report) ──
 
-/** A one-day report by day: its graph shows the day hour by hour (2026-12-07, user spec "Daily = revenue per hour"). */
+/** A one-day report by day: its graph shows the day hour by hour (2026-12-07). */
 export const isRevenueHourlyChart = (report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'groupBy'>) =>
   report.groupBy === 'day' && report.dateFrom === report.dateTo;
 
