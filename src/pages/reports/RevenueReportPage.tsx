@@ -18,10 +18,10 @@ import { previewRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useRe
 import { manilaToday } from '@/lib/delivery-schedule';
 import { PreviewBlockedError } from '@/lib/export-preview';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  isReportDay, isRevenueGroupByAllowed, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
   sameRevenueParams,
   type RevenueChartPoint, type RevenueGroupBy, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
@@ -474,7 +474,8 @@ function ReportTable({ report }: { report: RevenueReportData }) {
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
  * QA Issue #2 (2026-12-07): the Period sets the dates, ending today (Manila): Daily = today, Weekly = the last
  * 7 days, Monthly = the 1st of the month to today, Yearly = January 1 to today, Custom = From/To. Group By sets
- * the graph and table periods only. Choosing changes nothing on screen: the report (cards, graph, table, PDF)
+ * the graph and table periods only, and lists only what the Period offers (QA Issue #1: Daily = Day, Weekly = Week,
+ * Monthly = Day/Week/Month, Yearly and Custom = all). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
 export function RevenueReportPage() {
@@ -499,13 +500,16 @@ export function RevenueReportPage() {
   const selectedRange = isReportDay(draft.dateFrom) && isReportDay(draft.dateTo) ? formatReportRange(draft.dateFrom, draft.dateTo) : '—';
 
   const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setDraft((current) => ({ ...current, [key]: value }));
-  const setGroupBy = (groupBy: RevenueGroupBy) => setDraft((current) => ({ ...current, groupBy }));
+  // Only the Group By options the Period offers (QA Issue #1, 2026-12-07); a Period pick resets the Group By.
+  const setGroupBy = (groupBy: RevenueGroupBy) => {
+    if (isRevenueGroupByAllowed(range, groupBy)) setDraft((current) => ({ ...current, groupBy }));
+  };
   const pickRange = (next: RevenueRange) => {
     setDraft((current) => revenueRangeParams(next, current, today));
     setRange(next);
   };
   const generate = () => {
-    if (rangeProblem) return;
+    if (rangeProblem || !isRevenueGroupByAllowed(range, draft.groupBy)) return;
     if (applied && sameRevenueParams(applied, draft)) void refetch();
     else setApplied({ ...draft });
   };
@@ -565,7 +569,7 @@ export function RevenueReportPage() {
                   <SelectValue>{REVENUE_GROUP_BY_LABELS[draft.groupBy]}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {REVENUE_GROUP_BY.map((option) => (
+                  {REVENUE_PERIOD_ALLOWED_GROUP_BY[range].map((option) => (
                     <SelectItem key={option} value={option} className="data-[state=checked]:font-semibold">{REVENUE_GROUP_BY_LABELS[option]}</SelectItem>
                   ))}
                 </SelectContent>

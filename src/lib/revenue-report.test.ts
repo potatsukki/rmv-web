@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_GROUP_BY, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY, REVENUE_PERIOD_GROUP_BY,
+  REVENUE_RANGES, isRevenueGroupByAllowed, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
   paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
   type RevenueReportData, type RevenueReportGroup,
@@ -28,11 +29,28 @@ describe('date range', () => {
     // Weekly is the last 7 days, not Monday to today (user decision 2026-12-07).
     expect(revenueDefaultRange('week', '2026-12-20')).toEqual({ dateFrom: '2026-12-14', dateTo: '2026-12-20' });
     expect(revenueDefaultRange('month', '2026-12-20')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-20' });
-    expect(REVENUE_GROUP_BY.map((period) => REVENUE_PERIOD_GROUP_BY[period])).toEqual(['day', 'day', 'day', 'month']);
+    expect(REVENUE_GROUP_BY.map((period) => REVENUE_PERIOD_GROUP_BY[period])).toEqual(['day', 'week', 'day', 'month']);
     // Yearly by month: Jan to Dec, today's month last.
     const yearly = revenueDefaultRange('year', today);
     expect(revenuePeriods(yearly.dateFrom, yearly.dateTo, 'month')).toHaveLength(12);
     expect(defaultRevenueReportParams(today)).toEqual({ dateFrom: today, dateTo: today, groupBy: 'day' });
+  });
+
+  // QA Issue #1 (Errol 12/7/2026): the Group By dropdown lists only what the Period allows.
+  it('lists only the Group By options each Period allows, its starting one included', () => {
+    expect(REVENUE_RANGES.map((range) => REVENUE_PERIOD_ALLOWED_GROUP_BY[range])).toEqual([
+      ['day'],
+      ['week'],
+      ['day', 'week', 'month'],
+      ['day', 'week', 'month', 'year'],
+      ['day', 'week', 'month', 'year'],
+    ]);
+    expect(isRevenueGroupByAllowed('day', 'week')).toBe(false);
+    expect(isRevenueGroupByAllowed('week', 'day')).toBe(false);
+    expect(isRevenueGroupByAllowed('month', 'year')).toBe(false);
+    expect(isRevenueGroupByAllowed('month', 'month')).toBe(true);
+    expect(isRevenueGroupByAllowed('custom', 'year')).toBe(true);
+    for (const period of REVENUE_GROUP_BY) expect(isRevenueGroupByAllowed(period, REVENUE_PERIOD_GROUP_BY[period])).toBe(true);
   });
 
   it('starts the new month and year on Fri Jan 1, 2027', () => {
