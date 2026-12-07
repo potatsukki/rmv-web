@@ -11,8 +11,8 @@ export type RevenueGroupBy = (typeof REVENUE_GROUP_BY)[number];
 /** "Group By: Day" on the table heading and the PDF; "by day" in the chart subtitle. */
 export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
 /**
- * The grouping buttons. Since 2026-12-06 each one also sets its default range (`revenueDefaultRange`),
- * unless Custom is open: then they change only the grouping and keep the Custom From/To.
+ * The grouping buttons, also the Quick Range dropdown's first four options. Since 2026-12-07 the buttons show
+ * only with Custom and change only the grouping; the Quick Range sets the dates (`revenueRangeParams`).
  */
 export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueGroupBy, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
@@ -181,6 +181,19 @@ export function revenueDefaultRange(groupBy: RevenueGroupBy, today: string): { d
 /** The page opens on Daily: the last 7 days. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
   return { ...revenueDefaultRange('day', today), groupBy: 'day' };
+}
+
+/** The Quick Range dropdown (2026-12-07), in this order: a grouping's default range, or Custom Start/End. */
+export const REVENUE_RANGES = [...REVENUE_GROUP_BY, 'custom'] as const;
+export type RevenueRange = (typeof REVENUE_RANGES)[number];
+export const REVENUE_RANGE_LABELS: Record<RevenueRange, string> = { ...REVENUE_GROUP_BY_BUTTON_LABELS, custom: 'Custom' };
+
+/**
+ * The report after a Quick Range pick: Daily/Weekly/Monthly/Yearly = that default range, grouped the same way;
+ * Custom starts its Start/End dates and Group By from the report on screen.
+ */
+export function revenueRangeParams(range: RevenueRange, current: RevenueReportParams, today: string): RevenueReportParams {
+  return range === 'custom' ? current : { ...revenueDefaultRange(range, today), groupBy: range };
 }
 
 /** Why the From/To dates cannot be reported, or null when they can (the server's rules). `today` is a Manila day. */

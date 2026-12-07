@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  REVENUE_GROUP_BY, revenueChartPoints,
+  REVENUE_GROUP_BY, REVENUE_RANGES, REVENUE_RANGE_LABELS, revenueChartPoints, revenueDefaultRange, revenueRangeParams,
   type RevenueReportData, type RevenueReportRow,
 } from '@/lib/revenue-report';
 
@@ -90,27 +90,51 @@ describe('RevenueReportPage', () => {
     });
   });
 
-  it('opens on Daily, the last 7 days to today (Manila), with From/To hidden behind Custom (2026-12-06)', () => {
+  it('opens on Quick Range Daily, the last 7 days to today (Manila), by day, with only the dropdown (2026-12-07 mockup)', () => {
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-11-28', dateTo: '2026-12-04', groupBy: 'day' }, true);
-    // The selected range shows while From/To are hidden: dates only, no label ("Month to date", "Last 7 days").
+    // The selected range shows while Start/End are hidden: dates only, no label ("Month to date", "Last 7 days").
     expect(html).toMatch(/id="revenue-selected-range"[^>]*><span>Date range: <span[^>]*>11\/28\/2026 - 12\/04\/2026<\/span><\/span><\/p>/);
     for (const label of ['Month to date', 'Last 7 days', 'Last 4 weeks', 'Last 12 months', 'Last 5 years']) expect(html).not.toContain(label);
 
-    const group = html.match(/<div role="group" aria-labelledby="revenue-group-by"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
-    expect([...group.matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map(([, pressed, label]) => `${label}:${pressed}`))
-      .toEqual(['Daily:true', 'Weekly:false', 'Monthly:false', 'Yearly:false']);
-    for (const old of ['Day', 'Week', 'Month', 'Year']) expect(group).not.toContain(`>${old}<`);
+    // The Quick Range dropdown, labelled, closed, shows the selected option and no icon.
+    expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Quick Range<\/label>/);
+    const trigger = html.match(/<button[^>]*id="revenue-range"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(trigger).toContain('role="combobox"');
+    expect(trigger).toContain('aria-expanded="false"');
+    expect(trigger.replace(/<[^>]+>/g, '')).toBe('Daily');
+    expect(trigger.match(/<svg/g)).toHaveLength(1); // the chevron only
 
-    // Custom sits beside the grouping buttons, closed: no From/To on load.
-    expect(html).toMatch(/<button type="button" aria-expanded="false" aria-controls="revenue-custom-range"[^>]*>[\s\S]*?Custom/);
-    expect(group).not.toContain('Custom');
-    for (const gone of ['id="revenue-custom-range"', 'id="revenue-date-from"', 'id="revenue-date-to"', 'type="date"']) expect(html).not.toContain(gone);
+    // Group By, Start Date and End Date show only with Custom; no Custom button.
+    for (const gone of [
+      'revenue-group-by', 'Group By</span>', 'aria-pressed', 'Start Date', 'End Date', 'aria-controls="revenue-custom-range"',
+      'id="revenue-custom-range"', 'id="revenue-date-from"', 'id="revenue-date-to"', 'type="date"',
+    ]) expect(html).not.toContain(gone);
 
     // The report heading still names the active range while the inputs are hidden.
     expect(html).toContain('11/28/2026 - 12/04/2026 · Group By: Day');
     for (const gone of ['Quick range', 'Today', 'This Week', 'This Month', 'This Year']) expect(html).not.toContain(`>${gone}<`);
     expect(html).not.toContain('aria-label="Quick range"');
+  });
+
+  it('Range options: Daily to Yearly set their default dates and grouping; Custom keeps the dates on screen (2026-12-07)', () => {
+    expect(REVENUE_RANGES.map((range) => REVENUE_RANGE_LABELS[range])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly', 'Custom']);
+
+    const today = '2026-12-04';
+    // Range Monthly, then Group By Weekly: the dates stayed, only the grouping changed.
+    const onScreen = { dateFrom: '2026-01-01', dateTo: today, groupBy: 'week' as const };
+    expect(REVENUE_GROUP_BY.map((range) => revenueRangeParams(range, onScreen, today))).toEqual([
+      { dateFrom: '2026-11-28', dateTo: today, groupBy: 'day' },
+      { dateFrom: '2026-11-09', dateTo: today, groupBy: 'week' },
+      { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
+      { dateFrom: '2022-01-01', dateTo: today, groupBy: 'year' },
+    ]);
+    // Same dates as before the dropdown (2026-12-06 default ranges).
+    for (const groupBy of REVENUE_GROUP_BY) {
+      expect(revenueRangeParams(groupBy, onScreen, today)).toEqual({ ...revenueDefaultRange(groupBy, today), groupBy });
+    }
+    // Custom: From/To start from the dates and grouping on screen.
+    expect(revenueRangeParams('custom', onScreen, today)).toEqual(onScreen);
   });
 
   it('offers Generate Report (the PDF) only when the screen shows the selected dates and grouping', () => {
