@@ -24,6 +24,39 @@ interface CollectionToolbarProps {
   footer?: React.ReactNode;
 }
 
+/** A row of filter chips, the toolbar's own look; also usable as a second row in `footer` (Payments, 2026-12-07). */
+export function FilterChipGroup({ filters, activeFilter, onFilterChange, label }: {
+  filters: CollectionToolbarFilter[];
+  activeFilter: string;
+  onFilterChange: (value: string) => void;
+  label: string;
+}) {
+  return (
+    <div
+      className="flex flex-wrap gap-3"
+      role="group"
+      aria-label={label}
+    >
+      {filters.map((filter) => (
+        <button
+          type="button"
+          key={filter.value || '__all'}
+          onClick={() => onFilterChange(filter.value)}
+          aria-pressed={activeFilter === filter.value}
+          className={cn(
+            'inline-flex h-11 cursor-pointer items-center gap-3 whitespace-nowrap rounded-lg border px-4 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090b0d]',
+            activeFilter === filter.value
+              ? 'border-[#f5b400]/75 bg-[#f5b400]/10 text-[#ffd36b]'
+              : 'border-white/10 bg-white/[.035] text-slate-300 hover:border-white/20 hover:bg-white/[.07] hover:text-white',
+          )}
+        >
+          {filter.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function CollectionToolbar({
   title,
   description,
@@ -74,28 +107,7 @@ export function CollectionToolbar({
         </div>
 
         {filters.length > 0 && (
-          <div
-            className="flex flex-wrap gap-3"
-            role="group"
-            aria-label={filterGroupLabel}
-          >
-            {filters.map((filter) => (
-              <button
-                type="button"
-                key={filter.value || '__all'}
-                onClick={() => onFilterChange(filter.value)}
-                aria-pressed={activeFilter === filter.value}
-                className={cn(
-                  'inline-flex h-11 cursor-pointer items-center gap-3 whitespace-nowrap rounded-lg border px-4 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090b0d]',
-                  activeFilter === filter.value
-                    ? 'border-[#f5b400]/75 bg-[#f5b400]/10 text-[#ffd36b]'
-                    : 'border-white/10 bg-white/[.035] text-slate-300 hover:border-white/20 hover:bg-white/[.07] hover:text-white',
-                )}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
+          <FilterChipGroup filters={filters} activeFilter={activeFilter} onFilterChange={onFilterChange} label={filterGroupLabel} />
         )}
 
         {footer}
