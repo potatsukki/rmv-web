@@ -21,7 +21,7 @@ import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, isRevenueGroupByAllowed, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  isReportDay, isRevenueGroupByAllowed, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
   sameRevenueParams,
   type RevenueChartPoint, type RevenueGroupBy, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
@@ -205,11 +205,18 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
 
 /** Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04). */
 function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
-  const points = useMemo(() => revenueChartPoints(report), [report]);
+  // A one-day report (Daily) shows its 24 hours; every other report one bar per day/week/month/year (2026-12-07).
+  const hourly = isRevenueHourlyChart(report);
+  const points = useMemo(() => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report)), [hourly, report]);
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
 
   const tick = { fontSize: 12, fill: AXIS_TEXT };
-  const xAxis = <XAxis dataKey="label" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={12} />;
+  // Hourly: a label every 3 hours (12 AM, 3 AM … 9 PM), every 6 on a narrow screen, always evenly spaced;
+  // the tooltip names each hour.
+  const hourTicks = useMemo(() => (hourly ? points.filter((_, hour) => hour % 3 === 0).map((point) => point.label) : undefined), [hourly, points]);
+  const xAxis = hourly
+    ? <XAxis dataKey="label" ticks={hourTicks} interval="equidistantPreserveStart" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={8} />
+    : <XAxis dataKey="label" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={12} />;
   const yAxis = <YAxis width={68} tick={tick} stroke={GRID} tickLine={false} axisLine={false} tickFormatter={formatAxis} />;
   const grid = <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />;
 
@@ -218,7 +225,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
       <CardContent className="p-4 sm:p-5">
         <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
         <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
-          Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}, by {REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
+          Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}, by {hourly ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
         </p>
         <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
           <ResponsiveContainer width="100%" height={260}>
@@ -472,10 +479,9 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
 /**
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
- * QA Issue #2 (2026-12-07): the Period sets the dates, ending today (Manila): Daily = today, Weekly = the last
- * 7 days, Monthly = the 1st of the month to today, Yearly = January 1 to today, Custom = From/To. Group By sets
- * the graph and table periods only, and lists only what the Period offers (QA Issue #1: Daily = Day, Weekly = Week,
- * Monthly = Day/Week/Month, Yearly and Custom = all). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
+ * The Period sets the dates, ending today (Manila) (user spec, 2026-12-07): Daily = today (hourly graph), Weekly =
+ * the last 7 days by day, Monthly = this month by week, Yearly = this year by month, Custom =
+ * From/To. Only Custom shows a Group By dropdown (2026-12-07, QA: "alisin na yung group by"). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
 export function RevenueReportPage() {
@@ -547,9 +553,9 @@ export function RevenueReportPage() {
 
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
-          {/* Period (the dates) and Group By (the graph and table periods) apart (QA Issue #2, 2026-12-07). */}
+          {/* Period sets the dates and the grouping; only Custom has a Group By to choose (2026-12-07). */}
           <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
-            <div className="min-w-0 space-y-1.5 sm:w-44">
+            <div className={cn('min-w-0 space-y-1.5 sm:w-44', !customOpen && 'col-span-2 sm:col-span-1')}>
               <Label htmlFor="revenue-range" className="block">Period</Label>
               <Select value={range} onValueChange={(value) => pickRange(value as RevenueRange)}>
                 <SelectTrigger id="revenue-range" className={selectClass}>
@@ -562,7 +568,7 @@ export function RevenueReportPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="min-w-0 space-y-1.5 sm:w-44">
+            {customOpen && <div className="min-w-0 space-y-1.5 sm:w-44">
               <Label htmlFor="revenue-group-by" className="block">Group By (Graph)</Label>
               <Select value={draft.groupBy} onValueChange={(value) => setGroupBy(value as RevenueGroupBy)}>
                 <SelectTrigger id="revenue-group-by" className={selectClass}>
@@ -574,7 +580,7 @@ export function RevenueReportPage() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </div>}
             <Button
               variant="gold"
               className="col-span-2 h-10 rounded-xl sm:col-span-1"
