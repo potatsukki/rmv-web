@@ -18,12 +18,12 @@ import { previewRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useRe
 import { manilaToday } from '@/lib/delivery-schedule';
 import { PreviewBlockedError } from '@/lib/export-preview';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, isRevenueGroupByAllowed, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartEnd, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
   sameRevenueParams,
-  type RevenueChartPoint, type RevenueGroupBy, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
+  type RevenueChartPoint, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
 import { serverNow } from '@/lib/server-clock';
@@ -204,13 +204,12 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
 }
 
 /** Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04). */
-function RevenueChart({ report, isDark, range }: { report: RevenueReportData; isDark: boolean; range?: RevenueRange }) {
-  // A one-day report (Daily) shows its 24 hours; every other report one bar per day/week/month/year (2026-12-07).
-  // Monthly runs to the month's last week (`revenueChartEnd`).
+function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
+  // A one-day report (Custom) shows its 24 hours; every other report one bar per day/week/month/year (2026-12-07).
   const hourly = isRevenueHourlyChart(report);
   const points = useMemo(
-    () => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report, revenueChartEnd(range, report))),
-    [hourly, range, report],
+    () => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report)),
+    [hourly, report],
   );
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
 
@@ -484,9 +483,9 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
 /**
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
- * The Period sets the dates, ending today (Manila) (user spec, 2026-12-07): Daily = today (hourly graph), Weekly =
- * the last 7 days by day, Monthly = this month by week, Yearly = this year by month, Custom =
- * From/To. Only Custom shows a Group By dropdown (2026-12-07, QA: "alisin na yung group by"). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
+ * The Period sets the dates, ending today (Manila) (user spec, 2026-12-07): Daily = today and the 6 days before it, Weekly =
+ * this week and the 3 before it, Monthly = this month and the 11 before it, Yearly = this year and the 4 before it, Custom =
+ * From/To by day (one day = hourly graph). No Period has a Group By dropdown (2026-12-07). Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
 export function RevenueReportPage() {
@@ -497,8 +496,6 @@ export function RevenueReportPage() {
   const [draft, setDraft] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
   const [applied, setApplied] = useState<RevenueReportParams | null>(null);
   const [range, setRange] = useState<RevenueRange>('day');
-  // The Period of the report on screen: picking another Period does not change the graph until Generate Report.
-  const [appliedRange, setAppliedRange] = useState<RevenueRange>('day');
   const customOpen = range === 'custom';
   const [previewing, setPreviewing] = useState(false);
 
@@ -513,17 +510,12 @@ export function RevenueReportPage() {
   const selectedRange = isReportDay(draft.dateFrom) && isReportDay(draft.dateTo) ? formatReportRange(draft.dateFrom, draft.dateTo) : '—';
 
   const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setDraft((current) => ({ ...current, [key]: value }));
-  // Only the Group By options the Period offers (QA Issue #1, 2026-12-07); a Period pick resets the Group By.
-  const setGroupBy = (groupBy: RevenueGroupBy) => {
-    if (isRevenueGroupByAllowed(range, groupBy)) setDraft((current) => ({ ...current, groupBy }));
-  };
   const pickRange = (next: RevenueRange) => {
     setDraft((current) => revenueRangeParams(next, current, today));
     setRange(next);
   };
   const generate = () => {
-    if (rangeProblem || !isRevenueGroupByAllowed(range, draft.groupBy)) return;
-    setAppliedRange(range);
+    if (rangeProblem) return;
     if (applied && sameRevenueParams(applied, draft)) void refetch();
     else setApplied({ ...draft });
   };
@@ -561,9 +553,9 @@ export function RevenueReportPage() {
 
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
-          {/* Period sets the dates and the grouping; only Custom has a Group By to choose (2026-12-07). */}
+          {/* Period sets the dates and the grouping; Custom shows From/To (2026-12-07). */}
           <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
-            <div className={cn('min-w-0 space-y-1.5 sm:w-44', !customOpen && 'col-span-2 sm:col-span-1')}>
+            <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1 sm:w-44">
               <Label htmlFor="revenue-range" className="block">Period</Label>
               <Select value={range} onValueChange={(value) => pickRange(value as RevenueRange)}>
                 <SelectTrigger id="revenue-range" className={selectClass}>
@@ -576,19 +568,6 @@ export function RevenueReportPage() {
                 </SelectContent>
               </Select>
             </div>
-            {customOpen && <div className="min-w-0 space-y-1.5 sm:w-44">
-              <Label htmlFor="revenue-group-by" className="block">Group By (Graph)</Label>
-              <Select value={draft.groupBy} onValueChange={(value) => setGroupBy(value as RevenueGroupBy)}>
-                <SelectTrigger id="revenue-group-by" className={selectClass}>
-                  <SelectValue>{REVENUE_GROUP_BY_LABELS[draft.groupBy]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {REVENUE_PERIOD_ALLOWED_GROUP_BY[range].map((option) => (
-                    <SelectItem key={option} value={option} className="data-[state=checked]:font-semibold">{REVENUE_GROUP_BY_LABELS[option]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>}
             <Button
               variant="gold"
               className="col-span-2 h-10 rounded-xl sm:col-span-1"
@@ -646,15 +625,15 @@ export function RevenueReportPage() {
           <Skeleton className="h-80 w-full rounded-2xl xl:order-1" />
         </div>
       ) : (
-        <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} range={appliedRange} />
+        <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} />
       )}
     </div>
   );
 }
 
 /** The generated report: its date range, cards, graph and table, all from the same report. */
-export function RevenueReportView({ report, isDark, isFetching = false, range }: {
-  report: RevenueReportData; isDark: boolean; isFetching?: boolean; /** The Period it was generated with. */ range?: RevenueRange;
+export function RevenueReportView({ report, isDark, isFetching = false }: {
+  report: RevenueReportData; isDark: boolean; isFetching?: boolean;
 }) {
   return (
     <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
@@ -664,7 +643,7 @@ export function RevenueReportView({ report, isDark, isFetching = false, range }:
       {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
         <div className="min-w-0 xl:order-2"><SummaryCards report={report} /></div>
-        <div className="min-w-0 xl:order-1"><RevenueChart report={report} isDark={isDark} range={range} /></div>
+        <div className="min-w-0 xl:order-1"><RevenueChart report={report} isDark={isDark} /></div>
       </div>
 
       <Card className="overflow-hidden rounded-2xl">
