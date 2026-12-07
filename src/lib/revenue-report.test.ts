@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_ALLOWED_GROUP_BY, REVENUE_PERIOD_GROUP_BY,
-  REVENUE_RANGES, isRevenueGroupByAllowed, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
+  REVENUE_RANGES, isRevenueGroupByAllowed, isRevenueHourlyChart, revenueHourlyPoints, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
   paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
   revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
   type RevenueReportData, type RevenueReportGroup,
@@ -17,8 +17,8 @@ describe('date range', () => {
     expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_LABELS[groupBy])).toEqual(['Day', 'Week', 'Month', 'Year']);
   });
 
-  // QA Issue #2 (2026-12-07): Daily = today, Weekly = the last 7 days, Monthly = 1st to today, Yearly = Jan 1 to today.
-  it('gives each Period its dates, ending today (Mon Dec 7, 2026), and its starting Group By', () => {
+  // User spec (2026-12-07): Daily = today, Weekly = last 7 days, Monthly = this month, Yearly = this year.
+  it('gives each Period its dates, ending today (Mon Dec 7, 2026), and its grouping', () => {
     const today = '2026-12-07';
     expect(REVENUE_GROUP_BY.map((period) => revenueDefaultRange(period, today))).toEqual([
       { dateFrom: '2026-12-07', dateTo: today },
@@ -26,31 +26,67 @@ describe('date range', () => {
       { dateFrom: '2026-12-01', dateTo: today },
       { dateFrom: '2026-01-01', dateTo: today },
     ]);
-    // Weekly is the last 7 days, not Monday to today (user decision 2026-12-07).
+    // Weekly: today and the 6 days before it, not Monday to today (Sun Dec 20 -> Mon Dec 14).
     expect(revenueDefaultRange('week', '2026-12-20')).toEqual({ dateFrom: '2026-12-14', dateTo: '2026-12-20' });
-    expect(revenueDefaultRange('month', '2026-12-20')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-20' });
-    expect(REVENUE_GROUP_BY.map((period) => REVENUE_PERIOD_GROUP_BY[period])).toEqual(['day', 'week', 'day', 'month']);
-    // Yearly by month: Jan to Dec, today's month last.
-    const yearly = revenueDefaultRange('year', today);
-    expect(revenuePeriods(yearly.dateFrom, yearly.dateTo, 'month')).toHaveLength(12);
+    expect(revenueDefaultRange('week', '2026-03-03')).toEqual({ dateFrom: '2026-02-25', dateTo: '2026-03-03' });
+    expect(revenueDefaultRange('month', '2026-03-15')).toEqual({ dateFrom: '2026-03-01', dateTo: '2026-03-15' });
+    expect(REVENUE_GROUP_BY.map((period) => REVENUE_PERIOD_GROUP_BY[period])).toEqual(['day', 'day', 'week', 'month']);
+    // Weekly = 7 days, Monthly = this month's weeks (Dec 1-6, Dec 7), Yearly = 12 months.
+    for (const [period, count] of [['week', 7], ['month', 2], ['year', 12]] as const) {
+      const range = revenueDefaultRange(period, today);
+      expect(revenuePeriods(range.dateFrom, range.dateTo, REVENUE_PERIOD_GROUP_BY[period])).toHaveLength(count);
+    }
     expect(defaultRevenueReportParams(today)).toEqual({ dateFrom: today, dateTo: today, groupBy: 'day' });
   });
 
-  // QA Issue #1 (Errol 12/7/2026): the Group By dropdown lists only what the Period allows.
-  it('lists only the Group By options each Period allows, its starting one included', () => {
+  // 2026-12-07 (user spec): Daily by day (graph per hour), Weekly by day, Monthly by week, Yearly by month; Custom keeps all four.
+  it('fixes the grouping of each Period and leaves Custom all four Group By options', () => {
     expect(REVENUE_RANGES.map((range) => REVENUE_PERIOD_ALLOWED_GROUP_BY[range])).toEqual([
       ['day'],
+      ['day'],
       ['week'],
-      ['day', 'week', 'month'],
-      ['day', 'week', 'month', 'year'],
+      ['month'],
       ['day', 'week', 'month', 'year'],
     ]);
     expect(isRevenueGroupByAllowed('day', 'week')).toBe(false);
-    expect(isRevenueGroupByAllowed('week', 'day')).toBe(false);
-    expect(isRevenueGroupByAllowed('month', 'year')).toBe(false);
-    expect(isRevenueGroupByAllowed('month', 'month')).toBe(true);
+    expect(isRevenueGroupByAllowed('week', 'week')).toBe(false);
+    expect(isRevenueGroupByAllowed('month', 'day')).toBe(false);
+    expect(isRevenueGroupByAllowed('year', 'year')).toBe(false);
+    expect(isRevenueGroupByAllowed('year', 'month')).toBe(true);
     expect(isRevenueGroupByAllowed('custom', 'year')).toBe(true);
     for (const period of REVENUE_GROUP_BY) expect(isRevenueGroupByAllowed(period, REVENUE_PERIOD_GROUP_BY[period])).toBe(true);
+  });
+
+  // 2026-12-07 (user spec "Daily = revenue per hour"): a one-day report's graph shows its 24 Manila hours.
+  it('splits a one-day report into its 24 Manila hours for the graph', () => {
+    const pay = (id: string, receivedAt: string, amount: number) => ({
+      id, source: 'payment' as const, receivedAt, day: '2026-12-07', customerName: 'Ivy Cruz', type: 'project_payment' as const,
+      description: 'Down Payment', method: 'cash', amount,
+    });
+    const day = {
+      dateFrom: '2026-12-07', dateTo: '2026-12-07', groupBy: 'day' as const,
+      groups: [{
+        key: '2026-12-07', label: 'Monday, December 7, 2026', dateFrom: '2026-12-07', dateTo: '2026-12-07',
+        totals: { revenue: 0, count: 0, byType: { project_payment: 0, design_fee: 0, revision_fee: 0, ocular_fee: 0 } },
+        rows: [
+          pay('a', '2026-12-07T07:10:00.000Z', 0.1), // 3:10 PM Manila
+          pay('b', '2026-12-07T07:55:00.000Z', 0.2), // 3:55 PM Manila
+          pay('c', '2026-12-06T16:05:00.000Z', 1500), // 12:05 AM Manila (Dec 7)
+          pay('d', '2026-12-07T15:59:00.000Z', 2500), // 11:59 PM Manila
+        ],
+      }],
+    };
+    expect(isRevenueHourlyChart(day)).toBe(true);
+    expect(isRevenueHourlyChart({ ...day, groupBy: 'week' })).toBe(false);
+    expect(isRevenueHourlyChart({ ...day, dateFrom: '2026-12-01' })).toBe(false);
+    const points = revenueHourlyPoints(day);
+    expect(points).toHaveLength(24);
+    expect(points.map((point) => point.label).slice(0, 3)).toEqual(['12 AM', '1 AM', '2 AM']);
+    expect(points[12]?.label).toBe('12 PM');
+    expect(points[15]).toEqual({ key: 'hour:15', label: '3 PM', title: 'Mon, Dec 7, 2026, 3:00 PM - 3:59 PM', total: 0.3, count: 2 });
+    expect(points[0]).toMatchObject({ total: 1500, count: 1 });
+    expect(points[23]).toMatchObject({ label: '11 PM', total: 2500, count: 1 });
+    expect(points.filter((point) => point.count === 0)).toHaveLength(21);
   });
 
   it('starts the new month and year on Fri Jan 1, 2027', () => {

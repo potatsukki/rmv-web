@@ -96,7 +96,7 @@ describe('RevenueReportPage', () => {
   });
 
   // QA Issue #2 (2026-12-07): Period + Group By + Generate Report; nothing on screen until Generate Report.
-  it('opens with Period Daily (today), Group By Day, Generate Report, no report and Export PDF disabled', () => {
+  it('opens with Period Daily (today), no Group By (Custom only), Generate Report, no report and Export PDF disabled', () => {
     // Even a cached report for this selection stays hidden until Generate Report.
     const html = render({ data: report });
     expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'day' }, false);
@@ -105,8 +105,9 @@ describe('RevenueReportPage', () => {
     expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Period<\/label>/);
     expect(trigger('revenue-range')).toContain('role="combobox"');
     expect(trigger('revenue-range').replace(/<[^>]+>/g, '')).toBe('Daily');
-    expect(html).toMatch(/<label[^>]*for="revenue-group-by"[^>]*>Group By \(Graph\)<\/label>/);
-    expect(trigger('revenue-group-by').replace(/<[^>]+>/g, '')).toBe('Day');
+    // 2026-12-07 (QA: "alisin na yung group by"): the Period sets the grouping; only Custom has a Group By.
+    expect(html).not.toContain('revenue-group-by');
+    expect(html).not.toContain('Group By (Graph)');
     expect(html).toContain('Generate Report');
     expect(html).not.toContain('Quick Range');
 
@@ -130,8 +131,8 @@ describe('RevenueReportPage', () => {
     const selected = { dateFrom: '2026-11-01', dateTo: '2026-11-30', groupBy: 'week' as const };
     expect(REVENUE_GROUP_BY.map((range) => revenueRangeParams(range, selected, today))).toEqual([
       { dateFrom: '2026-12-07', dateTo: today, groupBy: 'day' },
-      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'week' },
       { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' },
+      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'week' },
       { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
     ]);
     for (const range of REVENUE_GROUP_BY) expect(revenueRangeParams(range, selected, today)).toMatchObject(revenueDefaultRange(range, today));
@@ -147,6 +148,13 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('Verified payments received, 01/01/2026 - 12/04/2026, by month.');
     expect(html).toContain('01/01/2026 - 12/04/2026 · Group By: Month');
     expect(html).not.toContain('11/28/2026');
+  });
+
+  it('shows a one-day report by hour in the graph, the table still by day (2026-12-07)', () => {
+    const html = renderView({ ...report, dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'day', groups: [report.groups[1]!] });
+    expect(html).toContain('Verified payments received, 12/04/2026 - 12/04/2026, by hour.');
+    expect(html).toContain('12/04/2026 - 12/04/2026 · Group By: Day');
+    expect(renderView({ ...report, groupBy: 'day' })).toContain('by day.');
   });
   it('lists the newest period first, marks the running one To Date and shows P0 periods (2026-12-05)', () => {
     const zero = { revenue: 0, count: 0, byType: byType(0, 0, 0) };

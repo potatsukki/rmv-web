@@ -160,24 +160,26 @@ function nextMonth(month: string): string {
 // ── Date range ──
 
 /**
- * Each Period's dates, ending today (a Manila day) (QA Issue #2, 2026-12-07): Daily = today only,
- * Weekly = the last 7 days (today and the 6 days before), Monthly = the 1st of this month to today,
- * Yearly = January 1 to today.
+ * Each Period's dates, ending today (a Manila day) (user spec, 2026-12-07): Daily = today only, Weekly = the
+ * last 7 days (today and the 6 before it), Monthly = the 1st of this month to today, Yearly = January 1 of this
+ * year to today.
  */
 export function revenueDefaultRange(period: RevenueGroupBy, today: string): { dateFrom: string; dateTo: string } {
+  const [year, month] = today.split('-').map(Number) as [number, number];
   let dateFrom: string;
   if (period === 'week') dateFrom = addDays(today, -6);
-  else if (period === 'month') dateFrom = `${today.slice(0, 7)}-01`;
-  else if (period === 'year') dateFrom = `${today.slice(0, 4)}-01-01`;
+  else if (period === 'month') dateFrom = `${year}-${String(month).padStart(2, '0')}-01`;
+  else if (period === 'year') dateFrom = `${year}-01-01`;
   else dateFrom = today;
   return { dateFrom, dateTo: today };
 }
 
 /**
- * The Group By a Period starts with (2026-12-07): Daily and Monthly by day, Weekly by week (QA Issue #1,
- * Errol 12/7), Yearly by month. (Daily by hour is not offered: the report groups by day at the finest.)
+ * How each Period groups the report (2026-12-07, user spec): Daily = today by day (its graph is per hour, see
+ * `revenueHourlyPoints`), Weekly by day, Monthly by week (Monday to Sunday), Yearly by month. Only Custom has a
+ * Group By to choose.
  */
-export const REVENUE_PERIOD_GROUP_BY: Record<RevenueGroupBy, RevenueGroupBy> = { day: 'day', week: 'week', month: 'day', year: 'month' };
+export const REVENUE_PERIOD_GROUP_BY: Record<RevenueGroupBy, RevenueGroupBy> = { day: 'day', week: 'day', month: 'week', year: 'month' };
 
 /** The page's first selection: Period Daily (today), by day. No report until Generate Report. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
@@ -190,14 +192,14 @@ export type RevenueRange = (typeof REVENUE_RANGES)[number];
 export const REVENUE_RANGE_LABELS: Record<RevenueRange, string> = { ...REVENUE_GROUP_BY_BUTTON_LABELS, custom: 'Custom' };
 
 /**
- * The Group By options each Period offers (QA Issue #1, Errol 12/7/2026); the others are not listed:
- * Daily = Day only, Weekly = Week only, Monthly = Day, Week or Month, Yearly and Custom = all four.
+ * The Group By each Period may use (2026-12-07): its own (Daily = Day, Weekly = Day, Monthly = Week, Yearly =
+ * Month), fixed (no Group By dropdown); Custom = any of the four, picked in its Group By dropdown.
  */
 export const REVENUE_PERIOD_ALLOWED_GROUP_BY: Record<RevenueRange, readonly RevenueGroupBy[]> = {
   day: ['day'],
-  week: ['week'],
-  month: ['day', 'week', 'month'],
-  year: REVENUE_GROUP_BY,
+  week: ['day'],
+  month: ['week'],
+  year: ['month'],
   custom: REVENUE_GROUP_BY,
 };
 
@@ -352,4 +354,42 @@ export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint
       count: group?.totals.count ?? 0,
     };
   });
+}
+
+// ── Hourly graph (Daily) ──
+
+/** A one-day report by day: its graph shows the day hour by hour (2026-12-07, user spec "Daily = revenue per hour"). */
+export const isRevenueHourlyChart = (report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'groupBy'>) =>
+  report.groupBy === 'day' && report.dateFrom === report.dateTo;
+
+const MANILA_OFFSET_MS = 8 * 3_600_000; // Manila is UTC+8 all year (no daylight saving).
+const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
+const hourStart = (hour: number) => `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'}`;
+const hourEnd = (hour: number) => `${hour % 12 || 12}:59 ${hour < 12 ? 'AM' : 'PM'}`;
+const WEEKDAY_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+
+/**
+ * The 24 hours of a one-day report (12 AM to 11 PM, Manila time), from the payments listed in its groups:
+ * each payment counts in the hour it was received; hours without payments are 0. Added in cents.
+ */
+export function revenueHourlyPoints(report: Pick<RevenueReportData, 'dateFrom' | 'groups'>): RevenueChartPoint[] {
+  const cents = Array.from({ length: 24 }, () => 0);
+  const counts = Array.from({ length: 24 }, () => 0);
+  for (const group of report.groups) {
+    for (const row of group.rows) {
+      const time = new Date(row.receivedAt).getTime();
+      if (Number.isNaN(time)) continue;
+      const hour = new Date(time + MANILA_OFFSET_MS).getUTCHours();
+      cents[hour] = (cents[hour] ?? 0) + Math.round((Number(row.amount) || 0) * 100);
+      counts[hour] = (counts[hour] ?? 0) + 1;
+    }
+  }
+  const day = WEEKDAY_DAY.format(toUtcDate(report.dateFrom));
+  return cents.map((total, hour) => ({
+    key: `hour:${String(hour).padStart(2, '0')}`,
+    label: hourLabel(hour),
+    title: `${day}, ${hourStart(hour)} - ${hourEnd(hour)}`,
+    total: total / 100,
+    count: counts[hour] ?? 0,
+  }));
 }
