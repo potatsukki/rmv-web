@@ -18,10 +18,11 @@ import { previewRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useRe
 import { manilaToday } from '@/lib/delivery-schedule';
 import { PreviewBlockedError } from '@/lib/export-preview';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY, REVENUE_GROUP_BY_LABELS,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
   isReportDay, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  sameRevenueParams,
   type RevenueChartPoint, type RevenueGroupBy, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
@@ -470,50 +471,58 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 }
 
 /**
- * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF preview.
- * 2026-12-07 (the user's mockup): the Quick Range dropdown sets the dates, past to current, ending today
- * (Manila), each grouped the same way: Daily = last 7 days (the page opens here), Weekly = last 4 weeks,
- * Monthly = last 12 months, Yearly = last 5 years. Custom shows Start Date / End Date (today or earlier)
- * and the Group By buttons, which change only the grouping. No range label on screen or PDF, dates only.
+ * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
+ * QA Issue #2 (2026-12-07): the Period sets the dates, ending today (Manila): Daily = today, Weekly = the last
+ * 7 days, Monthly = the 1st of the month to today, Yearly = January 1 to today, Custom = From/To. Group By sets
+ * the graph and table periods only. Choosing changes nothing on screen: the report (cards, graph, table, PDF)
+ * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
 export function RevenueReportPage() {
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
   const today = useMemo(() => manilaToday(serverNow()), []);
-  const [params, setParams] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
-  // Start/End and Group By show only while the Quick Range is Custom.
+  // What is being chosen (draft) and the report on screen (applied, null until the first Generate Report).
+  const [draft, setDraft] = useState<RevenueReportParams>(() => defaultRevenueReportParams(today));
+  const [applied, setApplied] = useState<RevenueReportParams | null>(null);
   const [range, setRange] = useState<RevenueRange>('day');
   const customOpen = range === 'custom';
   const [previewing, setPreviewing] = useState(false);
 
-  const rangeProblem = revenueRangeProblem(params.dateFrom, params.dateTo, today);
-  const { data: report, isLoading, isError, isFetching, refetch } = useRevenueReportOverview(params, !rangeProblem);
-  // The PDF must match the date range and grouping shown on screen.
-  const showsSelection = report?.dateFrom === params.dateFrom && report?.dateTo === params.dateTo && report?.groupBy === params.groupBy;
+  const rangeProblem = revenueRangeProblem(draft.dateFrom, draft.dateTo, today);
+  const overview = useRevenueReportOverview(applied ?? draft, Boolean(applied));
+  const { isError, isFetching, refetch } = overview;
+  // Nothing before the first Generate Report, even if this selection is in the cache from an earlier visit.
+  const report = applied ? overview.data : undefined;
+  // The PDF is the generated report, once it is on screen.
+  const showsApplied = Boolean(report && applied && sameRevenueParams(report, applied));
+  const changed = Boolean(applied && !sameRevenueParams(applied, draft));
+  const selectedRange = isReportDay(draft.dateFrom) && isReportDay(draft.dateTo) ? formatReportRange(draft.dateFrom, draft.dateTo) : '—';
 
-  const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setParams((current) => ({ ...current, [key]: value }));
-  // Group By (Custom only): the grouping only, the Start/End dates stay.
-  const setGroupBy = (groupBy: RevenueGroupBy) => setParams((current) => ({ ...current, groupBy }));
+  const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setDraft((current) => ({ ...current, [key]: value }));
+  const setGroupBy = (groupBy: RevenueGroupBy) => setDraft((current) => ({ ...current, groupBy }));
   const pickRange = (next: RevenueRange) => {
-    setParams((current) => revenueRangeParams(next, current, today));
+    setDraft((current) => revenueRangeParams(next, current, today));
     setRange(next);
   };
+  const generate = () => {
+    if (rangeProblem) return;
+    if (applied && sameRevenueParams(applied, draft)) void refetch();
+    else setApplied({ ...draft });
+  };
 
-  const handlePreviewPdf = async () => {
+  const handleExportPdf = async () => {
     if (!report) return;
     setPreviewing(true);
     try {
       await previewRevenueReportPdf(report);
     } catch (error) {
-      toast.error(error instanceof PreviewBlockedError ? error.message : extractErrorMessage(error, 'Failed to open the Revenue Report PDF preview'));
+      toast.error(error instanceof PreviewBlockedError ? error.message : extractErrorMessage(error, 'Failed to open the Revenue Report PDF'));
     } finally {
       setPreviewing(false);
     }
   };
 
-  if (isError && !report) return <PageError message="Failed to load the revenue report" onRetry={refetch} />;
-
-  const showReport = !rangeProblem && report;
+  const selectClass = 'h-10 rounded-xl border-[color:var(--color-border)] bg-white/50 text-[#161a20] dark:border-[color:var(--color-border)] dark:bg-slate-900/50 dark:text-slate-100';
 
   return (
     <div className="space-y-6">
@@ -523,81 +532,77 @@ export function RevenueReportPage() {
             <FileChartColumn className="h-6 w-6" /> Revenue Report
           </h1>
           <p className="mt-1 text-sm text-[#616a74] dark:text-slate-400">
-            Verified payments received, grouped by day, week, month or year.
+            Choose a Period, then click Generate Report.
           </p>
         </div>
-        <Button variant="gold" className="rounded-lg" onClick={handlePreviewPdf} disabled={previewing || Boolean(rangeProblem) || !showsSelection}>
+        <Button variant="gold" className="rounded-lg" onClick={handleExportPdf} disabled={previewing || !showsApplied}>
           {previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}
-          Generate Report
+          Export PDF
         </Button>
       </div>
 
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-4">
-          {/* Quick Range (2026-12-07, the user's mockup): full width; it sets the dates, and the grouping too unless Custom. */}
-          <div className="space-y-1.5">
-            <Label htmlFor="revenue-range" className="block">Quick Range</Label>
-            <Select value={range} onValueChange={(value) => pickRange(value as RevenueRange)}>
-              <SelectTrigger
-                id="revenue-range"
-                className="h-10 rounded-xl border-[color:var(--color-border)] bg-white/50 text-[#161a20] dark:border-[color:var(--color-border)] dark:bg-slate-900/50 dark:text-slate-100"
-              >
-                <SelectValue>{REVENUE_RANGE_LABELS[range]}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {REVENUE_RANGES.map((option) => (
-                  <SelectItem key={option} value={option} className="data-[state=checked]:font-semibold">{REVENUE_RANGE_LABELS[option]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          {/* Period (the dates) and Group By (the graph and table periods) apart (QA Issue #2, 2026-12-07). */}
+          <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+            <div className="min-w-0 space-y-1.5 sm:w-44">
+              <Label htmlFor="revenue-range" className="block">Period</Label>
+              <Select value={range} onValueChange={(value) => pickRange(value as RevenueRange)}>
+                <SelectTrigger id="revenue-range" className={selectClass}>
+                  <SelectValue>{REVENUE_RANGE_LABELS[range]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {REVENUE_RANGES.map((option) => (
+                    <SelectItem key={option} value={option} className="data-[state=checked]:font-semibold">{REVENUE_RANGE_LABELS[option]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="min-w-0 space-y-1.5 sm:w-44">
+              <Label htmlFor="revenue-group-by" className="block">Group By</Label>
+              <Select value={draft.groupBy} onValueChange={(value) => setGroupBy(value as RevenueGroupBy)}>
+                <SelectTrigger id="revenue-group-by" className={selectClass}>
+                  <SelectValue>{REVENUE_GROUP_BY_LABELS[draft.groupBy]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {REVENUE_GROUP_BY.map((option) => (
+                    <SelectItem key={option} value={option} className="data-[state=checked]:font-semibold">{REVENUE_GROUP_BY_LABELS[option]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              variant="gold"
+              className="col-span-2 h-10 rounded-xl sm:col-span-1"
+              onClick={generate}
+              disabled={Boolean(rangeProblem)}
+            >
+              {applied && isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Generate Report
+            </Button>
           </div>
           {customOpen && (
-            <div id="revenue-custom-range" className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="revenue-date-from" className="block">Start Date</Label>
-                  <ReportDateField id="revenue-date-from" value={params.dateFrom}
-                    max={params.dateTo && params.dateTo < today ? params.dateTo : today}
-                    onChange={(day) => setDate('dateFrom', day)} />
-                </div>
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="revenue-date-to" className="block">End Date</Label>
-                  <ReportDateField id="revenue-date-to" value={params.dateTo} min={params.dateFrom || undefined} max={today}
-                    onChange={(day) => setDate('dateTo', day)} />
-                </div>
+            <div id="revenue-custom-range" className="grid grid-cols-2 gap-3 sm:max-w-[22.75rem]">
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="revenue-date-from" className="block">From</Label>
+                <ReportDateField id="revenue-date-from" value={draft.dateFrom}
+                  max={draft.dateTo && draft.dateTo < today ? draft.dateTo : today}
+                  onChange={(day) => setDate('dateFrom', day)} />
               </div>
-              {/* Group By only with Custom (2026-12-07): it changes the grouping, the Start/End dates stay. */}
-              <div className="space-y-1.5">
-                <span id="revenue-group-by" className="block text-sm font-medium leading-none">Group By</span>
-                <div role="group" aria-labelledby="revenue-group-by" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-[color:var(--color-border)] bg-white/50 p-1 dark:bg-slate-900/50 sm:inline-grid sm:w-auto">
-                  {REVENUE_GROUP_BY.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      aria-pressed={params.groupBy === option}
-                      onClick={() => setGroupBy(option)}
-                      className={cn(
-                        'h-8 rounded-lg px-2 text-sm font-medium transition-colors sm:px-4',
-                        params.groupBy === option
-                          ? 'bg-[#171b21] text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
-                          : 'text-[#5d6671] hover:bg-white/80 hover:text-[#161a20] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
-                      )}
-                    >
-                      {REVENUE_GROUP_BY_BUTTON_LABELS[option]}
-                    </button>
-                  ))}
-                </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="revenue-date-to" className="block">To</Label>
+                <ReportDateField id="revenue-date-to" value={draft.dateTo} min={draft.dateFrom || undefined} max={today}
+                  onChange={(day) => setDate('dateTo', day)} />
               </div>
             </div>
           )}
-          {/* The selected range, also while Start/End are hidden: dates only, no range label (2026-12-06). */}
-          <p id="revenue-selected-range" className={cn('flex flex-wrap items-center gap-2 text-sm', mutedText)}>
-            <span>Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">
-              {isReportDay(params.dateFrom) && isReportDay(params.dateTo) ? formatReportRange(params.dateFrom, params.dateTo) : '—'}
-            </span></span>
-          </p>
           {rangeProblem && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{rangeProblem}</p>}
-          {!rangeProblem && isError && report && (
+          {!rangeProblem && changed && (
+            <p id="revenue-changed" role="status" className="rounded-lg border border-[#f5b400]/40 bg-[#f5b400]/10 px-3 py-2 text-sm text-[#9a6b00] dark:text-[#ffd36b]">
+              Selected {selectedRange}, by {REVENUE_GROUP_BY_LABELS[draft.groupBy].toLowerCase()}. The report below has not changed. Click Generate Report.
+            </p>
+          )}
+          {isError && report && (
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">
               Could not refresh the report.{' '}
               <button type="button" className="font-medium underline underline-offset-4" onClick={() => refetch()}>Try again</button>
@@ -606,45 +611,64 @@ export function RevenueReportPage() {
         </CardContent>
       </Card>
 
-      {isLoading && !rangeProblem ? (
+      {!applied ? (
+        <div id="revenue-no-report" className="rounded-2xl border border-dashed border-[color:var(--color-border)] px-4 py-8 text-center">
+          <p className="text-sm font-medium text-[#171b21] dark:text-slate-100">No report yet.</p>
+          <p className={cn('mt-1 text-sm', mutedText)}>
+            Choose a Period ({selectedRange}) and click <span className="font-semibold text-[#9a6b00] dark:text-[#ffd36b]">Generate Report</span>.
+          </p>
+        </div>
+      ) : isError && !report ? (
+        <PageError message="Failed to load the revenue report" onRetry={refetch} />
+      ) : !report ? (
         <div className="space-y-3">
           <div className="grid gap-3 md:grid-cols-3">
             {[0, 1, 2].map((key) => <Skeleton key={key} className="h-28 w-full rounded-2xl" />)}
           </div>
           <Skeleton className="h-64 w-full rounded-2xl" />
         </div>
-      ) : showReport ? (
-        <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
-          <SummaryCards report={report} />
-          <RevenueChart report={report} isDark={isDark} />
+      ) : (
+        <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} />
+      )}
+    </div>
+  );
+}
 
-          <Card className="overflow-hidden rounded-2xl">
-            <CardContent className="@container/report p-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                <h2 className="text-base font-semibold">
-                  {formatReportRange(report.dateFrom, report.dateTo)} · Group By: {REVENUE_GROUP_BY_LABELS[report.groupBy]}
-                </h2>
-                <span className={cn('text-xs', mutedText)}>Amounts in PHP</span>
-              </div>
-              <div className="border-y border-[color:var(--color-border)] bg-slate-200/80 px-4 py-2 text-center text-sm font-bold dark:bg-slate-800">
-                Verified Payments
-              </div>
-              {report.groups.length === 0 ? (
-                <p className={cn('p-6 text-center text-sm', mutedText)}>
-                  No verified payments from {formatReportDay(report.dateFrom)} to {formatReportDay(report.dateTo)}.
-                </p>
-              ) : (
-                <ReportTable report={report} />
-              )}
-              {report.rowLimitReached && (
-                <p className={cn('px-4 py-3 text-xs', mutedText)}>
-                  Showing the latest {report.rowCount.toLocaleString('en-PH')} of {report.totals.count.toLocaleString('en-PH')} payments. The totals include every payment.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
+/** The generated report: its date range, cards, graph and table, all from the same report. */
+export function RevenueReportView({ report, isDark, isFetching = false }: { report: RevenueReportData; isDark: boolean; isFetching?: boolean }) {
+  return (
+    <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
+      <p id="revenue-selected-range" className={cn('text-sm', mutedText)}>
+        Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatReportRange(report.dateFrom, report.dateTo)}</span>
+      </p>
+      <SummaryCards report={report} />
+      <RevenueChart report={report} isDark={isDark} />
+
+      <Card className="overflow-hidden rounded-2xl">
+        <CardContent className="@container/report p-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <h2 className="text-base font-semibold">
+              {formatReportRange(report.dateFrom, report.dateTo)} · Group By: {REVENUE_GROUP_BY_LABELS[report.groupBy]}
+            </h2>
+            <span className={cn('text-xs', mutedText)}>Amounts in PHP</span>
+          </div>
+          <div className="border-y border-[color:var(--color-border)] bg-slate-200/80 px-4 py-2 text-center text-sm font-bold dark:bg-slate-800">
+            Verified Payments
+          </div>
+          {report.groups.length === 0 ? (
+            <p className={cn('p-6 text-center text-sm', mutedText)}>
+              No verified payments from {formatReportDay(report.dateFrom)} to {formatReportDay(report.dateTo)}.
+            </p>
+          ) : (
+            <ReportTable report={report} />
+          )}
+          {report.rowLimitReached && (
+            <p className={cn('px-4 py-3 text-xs', mutedText)}>
+              Showing the latest {report.rowCount.toLocaleString('en-PH')} of {report.totals.count.toLocaleString('en-PH')} payments. The totals include every payment.
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

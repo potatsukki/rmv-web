@@ -10,10 +10,7 @@ export const REVENUE_GROUP_BY = ['day', 'week', 'month', 'year'] as const;
 export type RevenueGroupBy = (typeof REVENUE_GROUP_BY)[number];
 /** "Group By: Day" on the table heading and the PDF; "by day" in the chart subtitle. */
 export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
-/**
- * The grouping buttons, also the Quick Range dropdown's first four options. Since 2026-12-07 the buttons show
- * only with Custom and change only the grouping; the Quick Range sets the dates (`revenueRangeParams`).
- */
+/** The Period dropdown's first four options (2026-12-07): each sets the dates (`revenueRangeParams`). */
 export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueGroupBy, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
 /** A range may cover at most about ten years (the server's limit). */
@@ -163,38 +160,46 @@ function nextMonth(month: string): string {
 // ── Date range ──
 
 /**
- * Each grouping's default range, ending today (a Manila day), past to current (2026-12-06):
- * Daily = the last 7 days, Weekly = the last 4 Monday-to-Sunday weeks, Monthly = the last 12 months,
- * Yearly = the last 5 years. The current day/week/month/year is the last one (To Date).
+ * Each Period's dates, ending today (a Manila day) (QA Issue #2, 2026-12-07): Daily = today only,
+ * Weekly = the last 7 days (today and the 6 days before), Monthly = the 1st of this month to today,
+ * Yearly = January 1 to today.
  */
-export function revenueDefaultRange(groupBy: RevenueGroupBy, today: string): { dateFrom: string; dateTo: string } {
-  const year = Number(today.slice(0, 4));
-  const month = Number(today.slice(5, 7));
+export function revenueDefaultRange(period: RevenueGroupBy, today: string): { dateFrom: string; dateTo: string } {
   let dateFrom: string;
-  if (groupBy === 'week') dateFrom = addDays(weekStart(today), -21);
-  else if (groupBy === 'month') dateFrom = toDay(new Date(Date.UTC(year, month - 12, 1)));
-  else if (groupBy === 'year') dateFrom = `${year - 4}-01-01`;
-  else dateFrom = addDays(today, -6);
+  if (period === 'week') dateFrom = addDays(today, -6);
+  else if (period === 'month') dateFrom = `${today.slice(0, 7)}-01`;
+  else if (period === 'year') dateFrom = `${today.slice(0, 4)}-01-01`;
+  else dateFrom = today;
   return { dateFrom, dateTo: today };
 }
 
-/** The page opens on Daily: the last 7 days. */
+/**
+ * The Group By a Period starts with (2026-12-07); the user may change it. Daily, Weekly and Monthly by day,
+ * Yearly by month. (Daily by hour is not offered: the report groups by day at the finest.)
+ */
+export const REVENUE_PERIOD_GROUP_BY: Record<RevenueGroupBy, RevenueGroupBy> = { day: 'day', week: 'day', month: 'day', year: 'month' };
+
+/** The page's first selection: Period Daily (today), by day. No report until Generate Report. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
-  return { ...revenueDefaultRange('day', today), groupBy: 'day' };
+  return { ...revenueDefaultRange('day', today), groupBy: REVENUE_PERIOD_GROUP_BY.day };
 }
 
-/** The Quick Range dropdown (2026-12-07), in this order: a grouping's default range, or Custom Start/End. */
+/** The Period dropdown, in this order: Daily, Weekly, Monthly, Yearly, Custom (From/To). */
 export const REVENUE_RANGES = [...REVENUE_GROUP_BY, 'custom'] as const;
 export type RevenueRange = (typeof REVENUE_RANGES)[number];
 export const REVENUE_RANGE_LABELS: Record<RevenueRange, string> = { ...REVENUE_GROUP_BY_BUTTON_LABELS, custom: 'Custom' };
 
 /**
- * The report after a Quick Range pick: Daily/Weekly/Monthly/Yearly = that default range, grouped the same way;
- * Custom starts its Start/End dates and Group By from the report on screen.
+ * The selection after a Period pick: Daily/Weekly/Monthly/Yearly = its dates and its starting Group By;
+ * Custom keeps the selected dates and Group By as From/To.
  */
 export function revenueRangeParams(range: RevenueRange, current: RevenueReportParams, today: string): RevenueReportParams {
-  return range === 'custom' ? current : { ...revenueDefaultRange(range, today), groupBy: range };
+  return range === 'custom' ? current : { ...revenueDefaultRange(range, today), groupBy: REVENUE_PERIOD_GROUP_BY[range] };
 }
+
+/** True when two selections ask for the same report. */
+export const sameRevenueParams = (a: RevenueReportParams, b: RevenueReportParams) =>
+  a.dateFrom === b.dateFrom && a.dateTo === b.dateTo && a.groupBy === b.groupBy;
 
 /** Why the From/To dates cannot be reported, or null when they can (the server's rules). `today` is a Manila day. */
 export function revenueRangeProblem(dateFrom: string, dateTo: string, today: string): string | null {

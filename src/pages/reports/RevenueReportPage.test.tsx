@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  REVENUE_GROUP_BY, REVENUE_RANGES, REVENUE_RANGE_LABELS, revenueChartPoints, revenueDefaultRange, revenueRangeParams,
+  REVENUE_GROUP_BY, REVENUE_RANGES, REVENUE_RANGE_LABELS, revenueChartPoints, revenueDefaultRange, revenueRangeParams, sameRevenueParams,
   type RevenueReportData, type RevenueReportRow,
 } from '@/lib/revenue-report';
 
@@ -15,7 +15,7 @@ vi.mock('@/hooks/useReports', () => ({
   previewRevenueReportPdf: mocks.preview,
 }));
 
-import { RevenueReportPage } from './RevenueReportPage';
+import { RevenueReportPage, RevenueReportView } from './RevenueReportPage';
 
 const row = (id: string, receivedAt: string, extra: Partial<RevenueReportRow> = {}): RevenueReportRow => ({
   id, source: 'payment', receivedAt, day: receivedAt.slice(0, 10), customerName: 'Lindsay Tredes', type: 'project_payment',
@@ -64,6 +64,11 @@ function render(state: Record<string, unknown>) {
   return renderToStaticMarkup(<MemoryRouter><RevenueReportPage /></MemoryRouter>).replace(/<!-- -->/g, '');
 }
 
+/** The generated report (shown after Generate Report). */
+function renderView(data: RevenueReportData) {
+  return renderToStaticMarkup(<MemoryRouter><RevenueReportView report={data} isDark={false} /></MemoryRouter>).replace(/<!-- -->/g, '');
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -84,71 +89,65 @@ describe('RevenueReportPage', () => {
         ...report, dateFrom, dateTo: today, groupBy, groups: [group],
         totals: { ...group.totals, byMethod: [{ method: 'gcash', amount: 1000, count: 1 }] }, rowCount: 1,
       };
-      expect(render({ data })).toContain('recharts-responsive-container');
+      expect(renderView(data)).toContain('recharts-responsive-container');
       expect(revenueChartPoints(data).filter((point) => point.count > 0))
         .toEqual([expect.objectContaining({ key, total: 1000, count: 1 })]);
     });
   });
 
-  it('opens on Quick Range Daily, the last 7 days to today (Manila), by day, with only the dropdown (2026-12-07 mockup)', () => {
+  // QA Issue #2 (2026-12-07): Period + Group By + Generate Report; nothing on screen until Generate Report.
+  it('opens with Period Daily (today), Group By Day, Generate Report, no report and Export PDF disabled', () => {
+    // Even a cached report for this selection stays hidden until Generate Report.
     const html = render({ data: report });
-    expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-11-28', dateTo: '2026-12-04', groupBy: 'day' }, true);
-    // The selected range shows while Start/End are hidden: dates only, no label ("Month to date", "Last 7 days").
-    expect(html).toMatch(/id="revenue-selected-range"[^>]*><span>Date range: <span[^>]*>11\/28\/2026 - 12\/04\/2026<\/span><\/span><\/p>/);
-    for (const label of ['Month to date', 'Last 7 days', 'Last 4 weeks', 'Last 12 months', 'Last 5 years']) expect(html).not.toContain(label);
+    expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'day' }, false);
 
-    // The Quick Range dropdown, labelled, closed, shows the selected option and no icon.
-    expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Quick Range<\/label>/);
-    const trigger = html.match(/<button[^>]*id="revenue-range"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
-    expect(trigger).toContain('role="combobox"');
-    expect(trigger).toContain('aria-expanded="false"');
-    expect(trigger.replace(/<[^>]+>/g, '')).toBe('Daily');
-    expect(trigger.match(/<svg/g)).toHaveLength(1); // the chevron only
+    const trigger = (id: string) => html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>[\\s\\S]*?</button>`))?.[0] ?? '';
+    expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Period<\/label>/);
+    expect(trigger('revenue-range')).toContain('role="combobox"');
+    expect(trigger('revenue-range').replace(/<[^>]+>/g, '')).toBe('Daily');
+    expect(html).toMatch(/<label[^>]*for="revenue-group-by"[^>]*>Group By<\/label>/);
+    expect(trigger('revenue-group-by').replace(/<[^>]+>/g, '')).toBe('Day');
+    expect(html).toContain('Generate Report');
+    expect(html).not.toContain('Quick Range');
 
-    // Group By, Start Date and End Date show only with Custom; no Custom button.
-    for (const gone of [
-      'revenue-group-by', 'Group By</span>', 'aria-pressed', 'Start Date', 'End Date', 'aria-controls="revenue-custom-range"',
-      'id="revenue-custom-range"', 'id="revenue-date-from"', 'id="revenue-date-to"', 'type="date"',
-    ]) expect(html).not.toContain(gone);
+    // From/To only with Custom.
+    for (const gone of ['id="revenue-custom-range"', 'id="revenue-date-from"', 'id="revenue-date-to"', 'type="date"']) expect(html).not.toContain(gone);
 
-    // The report heading still names the active range while the inputs are hidden.
-    expect(html).toContain('11/28/2026 - 12/04/2026 · Group By: Day');
-    for (const gone of ['Quick range', 'Today', 'This Week', 'This Month', 'This Year']) expect(html).not.toContain(`>${gone}<`);
-    expect(html).not.toContain('aria-label="Quick range"');
-  });
-
-  it('Range options: Daily to Yearly set their default dates and grouping; Custom keeps the dates on screen (2026-12-07)', () => {
-    expect(REVENUE_RANGES.map((range) => REVENUE_RANGE_LABELS[range])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly', 'Custom']);
-
-    const today = '2026-12-04';
-    // Range Monthly, then Group By Weekly: the dates stayed, only the grouping changed.
-    const onScreen = { dateFrom: '2026-01-01', dateTo: today, groupBy: 'week' as const };
-    expect(REVENUE_GROUP_BY.map((range) => revenueRangeParams(range, onScreen, today))).toEqual([
-      { dateFrom: '2026-11-28', dateTo: today, groupBy: 'day' },
-      { dateFrom: '2026-11-09', dateTo: today, groupBy: 'week' },
-      { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
-      { dateFrom: '2022-01-01', dateTo: today, groupBy: 'year' },
-    ]);
-    // Same dates as before the dropdown (2026-12-06 default ranges).
-    for (const groupBy of REVENUE_GROUP_BY) {
-      expect(revenueRangeParams(groupBy, onScreen, today)).toEqual({ ...revenueDefaultRange(groupBy, today), groupBy });
+    // No report yet: no cards, graph, table or report Date range line.
+    expect(html).toContain('No report yet.');
+    expect(html).toContain('(12/04/2026 - 12/04/2026)');
+    for (const gone of ['Total revenue', 'recharts-responsive-container', 'Verified Payments', 'id="revenue-selected-range"', 'Group By: Day']) {
+      expect(html).not.toContain(gone);
     }
-    // Custom: From/To start from the dates and grouping on screen.
-    expect(revenueRangeParams('custom', onScreen, today)).toEqual(onScreen);
+    const exportButton = html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Export PDF<\/button>/)?.[0] ?? '';
+    expect(exportButton).toContain('disabled=""');
+    expect(html).not.toContain('Preview PDF');
   });
 
-  it('offers Generate Report (the PDF) only when the screen shows the selected dates and grouping', () => {
-    // "Generate Report" was "Preview PDF" until 2026-12-07.
-    const previewButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Generate Report<\/button>/)?.[0] ?? '';
-    expect(previewButton(render({ data: report }))).toContain('Generate Report');
-    expect(render({ data: report })).not.toContain('Preview PDF');
-    expect(previewButton(render({ data: report }))).not.toContain('disabled=""');
-    // Still showing the previous report (new grouping or range on its way, or its refresh failed).
-    expect(previewButton(render({ data: { ...report, groupBy: 'month' }, isFetching: true }))).toContain('disabled=""');
-    expect(previewButton(render({ data: { ...report, dateFrom: '2026-11-01' }, isError: true }))).toContain('disabled=""');
-    expect(previewButton(render({ isLoading: true }))).toContain('disabled=""');
+  it('Period sets the dates and a starting Group By; Custom keeps the selection (2026-12-07)', () => {
+    expect(REVENUE_RANGES.map((range) => REVENUE_RANGE_LABELS[range])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly', 'Custom']);
+    const today = '2026-12-07';
+    const selected = { dateFrom: '2026-11-01', dateTo: '2026-11-30', groupBy: 'week' as const };
+    expect(REVENUE_GROUP_BY.map((range) => revenueRangeParams(range, selected, today))).toEqual([
+      { dateFrom: '2026-12-07', dateTo: today, groupBy: 'day' },
+      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' },
+      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' },
+      { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
+    ]);
+    for (const range of REVENUE_GROUP_BY) expect(revenueRangeParams(range, selected, today)).toMatchObject(revenueDefaultRange(range, today));
+    expect(revenueRangeParams('custom', selected, today)).toEqual(selected);
+    expect(sameRevenueParams(selected, { ...selected })).toBe(true);
+    expect(sameRevenueParams(selected, { ...selected, groupBy: 'day' })).toBe(false);
   });
 
+  it('the report view takes every date from the one generated report', () => {
+    const html = renderView({ ...report, dateFrom: '2026-01-01', dateTo: '2026-12-04', groupBy: 'month' });
+    expect(html).toMatch(/id="revenue-selected-range"[^>]*>Date range: <span[^>]*>01\/01\/2026 - 12\/04\/2026<\/span>/);
+    expect(html).toContain('3 payments · 01/01/2026 - 12/04/2026');
+    expect(html).toContain('Verified payments received, 01/01/2026 - 12/04/2026, by month.');
+    expect(html).toContain('01/01/2026 - 12/04/2026 · Group By: Month');
+    expect(html).not.toContain('11/28/2026');
+  });
   it('lists the newest period first, marks the running one To Date and shows P0 periods (2026-12-05)', () => {
     const zero = { revenue: 0, count: 0, byType: byType(0, 0, 0) };
     const [dec1, dec4] = report.groups;
@@ -158,7 +157,7 @@ describe('RevenueReportPage', () => {
       { key: '2026-12-03', label: 'Thursday, December 3, 2026', dateFrom: '2026-12-03', dateTo: '2026-12-03', totals: zero, rows: [] },
       dec4!,
     ];
-    const html = render({ data: { ...report, groups: days } });
+    const html = renderView({ ...report, groups: days });
     const table = html.match(/<table[\s\S]*<\/table>/)?.[0] ?? '';
     const order = [...table.matchAll(/(\w+day, December \d, 2026)(?: \(To Date\))? Totals \((\d+) payments?\)/g)].map(([, label, count]) => `${label}:${count}`);
     expect(order).toEqual([
@@ -175,14 +174,14 @@ describe('RevenueReportPage', () => {
   });
 
   it('shows the totals by type and method', () => {
-    const html = render({ data: report });
+    const html = renderView(report);
     expect(html).toContain('₱8,700.00');
     expect(html).toContain('3 payments · 11/28/2026 - 12/04/2026');
     expect(html).toContain('QR Ph');
   });
 
   it('has no Shop Drawing column; an old Shop Drawing payment counts under Project Payment (2026-12-04)', () => {
-    const html = render({ data: report });
+    const html = renderView(report);
     const text = (fragment: string) => fragment.replace(/<[^>]+>/g, '|').split('|').map((part) => part.trim()).filter(Boolean);
 
     const byTypeCard = html.match(/By type<\/p><dl[^>]*>([\s\S]*?)<\/dl>/)?.[1] ?? '';
@@ -206,17 +205,17 @@ describe('RevenueReportPage', () => {
       type: 'revision_fee', amount: 500, description: 'Revision Fee — Kitchen Counter', receiptNumber: 'RMV-2026-00013',
     });
     const withRevision = { ...report, groups: [{ ...report.groups[0]!, rows: [revision] }] };
-    const html = render({ data: withRevision });
+    const html = renderView(withRevision);
     const card = html.match(/<div class="space-y-1 px-4 py-3">([\s\S]*?RMV-2026-00013[\s\S]*?)<\/div><\/div>/)?.[1] ?? '';
     expect(card).toContain('Revision Fee — Kitchen Counter');
     expect(card).toContain('OR RMV-2026-00013');
     expect(card).not.toContain('<span>Revision Fee</span>');
     // Other rows keep their tag.
-    expect(render({ data: report })).toContain('<span>Ocular Fee</span>');
+    expect(renderView(report)).toContain('<span>Ocular Fee</span>');
   });
 
   it('lists the payments like the PDF: gray bar, group headers, rows, Totals and Grand Total', () => {
-    const html = render({ data: report });
+    const html = renderView(report);
     expect(html).toContain('Verified Payments');
     expect(html).toContain('11/28/2026 - 12/04/2026 · Group By: Day');
     expect(html).toContain('Tuesday, December 1, 2026 Totals (2 payments)');
@@ -233,7 +232,7 @@ describe('RevenueReportPage', () => {
   });
 
   it('says so when no payment came in', () => {
-    const html = render({ data: emptyReport });
+    const html = renderView(emptyReport);
     expect(html).toContain('recharts-responsive-container');
     // The last 7 days, Nov 28 to Dec 4: seven zero days.
     expect(revenueChartPoints(emptyReport).map((point) => point.total)).toEqual([0, 0, 0, 0, 0, 0, 0]);
@@ -244,12 +243,13 @@ describe('RevenueReportPage', () => {
   });
 
   it('notes when the list was cut but the totals were not', () => {
-    const html = render({ data: { ...report, rowCount: 3, rowLimitReached: true, totals: { ...report.totals, count: 5001 } } });
+    const html = renderView({ ...report, rowCount: 3, rowLimitReached: true, totals: { ...report.totals, count: 5001 } });
     expect(html).toContain('Showing the latest 3 of 5,001 payments. The totals include every payment.');
   });
 
-  it('shows loading placeholders, then an error with a retry', () => {
-    expect(render({ isLoading: true })).not.toContain('Verified Payments');
-    expect(render({ isError: true })).toContain('Failed to load the revenue report');
+  it('a failed load before any report keeps the filters (no full-page error before Generate Report)', () => {
+    const html = render({ isError: true });
+    expect(html).toContain('id="revenue-range"');
+    expect(html).toContain('No report yet.');
   });
 });
