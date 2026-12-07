@@ -113,9 +113,11 @@ describe('RevenueReportPage', () => {
     expect(html).not.toContain('aria-label="Quick range"');
   });
 
-  it('offers the PDF preview only when the screen shows the selected dates and grouping', () => {
-    const previewButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Preview PDF<\/button>/)?.[0] ?? '';
-    expect(previewButton(render({ data: report }))).toContain('Preview PDF');
+  it('offers Generate Report (the PDF) only when the screen shows the selected dates and grouping', () => {
+    // "Generate Report" was "Preview PDF" until 2026-12-07.
+    const previewButton = (html: string) => html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Generate Report<\/button>/)?.[0] ?? '';
+    expect(previewButton(render({ data: report }))).toContain('Generate Report');
+    expect(render({ data: report })).not.toContain('Preview PDF');
     expect(previewButton(render({ data: report }))).not.toContain('disabled=""');
     // Still showing the previous report (new grouping or range on its way, or its refresh failed).
     expect(previewButton(render({ data: { ...report, groupBy: 'month' }, isFetching: true }))).toContain('disabled=""');
