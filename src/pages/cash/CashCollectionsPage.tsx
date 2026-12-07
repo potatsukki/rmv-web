@@ -1,21 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { format } from 'date-fns';
-import { Wallet, AlertTriangle, Banknote, Loader2, MapPin, Clock, User, Phone, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Wallet, AlertTriangle, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { MAX_PAYMENT_AMOUNT } from '@/lib/money';
 
-import { extractErrorMessage, extractItems } from '@/lib/utils';
+import { extractErrorMessage } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { OnsiteCashDialog, type OnsiteCashTarget } from '@/components/shared/OnsiteCashDialog';
-import { cashPersonName, describeCashCollection, describeCollectionReceipt, ONSITE_CASH_STATUSES } from '@/lib/onsite-cash';
+import { CASH_COLLECTIONS_TAB, cashPersonName, describeCashCollection, describeCollectionReceipt } from '@/lib/onsite-cash';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { StatusBadge } from '@/components/shared/StatusBadge';
-import { resolveAppointmentWorkflowStatus } from '@/lib/workflow-status';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageError } from '@/components/shared/PageError';
 import {
@@ -23,9 +21,8 @@ import {
   useCashDiscrepancies,
   useReceiveCash,
   useResolveDiscrepancy,
-  usePendingCashAppointments,
 } from '@/hooks/useCash';
-import type { CashDiscrepancy, PendingCashAppointment } from '@/hooks/useCash';
+import type { CashDiscrepancy } from '@/hooks/useCash';
 import { useAuthStore } from '@/stores/auth.store';
 import { Role, CashCollectionStatus } from '@/lib/constants';
 import type { CashCollection } from '@/lib/types';
@@ -41,14 +38,10 @@ import {
 const formatCurrency = (v: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(v);
 
-const formatSlotTime = (slot: string) => {
-  const parts = slot.split(':').map(Number);
-  const h = parts[0] ?? 0;
-  const m = parts[1] ?? 0;
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  const hour12 = h % 12 || 12;
-  return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
-};
+// ── Payments → Cash Collections (2026-12-07) ──
+// This was the Cash Flow page (/cash). It is now a tab of Payments (?tab=cash-collections); /cash redirects
+// there. Its Pending Cash Payments list was removed: customers no longer choose "cash" (2026-11-25/26),
+// and older cash_pending bookings are still in Payments → Ocular Fees for the Cashier and Admin.
 
 // ── Recorded Collections filter + pages (2026-11-29) ──
 // "To Receive" (?status=collected) is the dashboard's Cash to Receive / Pending Turnover card: same
@@ -69,7 +62,7 @@ export function cashFlowFilterLabel(filter: CashFlowFilter, salesStaffView: bool
   }
 }
 
-/** The filter and page in the Cash Flow URL; anything unknown falls back to All, page 1. */
+/** The filter and page in the Cash Collections URL; anything unknown falls back to All, page 1. */
 export function parseCashFlowSearch(searchParams: URLSearchParams): { filter: CashFlowFilter; page: number } {
   const status = searchParams.get('status') as CashFlowFilter | null;
   const page = Number(searchParams.get('page'));
@@ -130,20 +123,15 @@ export function CashCollectionsPage() {
   const discrepancySearch = parseDiscrepancySearch(searchParams);
   const discrepancySectionRef = useRef<HTMLDivElement | null>(null);
   const scrolledToDiscrepancies = useRef(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [receiveDialog, setReceiveDialog] = useState({ open: false, id: '', amount: '' });
   const [resolveDialog, setResolveDialog] = useState({ open: false, id: '' });
   const [resolution, setResolution] = useState('');
-
-  // The sales staff records the customer's cash for the ocular fee at the site.
-  const [recordTarget, setRecordTarget] = useState<OnsiteCashTarget | null>(null);
 
   const isCashier = user?.roles.some((r) => [Role.CASHIER, Role.ADMIN].includes(r));
   const isAdmin = user?.roles.some((r) => [Role.ADMIN].includes(r));
   const isSalesStaff = user?.roles.includes(Role.SALES_STAFF);
 
-  const { data: pendingAppointments, isLoading: pendingLoading, isError: pendingError, refetch: pendingRefetch } = usePendingCashAppointments();
-  const { data: collections, isLoading: collectionsLoading } = useCashCollections(cashFlowQueryParams(filter, page));
+  const { data: collections, isLoading: collectionsLoading, isError: collectionsError, refetch: collectionsRefetch } = useCashCollections(cashFlowQueryParams(filter, page));
   const { data: discrepancies, isLoading: discrepanciesLoading } = useCashDiscrepancies(
     !!isAdmin,
     discrepancyQueryParams(discrepancySearch.filter, discrepancySearch.page),
@@ -151,7 +139,6 @@ export function CashCollectionsPage() {
   const receiveMutation = useReceiveCash();
   const resolveMutation = useResolveDiscrepancy();
 
-  const pendingCashList = extractItems<PendingCashAppointment>(pendingAppointments);
   const collectionList: CashCollection[] = collections?.items ?? [];
   const collectionTotal = collections?.total ?? 0;
   const lastPage = cashFlowLastPage(collectionTotal, collections?.limit);
@@ -163,6 +150,8 @@ export function CashCollectionsPage() {
 
   const setCashFlowSearch = (nextFilter: CashFlowFilter, nextPage: number) => {
     const next = new URLSearchParams(searchParams);
+    // Keep the tab in the URL, so a refresh or Back stays on Cash Collections.
+    next.set('tab', CASH_COLLECTIONS_TAB);
     if (nextFilter === 'all') next.delete('status'); else next.set('status', nextFilter);
     if (nextPage > 1) next.set('page', String(nextPage)); else next.delete('page');
     setSearchParams(next, { replace: true });
@@ -177,6 +166,7 @@ export function CashCollectionsPage() {
 
   const setDiscrepancySearch = (nextFilter: DiscrepancyFilter, nextPage: number) => {
     const next = new URLSearchParams(searchParams);
+    next.set('tab', CASH_COLLECTIONS_TAB);
     next.set('discrepancy', nextFilter);
     if (nextPage > 1) next.set('dpage', String(nextPage)); else next.delete('dpage');
     setSearchParams(next, { replace: true });
@@ -196,15 +186,6 @@ export function CashCollectionsPage() {
     scrolledToDiscrepancies.current = true;
     discrepancySectionRef.current?.scrollIntoView({ block: 'start' });
   }, [discrepancySearch.requested, discrepanciesLoaded]);
-
-  const openRecordDialog = (appt: PendingCashAppointment) => {
-    setRecordTarget({
-      kind: 'ocular',
-      appointmentId: appt._id,
-      amount: appt.ocularFee,
-      customerAcknowledged: Boolean(appt.ocularFeeNonRefundableAckAt),
-    });
-  };
 
   const handleReceive = async () => {
     const amt = parseFloat(receiveDialog.amount);
@@ -240,7 +221,7 @@ export function CashCollectionsPage() {
     }
   };
 
-  if (pendingError) return <PageError onRetry={pendingRefetch} />;
+  if (collectionsError) return <PageError onRetry={collectionsRefetch} />;
 
   const dialogContentClassName =
     'max-w-md rounded-2xl border border-[#d6d9df] bg-[linear-gradient(180deg,rgba(255,255,255,1)_0%,rgba(246,248,251,1)_100%)] text-[#111827] shadow-[0_28px_70px_rgba(15,23,42,0.18)] dark:border-white/12 dark:bg-[linear-gradient(180deg,rgba(9,14,22,1)_0%,rgba(6,10,17,1)_100%)] dark:text-slate-100 dark:shadow-[0_30px_80px_rgba(0,0,0,0.52)]';
@@ -253,185 +234,6 @@ export function CashCollectionsPage() {
 
   return (
     <div className="space-y-8">
-      {/* Page Header */}
-      <div className="metal-panel rounded-[1.75rem] p-5">
-        <h1 className="text-2xl font-bold tracking-tight text-[#1d1d1f] dark:text-slate-50">Cash Flow</h1>
-        <p className="mt-1 text-sm text-[#616a74] dark:text-slate-300">Manage pending cash payments and collections</p>
-      </div>
-
-      {/* ═══ Pending Cash Appointments ═══ */}
-      <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Banknote className="h-5 w-5 text-[#6e6e73] dark:text-slate-300" />
-          <h2 className="text-lg font-semibold text-[#1d1d1f] dark:text-slate-100">Pending Cash Payments</h2>
-          {pendingCashList.length > 0 && (
-            <span className="ml-1 rounded-full bg-[#1d1d1f] px-2.5 py-0.5 text-xs font-medium text-white dark:bg-slate-100 dark:text-slate-950">
-              {pendingCashList.length}
-            </span>
-          )}
-        </div>
-
-        {pendingLoading ? (
-          <div className="space-y-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Card key={i} className="rounded-xl border-[#e5e5ea]">
-                <CardContent className="p-4">
-                  <Skeleton className="h-16 w-full" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          ) : pendingCashList.length === 0 ? (
-          <EmptyState
-            icon={<Banknote className="h-8 w-8" />}
-            title="No pending cash payments"
-            description="Cash payments will appear here when customers choose cash for their ocular fee."
-          />
-        ) : (
-          <div className="space-y-3">
-              {pendingCashList.map((appt) => {
-              const isExpanded = expandedId === appt._id;
-              const canRecord = ONSITE_CASH_STATUSES.includes(appt.status);
-
-              return (
-                <Card
-                  key={appt._id}
-                  className={`metal-panel rounded-xl border transition-all ${
-                    isExpanded ? 'border-[#1d1d1f]/20 shadow-md dark:border-slate-600' : 'border-[#e5e5ea] hover:border-[#d2d2d7] dark:border-slate-700 dark:hover:border-slate-500'
-                  }`}
-                >
-                  {/* Table Row */}
-                  <button
-                    type="button"
-                    className="w-full p-4 text-left"
-                    onClick={() => setExpandedId(isExpanded ? null : appt._id)}
-                  >
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-4 min-w-0 flex-1">
-                        <div className="silver-sheen flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#2b3138]">
-                          <User className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-[#1d1d1f] dark:text-slate-100 truncate">{appt.customerName ?? 'Unknown'}</p>
-                          <p className="text-sm text-[#616a74] dark:text-slate-300 truncate">
-                            {appt.date} &middot; {formatSlotTime(appt.slotCode)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <div className="text-right hidden sm:block">
-                          <p className="font-semibold text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFee)}</p>
-                          <StatusBadge status={resolveAppointmentWorkflowStatus(appt).key} label={resolveAppointmentWorkflowStatus(appt).label} />
-                        </div>
-                        {isExpanded ? (
-                          <ChevronUp className="h-5 w-5 text-[#6e6e73] dark:text-slate-300" />
-                        ) : (
-                          <ChevronDown className="h-5 w-5 text-[#6e6e73] dark:text-slate-300" />
-                        )}
-                      </div>
-                    </div>
-                    {/* Mobile: show amount + status below */}
-                    <div className="flex items-center gap-2 mt-2 sm:hidden">
-                      <p className="font-semibold text-[#1d1d1f] dark:text-slate-100 text-sm">{formatCurrency(appt.ocularFee)}</p>
-                      <StatusBadge status={resolveAppointmentWorkflowStatus(appt).key} label={resolveAppointmentWorkflowStatus(appt).label} />
-                    </div>
-                  </button>
-
-                  {/* Expanded Detail */}
-                  {isExpanded && (
-                    <div className="border-t border-[#e5e5ea] px-4 pb-4 pt-3 dark:border-slate-700">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {/* Customer Info */}
-                        <div className="space-y-3">
-                          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73] dark:text-slate-400">Customer Details</h3>
-                          <div className="space-y-2">
-                            <div className="flex items-start gap-2.5">
-                              <User className="mt-0.5 h-4 w-4 shrink-0 text-[#6e6e73] dark:text-slate-400" />
-                              <span className="text-sm text-[#1d1d1f] dark:text-slate-100">{appt.customerName ?? 'N/A'}</span>
-                            </div>
-                            {appt.customerPhone && (
-                              <div className="flex items-start gap-2.5">
-                                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#6e6e73] dark:text-slate-400" />
-                                <span className="text-sm text-[#1d1d1f] dark:text-slate-100">{appt.customerPhone}</span>
-                              </div>
-                            )}
-                            {appt.formattedAddress && (
-                              <div className="flex items-start gap-2.5">
-                                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#6e6e73] dark:text-slate-400" />
-                                <span className="text-sm text-[#1d1d1f] dark:text-slate-100">{appt.formattedAddress}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Payment Info */}
-                        <div className="space-y-3">
-                          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73] dark:text-slate-400">Ocular Fee Breakdown</h3>
-                          <div className="space-y-2 text-sm">
-                            {appt.ocularFeeBreakdown && (
-                              <>
-                                <div className="flex justify-between">
-                                  <span className="text-[#6e6e73] dark:text-slate-300">Base Fee</span>
-                                  <span className="text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFeeBreakdown.baseFee)}</span>
-                                </div>
-                                {appt.ocularFeeBreakdown.additionalDistanceKm > 0 && (
-                                  <div className="flex justify-between">
-                                    <span className="text-[#6e6e73] dark:text-slate-300">Additional Distance ({appt.ocularFeeBreakdown.additionalDistanceKm.toFixed(1)} km)</span>
-                                    <span className="text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFeeBreakdown.additionalFee)}</span>
-                                  </div>
-                                )}
-                                <div className="flex justify-between border-t border-[#e5e5ea] pt-2 font-semibold dark:border-slate-700">
-                                  <span className="text-[#1d1d1f] dark:text-slate-100">Total</span>
-                                  <span className="text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFeeBreakdown.total)}</span>
-                                </div>
-                              </>
-                            )}
-                            {!appt.ocularFeeBreakdown && (
-                              <div className="flex justify-between font-semibold">
-                                <span className="text-[#1d1d1f] dark:text-slate-100">Ocular Fee</span>
-                                <span className="text-[#1d1d1f] dark:text-slate-100">{formatCurrency(appt.ocularFee)}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Schedule Info */}
-                      <div className="mt-4 flex items-center gap-2 text-sm text-[#6e6e73] dark:text-slate-300">
-                        <Clock className="h-4 w-4" />
-                        <span>Scheduled: {appt.date} at {formatSlotTime(appt.slotCode)}</span>
-                      </div>
-
-                      {/* Record Button */}
-                      <div className="mt-4 border-t border-[#e5e5ea] pt-3 dark:border-slate-700">
-                        {!isSalesStaff ? (
-                          <p className="text-sm italic text-[#8e8e93] dark:text-slate-400">
-                            The sales staff records this cash at the site. If the customer pays at the office, record it in the Ocular Fee queue.
-                          </p>
-                        ) : canRecord ? (
-                          <Button
-                            variant="prominent"
-                            onClick={() => openRecordDialog(appt)}
-                            className="rounded-xl"
-                          >
-                            <Banknote className="mr-2 h-4 w-4" />
-                            Record Cash Payment
-                          </Button>
-                        ) : (
-                          <p className="text-sm italic text-[#8e8e93] dark:text-slate-400">
-                            Record the cash once you are at the site (visit In Progress) or after the visit is completed.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
       {/* ═══ Recorded Collections ═══ */}
       <div className="space-y-4">
         <div className="flex items-center gap-2">
@@ -734,20 +536,6 @@ export function CashCollectionsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* ═══ Record Cash Payment (sales staff, at the site) ═══ */}
-      {recordTarget && (
-        <OnsiteCashDialog
-          target={recordTarget}
-          open={Boolean(recordTarget)}
-          onOpenChange={(open) => {
-            if (!open) {
-              setRecordTarget(null);
-              setExpandedId(null);
-            }
-          }}
-        />
-      )}
     </div>
   );
 }

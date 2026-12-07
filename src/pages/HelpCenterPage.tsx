@@ -33,6 +33,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useConfigs, useUpdateConfig } from '@/hooks/useConfig';
 import { canAccessPath } from '@/lib/auth-routing';
 import { Role } from '@/lib/constants';
+import { cashCollectionsPath } from '@/lib/onsite-cash';
 import { useAuthStore } from '@/stores/auth.store';
 
 type HelpSection = { heading: string; body: string };
@@ -400,7 +401,7 @@ const KNOWLEDGE_BASE: HelpCategory[] = [
         ],
         systemLinks: [
           { label: 'Cashier Queue', path: '/payments?tab=cashier-queue' },
-          { label: 'Cash Flow', path: '/cash' },
+          { label: 'Cash Collections', path: cashCollectionsPath() },
         ],
       },
 
@@ -441,7 +442,7 @@ const KNOWLEDGE_BASE: HelpCategory[] = [
           'Confirm received totals against expected',
           'Document and resolve discrepancies with context',
         ],
-        systemLinks: [{ label: 'Cash Flow', path: '/cash' }],
+        systemLinks: [{ label: 'Cash Collections', path: cashCollectionsPath() }],
       },
     ],
   },

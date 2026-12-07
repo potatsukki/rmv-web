@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Role } from '@/lib/constants';
-import { getSidebarNavGroups, getVisibleNavigationPaths, mobileMenuItems } from './navigation';
+import { getSidebarNavGroups, getVisibleNavigationPaths, mobileBottomTabItems, mobileMenuItems } from './navigation';
 
 const titles = (roles: Role[]) => getSidebarNavGroups(roles).map((group) => group.title);
 
@@ -41,5 +41,23 @@ describe('getSidebarNavGroups', () => {
     }
     expect(mobileMenuItems.find((item) => item.path === '/reports/revenue')).toBeUndefined();
     expect(mobileMenuItems.find((item) => item.path === '/reports')?.roles).toEqual([Role.ADMIN, Role.CASHIER]);
+  });
+
+  it('has no Cash Flow: its collections are Payments → Cash Collections (2026-12-07)', () => {
+    const financialItems = (role: Role) => getSidebarNavGroups([role])
+      .find((group) => group.title === 'Financials')!.items
+      .filter((item) => item.roles.includes(role))
+      .map((item) => item.label);
+    expect(financialItems(Role.CASHIER)).toEqual(['Payments', 'Transaction History']);
+    expect(financialItems(Role.ADMIN)).toEqual(['Payments', 'Transaction History']);
+    expect(financialItems(Role.SALES_STAFF)).toEqual(['Payments']);
+    for (const role of Object.values(Role)) {
+      expect(getVisibleNavigationPaths([role])).not.toContain('/cash');
+    }
+    expect(mobileBottomTabItems.find((item) => item.path === '/cash')).toBeUndefined();
+    expect(mobileMenuItems.find((item) => item.path.startsWith('/cash'))).toBeUndefined();
+    const mobileCash = mobileMenuItems.find((item) => item.label === 'Cash Collections');
+    expect(mobileCash?.path).toBe('/payments?tab=cash-collections');
+    expect(mobileCash?.roles).toEqual([Role.SALES_STAFF, Role.CASHIER, Role.ADMIN]);
   });
 });

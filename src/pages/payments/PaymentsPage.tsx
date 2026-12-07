@@ -67,6 +67,8 @@ import { useLatestBlueprint } from '@/hooks/useBlueprints';
 import { CashierQueuePage } from './CashierQueuePage';
 import { GcashPayment } from './components/GcashPayment';
 import { OcularFeeQueuePage } from '../appointments/OcularFeeQueuePage';
+import { CashCollectionsPage } from '../cash/CashCollectionsPage';
+import { CASH_COLLECTIONS_TAB, canSeeCashCollections } from '@/lib/onsite-cash';
 
 const formatCurrency = (v: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(v);
@@ -311,6 +313,8 @@ export function PaymentsPage() {
 
   const location = useLocation();
   const isCashier = user?.roles.some((r: string) => [Role.CASHIER, Role.ADMIN].includes(r as Role));
+  // Cash Collections (2026-12-07, was the Cash Flow page): Cashier, Admin and Sales Staff.
+  const canSeeCash = canSeeCashCollections(user?.roles);
   const shouldHideAmount = user?.roles.some((r: string) => [Role.ADMIN, Role.APPOINTMENT_AGENT].includes(r as Role));
   const { data: unpaidOcularFees } = useUnpaidOcularFees();
   const { data: pendingOcularFees } = usePendingOcularFees(!!isCashier);
@@ -445,14 +449,22 @@ export function PaymentsPage() {
   // Handle ?tab= query param for deep linking
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab && ['payments', 'cashier-queue', 'ocular-fees'].includes(tab)) {
+    const cashTab = tab === CASH_COLLECTIONS_TAB && canSeeCash;
+    if (tab && (['payments', 'cashier-queue', 'ocular-fees'].includes(tab) || cashTab)) {
       setActiveTab(tab);
       // If we switched to a tab, clear project selection to show the tab content
       if (tab !== 'payments') {
         setSelectedProjectId('');
       }
     }
-  }, [searchParams]);
+  }, [searchParams, canSeeCash]);
+
+  // A tab click goes in the URL (2026-12-07): a refresh or Back stays on that tab, and the
+  // Cash Collections filters (status, page, discrepancy) do not follow into another tab.
+  const selectTab = (tab: string) => {
+    setActiveTab(tab);
+    setSearchParams({ tab }, { replace: true });
+  };
 
   // Detect ?paid=1 redirect from PayMongo checkout
   useEffect(() => {
@@ -598,6 +610,7 @@ export function PaymentsPage() {
               { key: 'cashier-queue', label: 'Cashier Queue', show: !!isCashier },
               { key: 'ocular-fees', label: pendingOcularFeeCount ? `Ocular Fees (${pendingOcularFeeCount})` : 'Ocular Fees', show: !!isCashier },
               { key: 'design-fees', label: 'Project Fees', show: !!isCashier },
+              { key: CASH_COLLECTIONS_TAB, label: 'Cash Collections', show: canSeeCash },
             ].filter((tab) => tab.show);
 
             if (availableTabs.length <= 1) return null;
@@ -608,7 +621,7 @@ export function PaymentsPage() {
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setActiveTab(tab.key)}
+                    onClick={() => selectTab(tab.key)}
                     aria-pressed={activeTab === tab.key}
                     className={`whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-medium transition-all ${
                       activeTab === tab.key
@@ -861,6 +874,11 @@ export function PaymentsPage() {
           {/* ── TAB: Design Fees ── */}
           {activeTab === 'design-fees' && isCashier && (
             <DesignFeeQueue />
+          )}
+
+          {/* ── TAB: Cash Collections (was the Cash Flow page) ── */}
+          {activeTab === CASH_COLLECTIONS_TAB && canSeeCash && (
+            <CashCollectionsPage />
           )}
 
 

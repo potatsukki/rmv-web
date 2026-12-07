@@ -1,4 +1,5 @@
 import { Role } from '@/lib/constants';
+import { cashCollectionsPath } from '@/lib/onsite-cash';
 import {
   Calendar,
   FolderKanban,
@@ -73,22 +74,17 @@ export const sidebarNavGroups: NavGroup[] = [
     title: 'Financials',
     items: [
       {
+        // Sales Staff since 2026-12-07: their Cash Collections (was Cash Flow) is a tab of Payments.
         label: 'Payments',
         path: '/payments',
         icon: CreditCard,
-        roles: [Role.CUSTOMER, Role.CASHIER, Role.ADMIN],
+        roles: [Role.CUSTOMER, Role.CASHIER, Role.SALES_STAFF, Role.ADMIN],
       },
       {
         label: 'Transaction History',
         path: '/transactions',
         icon: Receipt,
         roles: [Role.CASHIER, Role.ADMIN],
-      },
-      {
-        label: 'Cash Flow',
-        path: '/cash',
-        icon: Banknote,
-        roles: [Role.SALES_STAFF, Role.CASHIER, Role.ADMIN],
       },
     ],
   },
@@ -143,12 +139,6 @@ export const mobileBottomTabItems: NavItem[] = [
     roles: [Role.CUSTOMER, Role.CASHIER, Role.SALES_STAFF, Role.ADMIN],
   },
   {
-    label: 'Cash',
-    path: '/cash',
-    icon: Banknote,
-    roles: [Role.CASHIER],
-  },
-  {
     label: 'Analytics',
     path: '/reports',
     icon: BarChart3,
@@ -165,8 +155,8 @@ export const mobileBottomTabItems: NavItem[] = [
 export const mobileMenuItems: NavItem[] = [
 
   {
-    label: 'Cash Management',
-    path: '/cash',
+    label: 'Cash Collections',
+    path: cashCollectionsPath(),
     icon: Banknote,
     roles: [Role.SALES_STAFF, Role.CASHIER, Role.ADMIN],
   },

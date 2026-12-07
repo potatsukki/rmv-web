@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router';
 import { Suspense, lazy, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
 import { api, fetchCsrfToken } from '@/lib/api';
@@ -10,6 +10,7 @@ import { PageLoader } from '@/components/shared/PageLoader';
 import { LandingPageLoader } from '@/components/shared/LandingPageLoader';
 import { AuthPageLoader } from '@/components/shared/AuthPageLoader';
 import { Role } from '@/lib/constants';
+import { cashCollectionsPath } from '@/lib/onsite-cash';
 
 const LoginPage = lazy(() =>
   import('@/pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })),
@@ -121,6 +122,12 @@ function ProjectOcularIndexRedirect() {
   const { projectId } = useParams<{ projectId: string }>();
   return <Navigate to={`/projects/${projectId}`} replace />;
 }
+
+/** The Cash Flow page (/cash) became Payments → Cash Collections (2026-12-07); old links keep their filters. */
+function LegacyCashRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={cashCollectionsPath(search)} replace />;
+}
 const BookAppointmentPage = lazy(() =>
   import('@/pages/appointments/BookAppointmentPage').then((module) => ({
     default: module.BookAppointmentPage,
@@ -175,11 +182,6 @@ const TransactionHistoryPage = lazy(() =>
   import('@/pages/payments/TransactionHistoryPage').then((module) => ({ default: module.TransactionHistoryPage })),
 );
 
-const CashCollectionsPage = lazy(() =>
-  import('@/pages/cash/CashCollectionsPage').then((module) => ({
-    default: module.CashCollectionsPage,
-  })),
-);
 const ReportsPage = lazy(() =>
   import('@/pages/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
 );
@@ -432,7 +434,8 @@ export default function App() {
                   />
                 }
               >
-                <Route path="/cash" element={<CashCollectionsPage />} />
+                {/* Cash Flow was removed (2026-12-07): its collections are Payments → Cash Collections. */}
+                <Route path="/cash" element={<LegacyCashRedirect />} />
               </Route>
 
               <Route element={<ProtectedRoute allowedRoles={REPORT_ROLES} />}>

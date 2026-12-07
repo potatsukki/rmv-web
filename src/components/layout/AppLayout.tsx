@@ -25,6 +25,7 @@ import { useUnreadNotificationCount } from '@/hooks/useNotifications';
 import { invalidateFabricationTeamQueries } from '@/hooks/useProjects';
 import { connectSocket } from '@/lib/socket';
 import { Role } from '@/lib/constants';
+import { cashCollectionsPath } from '@/lib/onsite-cash';
 import { api } from '@/lib/api';
 import { canAccessPath } from '@/lib/auth-routing';
 import { getVisibleNavigationPaths } from './navigation';
@@ -46,7 +47,6 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   blueprints: { title: 'Blueprints', description: 'Technical drawings & costings' },
   fabrication: { title: 'Fabrication', description: 'Workshop progress & updates' },
   payments: { title: 'Payments', description: 'Invoices and payment tracking' },
-  cash: { title: 'Cash Flow', description: 'Cash collection management' },
   reports: { title: 'Reports', description: 'Analytics and insights' },
   'reports/revenue': { title: 'Revenue Report', description: 'Verified payments by day, week, month or year' },
   users: { title: 'Manage Accounts', description: 'User and access management' },
@@ -114,14 +114,15 @@ const quickSearchItems: QuickSearchItem[] = [
     path: '/payments',
     description: 'Invoices, payment records, and payment statuses',
     keywords: ['billing', 'invoice', 'payment records'],
-    roles: [Role.CUSTOMER, Role.CASHIER, Role.ADMIN],
+    roles: [Role.CUSTOMER, Role.CASHIER, Role.SALES_STAFF, Role.ADMIN],
   },
   {
-    title: 'Cash Flow',
-    path: '/cash',
-    description: 'Cash collection management',
-    keywords: ['collections', 'finance', 'cash'],
-    roles: [Role.CASHIER, Role.ADMIN],
+    // Was the Cash Flow page (/cash) until 2026-12-07.
+    title: 'Cash Collections',
+    path: cashCollectionsPath(),
+    description: 'On-site cash to receive or turn over',
+    keywords: ['collections', 'finance', 'cash', 'cash flow', 'turnover', 'discrepancy'],
+    roles: [Role.SALES_STAFF, Role.CASHIER, Role.ADMIN],
   },
   {
     title: 'Cashier Queue',
@@ -344,7 +345,7 @@ export function AppLayout() {
       invalidateFabricationTeamQueries(queryClientRef.current);
     };
 
-    // Realtime (2026-11-29): cash was collected, received or a discrepancy resolved. Cash Flow and the
+    // Realtime (2026-11-29): cash was collected, received or a discrepancy resolved. Cash Collections and the
     // Cash to Receive / Pending Turnover card reload quietly (the notification, if any, already toasts).
     const handleCashUpdated = () => {
       queryClientRef.current.invalidateQueries({ queryKey: ['cash'] });
