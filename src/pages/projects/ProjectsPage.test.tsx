@@ -159,6 +159,23 @@ describe('Projects table columns', () => {
   });
 });
 
+it.each([
+  ['completed', ProjectStatus.COMPLETED],
+  ['cancelled', ProjectStatus.CANCELLED],
+] as const)('shows %s projects on desktop and mobile without the Recent and History heading', (stage, status) => {
+  auth.user.roles = [Role.ADMIN];
+  projectsQuery.data.items = [{
+    _id: 'project-1', projectNumber: 'PRJ-2026-00143', status,
+    createdAt: '2026-12-04T02:00:00.000Z',
+  }];
+  projectsQuery.data.total = 1;
+
+  const html = renderPage(`/projects?stage=${stage}`);
+  expect(projectRequests).toEqual([{ limit: '100', stage }]);
+  expect(html.match(/href="\/projects\/project-1"/g)).toHaveLength(2);
+  expect(html).not.toContain('Recent and History');
+});
+
 // User decision 2026-11-27: Returned stays in Appointments → Visit Reports; only Ocular moved to Projects.
 describe('Returned reports stay in Visit Reports', () => {
   it.each([Role.SALES_STAFF, Role.ADMIN, Role.ENGINEER, Role.CUSTOMER])('has no Returned tab in Projects for %s, even from an old link', (role) => {
