@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_GROUP_BY,
   REVENUE_RANGES, isRevenueHourlyChart, revenueHourlyPoints, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
-  paymentCount, revenueAxisFormatter, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenuePeriods,
-  revenueRangeProblem, revenueReportFileName, reportDayToDate, dateToReportDay,
+  formatIntervalRange, paymentCount, revenueAxisFormatter, revenueChartNote, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueCutoffTime, revenuePeriods,
+  revenueRangeProblem, revenueReportFileName, revenueTotalLabel, reportDayToDate, dateToReportDay, sundayWeekStart,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
 import { manilaToday } from './delivery-schedule';
@@ -18,51 +18,67 @@ describe('date range', () => {
     expect(REVENUE_GROUP_BY.map((groupBy) => REVENUE_GROUP_BY_LABELS[groupBy])).toEqual(['Day', 'Week', 'Month', 'Year']);
   });
 
-  // User spec (2026-12-07 evening): calendar periods, the current one to date. Today is Mon Dec 7, 2026.
-  it('gives each Period its dates, ending today, one graph point per day, week, month or year', () => {
-    const today = '2026-12-07';
-    const labels = (period: 'day' | 'week' | 'month' | 'year', day = today) => {
-      const groupBy = REVENUE_PERIOD_GROUP_BY[period];
-      return revenueChartPoints({
-        ...revenueDefaultRange(period, day), groupBy, groups: [], rowCount: 0, rowLimitReached: false,
-        totals: { revenue: 0, count: 0, byType: { project_payment: 0, design_fee: 0, revision_fee: 0, ocular_fee: 0 }, byMethod: [] },
-      }).map((point) => point.label);
-    };
+  // QA Errol 12/8 (2026-12-08): the current day/week/month/year so far, no past periods, no future days.
+  // Today is Tue Dec 8, 2026; the week runs Sun Dec 6 to Sat Dec 12 ("Sun to Sat").
+  it('gives each interval its current period so far, ending today', () => {
+    const today = '2026-12-08';
     expect(REVENUE_GROUP_BY.map((period) => revenueDefaultRange(period, today))).toEqual([
+      { dateFrom: today, dateTo: today },
+      { dateFrom: '2026-12-06', dateTo: today },
       { dateFrom: '2026-12-01', dateTo: today },
-      { dateFrom: '2026-11-16', dateTo: today },
       { dateFrom: '2026-01-01', dateTo: today },
-      { dateFrom: '2022-01-01', dateTo: today },
     ]);
-    expect(labels('day')).toEqual(['Dec 1', 'Dec 2', 'Dec 3', 'Dec 4', 'Dec 5', 'Dec 6', 'Dec 7']);
-    expect(labels('week')).toEqual(['Nov 16-22', 'Nov 23-29', 'Nov 30-Dec 6', 'Dec 7']);
-    expect(labels('month')).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
-    expect(labels('year')).toEqual(['2022', '2023', '2024', '2025', '2026']);
-    expect(defaultRevenueReportParams(today)).toEqual({ dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' });
+    expect(defaultRevenueReportParams(today)).toEqual({ dateFrom: today, dateTo: today, groupBy: 'hour', interval: 'day' });
 
-    // Sunday -> Monday: the week of Sun Dec 6 is still Nov 30-Dec 6; Monday starts a new one.
-    expect(revenueDefaultRange('week', '2026-12-06')).toEqual({ dateFrom: '2026-11-09', dateTo: '2026-12-06' });
-    expect(labels('week', '2026-12-06')).toEqual(['Nov 9-15', 'Nov 16-22', 'Nov 23-29', 'Nov 30-Dec 6']);
-    // Midnight in Manila (4 PM UTC) is what turns Sunday into Monday.
-    expect(revenueDefaultRange('week', manilaToday(new Date('2026-12-06T15:59:59.000Z'))).dateFrom).toBe('2026-11-09');
-    expect(revenueDefaultRange('week', manilaToday(new Date('2026-12-06T16:00:00.000Z'))).dateFrom).toBe('2026-11-16');
+    // Weekly grows day by day: Dec 9 -> Dec 6-9; Sat Dec 12 is the full week; Sun Dec 13 starts a new one.
+    expect(revenueDefaultRange('week', '2026-12-09')).toEqual({ dateFrom: '2026-12-06', dateTo: '2026-12-09' });
+    expect(revenueDefaultRange('week', '2026-12-12')).toEqual({ dateFrom: '2026-12-06', dateTo: '2026-12-12' });
+    expect(revenueDefaultRange('week', '2026-12-13')).toEqual({ dateFrom: '2026-12-13', dateTo: '2026-12-13' });
+    expect(sundayWeekStart('2026-12-06')).toBe('2026-12-06');
+    // Midnight in Manila (4 PM UTC) is what turns Saturday into Sunday.
+    expect(revenueDefaultRange('week', manilaToday(new Date('2026-12-12T15:59:59.000Z'))).dateFrom).toBe('2026-12-06');
+    expect(revenueDefaultRange('week', manilaToday(new Date('2026-12-12T16:00:00.000Z'))).dateFrom).toBe('2026-12-13');
 
-    // Month-end: the 31st (no such day in most months) and the 1st, leap February included.
-    expect(revenueDefaultRange('month', '2026-08-31').dateFrom).toBe('2025-09-01');
-    expect(revenueDefaultRange('month', '2026-09-01').dateFrom).toBe('2025-10-01');
-    expect(revenueDefaultRange('month', '2028-02-29').dateFrom).toBe('2027-03-01');
-    for (const day of ['2026-08-31', '2026-09-01', '2028-02-29']) expect(labels('month', day)).toHaveLength(12);
+    // Monthly from the 1st to today, using each month's real length; Yearly from January 1.
+    expect(revenueDefaultRange('month', '2026-12-31')).toEqual({ dateFrom: '2026-12-01', dateTo: '2026-12-31' });
+    expect(revenueDefaultRange('month', '2028-02-29')).toEqual({ dateFrom: '2028-02-01', dateTo: '2028-02-29' });
+    expect(revenueDefaultRange('month', '2027-01-01')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-01' });
+    expect(revenueDefaultRange('year', '2027-01-01')).toEqual({ dateFrom: '2027-01-01', dateTo: '2027-01-01' });
   });
 
-  // 2026-12-07 (user spec): Daily by day, Weekly by week, Monthly by month, Yearly by year, Custom by day.
-  it('fixes the grouping of every Period, Custom included (no Group By to choose)', () => {
+  it('names the total, the range, the week and the note by interval', () => {
+    expect(revenueTotalLabel('day', '2026-12-08')).toBe('Daily revenue');
+    expect(revenueTotalLabel('week', '2026-12-08')).toBe('Week-to-date revenue');
+    expect(revenueTotalLabel('week', '2026-12-12')).toBe('Weekly revenue');
+    expect(revenueTotalLabel('month', '2026-12-08')).toBe('Month-to-date revenue');
+    expect(revenueTotalLabel('month', '2026-12-31')).toBe('Monthly revenue');
+    expect(revenueTotalLabel('month', '2028-02-29')).toBe('Monthly revenue');
+    expect(revenueTotalLabel('year', '2026-12-08')).toBe('Year-to-date revenue');
+    expect(revenueTotalLabel('year', '2026-12-31')).toBe('Yearly revenue');
+    expect(revenueTotalLabel('custom', '2026-12-08')).toBe('Total revenue');
+
+    expect(formatIntervalRange({ dateFrom: '2026-12-06', dateTo: '2026-12-08', interval: 'week' })).toBe('12/06/2026 - 12/08/2026 · Sun to Sat');
+    expect(formatIntervalRange({ dateFrom: '2026-12-08', dateTo: '2026-12-08', interval: 'day' })).toBe('12/08/2026, 12:00 AM - 11:59 PM');
+    expect(formatIntervalRange({ dateFrom: '2026-12-01', dateTo: '2026-12-08', interval: 'month' })).toBe('12/01/2026 - 12/08/2026');
+
+    // 1:30 PM on Dec 8 (server cutoff) while the day runs; a full week/month/year once its last day is over.
+    const running = { dateTo: '2026-12-08', today: '2026-12-08', cutoffAt: '2026-12-08T05:30:00.000Z' };
+    expect(revenueCutoffTime(running)).toBe('1:30 PM');
+    expect(revenueChartNote({ ...running, interval: 'week' })).toBe('Revenue through 1:30 PM (Philippine time).');
+    expect(revenueChartNote({ dateTo: '2026-12-12', today: '2026-12-13', cutoffAt: '2026-12-12T15:59:59.999Z', interval: 'week' }))
+      .toBe('Complete week (Philippine time).');
+    expect(revenueChartNote({ dateTo: '2026-12-08', today: '2026-12-13', cutoffAt: '2026-12-08T15:59:59.999Z', interval: 'custom' })).toBeNull();
+  });
+
+  // 2026-12-08: Daily by hour, Weekly and Monthly by day, Yearly by month, Custom by day.
+  it('fixes the grouping of every interval, Custom included (no Group By to choose)', () => {
     expect(REVENUE_RANGES.map((range) => [range, REVENUE_PERIOD_GROUP_BY[range]])).toEqual([
-      ['day', 'day'], ['week', 'week'], ['month', 'month'], ['year', 'year'], ['custom', 'day'],
+      ['day', 'hour'], ['week', 'day'], ['month', 'day'], ['year', 'month'], ['custom', 'day'],
     ]);
   });
 
-  // 2026-12-07 : a one-day report's graph shows its 24 Manila hours.
-  it('splits a one-day report into its 24 Manila hours for the graph', () => {
+  // 2026-12-07: a one-day Custom report's graph shows its Manila hours; 2026-12-08: only hours with payments.
+  it('splits a one-day Custom report into its Manila hours with payments for the graph', () => {
     const pay = (id: string, receivedAt: string, amount: number) => ({
       id, source: 'payment' as const, receivedAt, day: '2026-12-07', customerName: 'Ivy Cruz', type: 'project_payment' as const,
       description: 'Down Payment', method: 'cash', amount,
@@ -81,23 +97,24 @@ describe('date range', () => {
       }],
     };
     expect(isRevenueHourlyChart(day)).toBe(true);
+    expect(isRevenueHourlyChart({ ...day, interval: 'custom' })).toBe(true);
+    // A Sunday's Weekly or a 1st's Monthly report is one day too, but keeps its day bar.
+    expect(isRevenueHourlyChart({ ...day, interval: 'week' })).toBe(false);
+    expect(isRevenueHourlyChart({ ...day, interval: 'month' })).toBe(false);
     expect(isRevenueHourlyChart({ ...day, groupBy: 'week' })).toBe(false);
     expect(isRevenueHourlyChart({ ...day, dateFrom: '2026-12-01' })).toBe(false);
     const points = revenueHourlyPoints(day);
-    expect(points).toHaveLength(24);
-    expect(points.map((point) => point.label).slice(0, 3)).toEqual(['12 AM', '1 AM', '2 AM']);
-    expect(points[12]?.label).toBe('12 PM');
-    expect(points[15]).toEqual({ key: 'hour:15', label: '3 PM', title: 'Mon, Dec 7, 2026, 3:00 PM - 3:59 PM', total: 0.3, count: 2 });
+    expect(points.map((point) => point.label)).toEqual(['12 AM', '3 PM', '11 PM']);
+    expect(points[1]).toEqual({ key: 'hour:15', label: '3 PM', title: 'Mon, Dec 7, 2026, 3:00 PM - 3:59 PM', total: 0.3, count: 2 });
     expect(points[0]).toMatchObject({ total: 1500, count: 1 });
-    expect(points[23]).toMatchObject({ label: '11 PM', total: 2500, count: 1 });
-    expect(points.filter((point) => point.count === 0)).toHaveLength(21);
+    expect(points[2]).toMatchObject({ label: '11 PM', total: 2500, count: 1 });
   });
 
-  it('moves to the new month and year on Fri Jan 1, 2027; its week started in 2026', () => {
+  it('moves to the new week, month and year on Fri Jan 1, 2027; its week started in 2026', () => {
     expect(REVENUE_GROUP_BY.map((period) => revenueDefaultRange(period, '2026-12-31').dateFrom))
-      .toEqual(['2026-12-25', '2026-12-07', '2026-01-01', '2022-01-01']);
+      .toEqual(['2026-12-31', '2026-12-27', '2026-12-01', '2026-01-01']);
     expect(REVENUE_GROUP_BY.map((period) => revenueDefaultRange(period, '2027-01-01').dateFrom))
-      .toEqual(['2026-12-26', '2026-12-07', '2026-02-01', '2023-01-01']);
+      .toEqual(['2027-01-01', '2026-12-27', '2027-01-01', '2027-01-01']);
     for (const groupBy of REVENUE_GROUP_BY) {
       const range = revenueDefaultRange(groupBy, '2027-01-01');
       expect(revenueRangeProblem(range.dateFrom, range.dateTo, '2027-01-01')).toBeNull();
@@ -134,6 +151,7 @@ describe('formatting', () => {
   it('writes dates, amounts and the PDF file name like the report', () => {
     expect(formatReportDay('2026-12-01')).toBe('12/01/2026');
     expect(formatReportRange('2026-12-01', '2026-12-04')).toBe('12/01/2026 - 12/04/2026');
+    expect(formatReportRange('2026-12-08', '2026-12-08')).toBe('12/08/2026, 12:00 AM - 11:59 PM');
     expect(revenueReportFileName({ dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'month' }))
       .toBe('RMV-Revenue-Report_2026-12-01_to_2026-12-04_by-month.pdf');
     expect(formatReportAmount(15_500)).toBe('15,500.00');
@@ -181,52 +199,81 @@ describe('chart periods', () => {
     dateFrom, dateTo, groupBy, groups, totals: { ...totals(0, 0), byMethod: [] }, rowCount: 0, rowLimitReached: false,
   });
 
-  it('fills the days without payments with zero, so the time axis stays true', () => {
-    const group = { key: '2026-12-02', label: 'Wednesday, December 2, 2026', dateFrom: '2026-12-02', dateTo: '2026-12-02', totals: totals(1500, 2), rows: [] };
+  const dayGroup = (day: string, label: string, revenue: number, count: number, toDate = false): RevenueReportGroup => ({
+    key: day, label, dateFrom: day, dateTo: day, ...(toDate ? { toDate } : {}), totals: totals(revenue, count), rows: [],
+  });
+
+  it('shows only the days with payments (2026-12-08): no bar, label or zero for the empty ones', () => {
+    const group = dayGroup('2026-12-02', 'Wednesday, December 2, 2026', 1500, 2);
     expect(revenueChartPoints(report('2026-12-01', '2026-12-03', 'day', [group]))).toEqual([
-      { key: '2026-12-01', label: 'Dec 1', title: 'Tuesday, December 1, 2026', total: 0, count: 0 },
-      { key: '2026-12-02', label: 'Dec 2', title: 'Wednesday, December 2, 2026', total: 1500, count: 2 },
-      { key: '2026-12-03', label: 'Dec 3', title: 'Thursday, December 3, 2026', total: 0, count: 0 },
+      { key: '2026-12-02', label: 'Dec 2', title: 'Wednesday, December 2, 2026', total: 1500, count: 2, current: false },
+    ]);
+    // Monthly: the day number only; the running day is current (gold).
+    const monthly = { ...report('2026-12-01', '2026-12-08', 'day', [group, dayGroup('2026-12-08', 'Tuesday, December 8, 2026', 300, 1, true)]), interval: 'month' as const };
+    expect(revenueChartPoints(monthly).map((point) => [point.label, point.total, point.current])).toEqual([['2', 1500, false], ['8', 300, true]]);
+  });
+
+  it('Weekly (Sun to Sat) keeps its zero days: weekday over the date, Sunday to today', () => {
+    const weekly = {
+      ...report('2026-12-06', '2026-12-08', 'day', [dayGroup('2026-12-08', 'Tuesday, December 8, 2026', 2000, 1, true)]),
+      interval: 'week' as const,
+    };
+    expect(revenueChartPoints(weekly).map((point) => [point.label, point.detail, point.total, point.count, point.current])).toEqual([
+      ['Sun', 'Dec 6', 0, 0, false], ['Mon', 'Dec 7', 0, 0, false], ['Tue', 'Dec 8', 2000, 1, true],
+    ]);
+    // A week with no payment at all: no bars (the graph says "No revenue for this date range.").
+    expect(revenueChartPoints({ ...weekly, groups: [] })).toEqual([]);
+  });
+
+  it('keeps a bucket whose payments net to zero (it has payments)', () => {
+    const net = dayGroup('2026-12-03', 'Thursday, December 3, 2026', 0, 2);
+    expect(revenueChartPoints({ ...report('2026-12-01', '2026-12-08', 'day', [net]), interval: 'month' }).map((point) => [point.label, point.total, point.count]))
+      .toEqual([['3', 0, 2]]);
+  });
+
+  it('Daily: one bar per server hour group with payments, labeled by hour, the running hour current', () => {
+    const hour = (key: string, label: string, revenue: number, toDate = false): RevenueReportGroup => ({
+      key, label, dateFrom: '2026-12-08', dateTo: '2026-12-08', ...(toDate ? { toDate } : {}), totals: totals(revenue, 1), rows: [],
+    });
+    const daily = {
+      ...report('2026-12-08', '2026-12-08', 'hour', [
+        hour('hour:2026-12-08T08', 'Tuesday, December 8, 2026, 8:00 AM - 8:59 AM', 1000),
+        hour('hour:2026-12-08T13', 'Tuesday, December 8, 2026, 1:00 PM - 1:59 PM', 2000, true),
+      ]),
+      interval: 'day' as const,
+    };
+    expect(isRevenueHourlyChart(daily)).toBe(false); // server groups, not the listed rows
+    expect(revenueChartPoints(daily).map((point) => [point.label, point.title, point.total, point.current])).toEqual([
+      ['8 AM', 'Tuesday, December 8, 2026, 8:00 AM - 8:59 AM', 1000, false],
+      ['1 PM', 'Tuesday, December 8, 2026, 1:00 PM - 1:59 PM (To Date)', 2000, true],
     ]);
   });
 
-  it('orders the graph oldest to newest and marks the current period To Date in the tooltip (2026-12-05)', () => {
+  it('Yearly: month names only, for the months with payments, oldest to newest, the running month To Date', () => {
     const groups = [
-      { key: '2026-11', label: 'November 2026', dateFrom: '2026-11-01', dateTo: '2026-11-30', totals: totals(700, 1), rows: [] },
-      { key: '2026-12', label: 'December 2026', dateFrom: '2026-12-01', dateTo: '2026-12-05', toDate: true, totals: totals(300, 1), rows: [] },
+      { key: '2026-03', label: 'March 2026', dateFrom: '2026-03-01', dateTo: '2026-03-31', totals: totals(700, 1), rows: [] },
+      { key: '2026-12', label: 'December 2026', dateFrom: '2026-12-01', dateTo: '2026-12-08', toDate: true, totals: totals(300, 1), rows: [] },
     ];
-    expect(revenueChartPoints(report('2026-10-01', '2026-12-05', 'month', groups)).map((point) => [point.label, point.title, point.total])).toEqual([
-      ['Oct', 'October 2026', 0], ['Nov', 'November 2026', 700], ['Dec', 'December 2026 (To Date)', 300],
+    expect(revenueChartPoints({ ...report('2026-01-01', '2026-12-08', 'month', groups), interval: 'year' })
+      .map((point) => [point.label, point.title, point.total, point.current])).toEqual([
+      ['Mar', 'March 2026', 700, false], ['Dec', 'December 2026 (To Date)', 300, true],
     ]);
   });
 
-  it('labels weeks, months and years briefly on the axis and in full in the tooltip', () => {
+  it('labels weeks, months and years briefly on the axis and in full in the tooltip (Custom groupings kept)', () => {
     const points = (from: string, to: string, groupBy: RevenueReportData['groupBy']) =>
-      revenueChartPoints(report(from, to, groupBy)).map((point) => [point.label, point.title]);
-    expect(points('2026-12-01', '2026-12-31', 'week')).toEqual([
-      ['Dec 1-6', 'Dec 1 - Dec 6, 2026'], ['Dec 7-13', 'Dec 7 - Dec 13, 2026'], ['Dec 14-20', 'Dec 14 - Dec 20, 2026'],
-      ['Dec 21-27', 'Dec 21 - Dec 27, 2026'], ['Dec 28-31', 'Dec 28 - Dec 31, 2026'],
-    ]);
-    expect(points('2026-12-28', '2027-01-04', 'week')).toEqual([
-      ['Dec 28-Jan 3', 'Dec 28, 2026 - Jan 3, 2027'], ['Jan 4', 'Jan 4, 2027'],
-    ]);
-    expect(points('2026-11-15', '2026-12-04', 'month')).toEqual([['Nov', 'November 2026'], ['Dec', 'December 2026']]);
-    expect(points('2025-06-01', '2026-12-04', 'year')).toEqual([['2025', '2025'], ['2026', '2026']]);
-  });
-
-  it('gives every month of a one-year graph a short label, and keeps the year when the range spans years (2026-12-07)', () => {
-    const points = (from: string, to: string) => revenueChartPoints(report(from, to, 'month')).map((point) => [point.label, point.title]);
-    expect(points('2026-01-01', '2026-12-07').map(([label]) => label)).toEqual([
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ]);
-    expect(points('2025-11-01', '2026-02-10')).toEqual([
-      ['Nov 2025', 'November 2025'], ['Dec 2025', 'December 2025'], ['Jan 2026', 'January 2026'], ['Feb 2026', 'February 2026'],
-    ]);
+      revenueChartPoints(report(from, to, groupBy, revenuePeriods(from, to, groupBy).map((period) => ({
+        key: period.key, label: `${period.key} label`, dateFrom: period.dateFrom, dateTo: period.dateTo, totals: totals(1, 1), rows: [],
+      })))).map((point) => point.label);
+    expect(points('2026-12-01', '2026-12-31', 'week')).toEqual(['Dec 1-6', 'Dec 7-13', 'Dec 14-20', 'Dec 21-27', 'Dec 28-31']);
+    expect(points('2026-12-28', '2027-01-04', 'week')).toEqual(['Dec 28-Jan 3', 'Jan 4']);
+    expect(points('2026-11-15', '2026-12-04', 'month')).toEqual(['Nov', 'Dec']);
+    expect(points('2025-11-01', '2026-02-10', 'month')).toEqual(['Nov 2025', 'Dec 2025', 'Jan 2026', 'Feb 2026']);
+    expect(points('2025-06-01', '2026-12-04', 'year')).toEqual(['2025', '2026']);
+    expect(points('2026-11-01', '2026-11-30', 'week')).toEqual(['Nov 1', 'Nov 2-8', 'Nov 9-15', 'Nov 16-22', 'Nov 23-29', 'Nov 30']);
   });
 
   it('cuts the first and last week to the range: Nov 1-30, 2026 by week (2026-12-07)', () => {
-    expect(revenueChartPoints(report('2026-11-01', '2026-11-30', 'week')).map((point) => point.label))
-      .toEqual(['Nov 1', 'Nov 2-8', 'Nov 9-15', 'Nov 16-22', 'Nov 23-29', 'Nov 30']);
     expect(keys('2026-11-01', '2026-11-30', 'week').map(([, from, to]) => [from, to])).toEqual([
       ['2026-11-01', '2026-11-01'], ['2026-11-02', '2026-11-08'], ['2026-11-09', '2026-11-15'],
       ['2026-11-16', '2026-11-22'], ['2026-11-23', '2026-11-29'], ['2026-11-30', '2026-11-30'],

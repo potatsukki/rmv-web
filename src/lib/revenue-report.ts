@@ -6,12 +6,17 @@ import type { TransactionType } from '@/lib/types';
  * grouped by day, week, month or year in Manila time. The shapes match GET /reports/revenue-report.
  */
 
+/** The Report Interval's first four options (Daily, Weekly, Monthly, Yearly), in this order. */
 export const REVENUE_GROUP_BY = ['day', 'week', 'month', 'year'] as const;
-export type RevenueGroupBy = (typeof REVENUE_GROUP_BY)[number];
+export type RevenueIntervalPeriod = (typeof REVENUE_GROUP_BY)[number];
+/** How a report is grouped; `hour` (2026-12-08) = the Daily interval, one day by Manila hour (server groups). */
+export type RevenueGroupBy = 'hour' | RevenueIntervalPeriod;
 /** "Group By: Day" on the table heading and the PDF; "by day" in the chart subtitle. */
-export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
-/** The Period dropdown's first four options (2026-12-07): each sets the dates (`revenueRangeParams`). */
-export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueGroupBy, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+export const REVENUE_GROUP_BY_LABELS: Record<RevenueGroupBy, string> = { hour: 'Hour', day: 'Day', week: 'Week', month: 'Month', year: 'Year' };
+/** The Report Interval dropdown's first four options (2026-12-07): each sets the dates (`revenueRangeParams`). */
+export const REVENUE_GROUP_BY_BUTTON_LABELS: Record<RevenueIntervalPeriod, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+/** Shown beside the Weekly date range (2026-12-08, user): a week runs Sunday to Saturday. */
+export const REVENUE_WEEK_LABEL = 'Sun to Sat';
 
 /** A range may cover at most about ten years (the server's limit). */
 export const REVENUE_REPORT_MAX_DAYS = 3660;
@@ -22,6 +27,8 @@ export interface RevenueReportParams {
   dateFrom: string;
   dateTo: string;
   groupBy: RevenueGroupBy;
+  /** The Report Interval (sent to the server: Weekly lists its ₱0 days, and the PDF names the week "Sun to Sat"). */
+  interval?: RevenueRange;
 }
 
 export interface RevenueReportRow {
@@ -65,8 +72,12 @@ export interface RevenueReportData {
   dateFrom: string;
   dateTo: string;
   groupBy: RevenueGroupBy;
+  /** The Report Interval the report was asked for. */
+  interval?: RevenueRange;
   /** Today in Manila on the server. */
   today?: string;
+  /** Payments up to this moment (ISO): the server's "now" when the report ends today, else the end of dateTo. */
+  cutoffAt?: string;
   totals: RevenueReportTotals & { byMethod: Array<{ method: string; amount: number; count: number }> };
   groups: RevenueReportGroup[];
   /** Rows listed in the groups (the newest 5,000 at most); the totals always count every payment. */
@@ -144,8 +155,11 @@ export function addDays(day: string, days: number): string {
 export const daysBetween = (from: string, to: string) =>
   Math.round((toUtcDate(to).getTime() - toUtcDate(from).getTime()) / 86_400_000);
 
-/** The Monday of the Monday-to-Sunday week holding the day. */
+/** The Monday of the Monday-to-Sunday week holding the day (the server's week grouping). */
 export const weekStart = (day: string) => addDays(day, -((toUtcDate(day).getUTCDay() + 6) % 7));
+
+/** The Sunday of the Sunday-to-Saturday week holding the day: the Weekly interval (2026-12-08, "Sun to Sat"). */
+export const sundayWeekStart = (day: string) => addDays(day, -toUtcDate(day).getUTCDay());
 
 function lastDayOfMonth(month: string): string {
   const [year, monthNumber] = month.split('-').map(Number) as [number, number];
@@ -160,30 +174,29 @@ function nextMonth(month: string): string {
 // ── Date range ──
 
 /**
- * Each Period's dates, ending today (a Manila day) (user spec, 2026-12-07 evening): Daily = today and the 6 days before it, Weekly =
- * this Monday-to-Sunday week and the 3 before it, Monthly = this month and the 11 before it, Yearly = this year
- * and the 4 before it, each from the first day of its oldest week/month/year.
+ * Each interval's dates: the current day/week/month/year so far, ending today (a Manila day)
+ * (QA Errol 12/8, 2026-12-08): Daily = today, Weekly = this Sunday-to-Saturday week from its Sunday,
+ * Monthly = from the 1st of this month, Yearly = from January 1. No past periods, no future days.
  */
-export function revenueDefaultRange(period: RevenueGroupBy, today: string): { dateFrom: string; dateTo: string } {
-  const [year, month] = today.split('-').map(Number) as [number, number];
+export function revenueDefaultRange(period: RevenueIntervalPeriod, today: string): { dateFrom: string; dateTo: string } {
   let dateFrom: string;
-  if (period === 'week') dateFrom = addDays(weekStart(today), -21);
-  else if (period === 'month') dateFrom = toDay(new Date(Date.UTC(year, month - 12, 1)));
-  else if (period === 'year') dateFrom = `${year - 4}-01-01`;
-  else dateFrom = addDays(today, -6);
+  if (period === 'week') dateFrom = sundayWeekStart(today);
+  else if (period === 'month') dateFrom = `${today.slice(0, 7)}-01`;
+  else if (period === 'year') dateFrom = `${today.slice(0, 4)}-01-01`;
+  else dateFrom = today;
   return { dateFrom, dateTo: today };
 }
 
 /**
- * How each Period groups the report (2026-12-07, user spec): Daily by day, Weekly by week (Monday to Sunday),
- * Monthly by month, Yearly by year, Custom by day (one day = per hour, see `revenueHourlyPoints`).
+ * How each interval groups the report (2026-12-08): Daily by hour (the server's hour groups), Weekly and
+ * Monthly by day, Yearly by month, Custom by day (one day = per hour, see `revenueHourlyPoints`).
  * There is no Group By to choose.
  */
-export const REVENUE_PERIOD_GROUP_BY: Record<RevenueRange, RevenueGroupBy> = { day: 'day', week: 'week', month: 'month', year: 'year', custom: 'day' };
+export const REVENUE_PERIOD_GROUP_BY: Record<RevenueRange, RevenueGroupBy> = { day: 'hour', week: 'day', month: 'day', year: 'month', custom: 'day' };
 
-/** The page's first selection: Period Daily (the last 7 days), by day. No report until Generate Report. */
+/** The page's first selection: Daily (today), by hour. No report until Generate Report. */
 export function defaultRevenueReportParams(today: string): RevenueReportParams {
-  return { ...revenueDefaultRange('day', today), groupBy: REVENUE_PERIOD_GROUP_BY.day };
+  return { ...revenueDefaultRange('day', today), groupBy: REVENUE_PERIOD_GROUP_BY.day, interval: 'day' };
 }
 
 /** The Period dropdown, in this order: Daily, Weekly, Monthly, Yearly, Custom (From/To). */
@@ -197,12 +210,54 @@ export const REVENUE_RANGE_LABELS: Record<RevenueRange, string> = { ...REVENUE_G
  */
 export function revenueRangeParams(range: RevenueRange, current: RevenueReportParams, today: string): RevenueReportParams {
   const dates = range === 'custom' ? { dateFrom: current.dateFrom, dateTo: current.dateTo } : revenueDefaultRange(range, today);
-  return { ...dates, groupBy: REVENUE_PERIOD_GROUP_BY[range] };
+  return { ...dates, groupBy: REVENUE_PERIOD_GROUP_BY[range], interval: range };
 }
 
 /** True when two selections ask for the same report. */
 export const sameRevenueParams = (a: RevenueReportParams, b: RevenueReportParams) =>
-  a.dateFrom === b.dateFrom && a.dateTo === b.dateTo && a.groupBy === b.groupBy;
+  a.dateFrom === b.dateFrom && a.dateTo === b.dateTo && a.groupBy === b.groupBy && (a.interval ?? null) === (b.interval ?? null);
+
+/**
+ * The total's name (2026-12-08): Daily revenue; Week/Month/Year-to-date revenue until the range reaches the
+ * last day of its week (Saturday), month or year, then Weekly/Monthly/Yearly revenue; Custom = Total revenue.
+ */
+export function revenueTotalLabel(interval: RevenueRange | undefined, dateTo: string): string {
+  if (interval === 'day') return 'Daily revenue';
+  if (interval === 'week') return toUtcDate(dateTo).getUTCDay() === 6 ? 'Weekly revenue' : 'Week-to-date revenue';
+  if (interval === 'month') return dateTo === lastDayOfMonth(dateTo.slice(0, 7)) ? 'Monthly revenue' : 'Month-to-date revenue';
+  if (interval === 'year') return dateTo.slice(5) === '12-31' ? 'Yearly revenue' : 'Year-to-date revenue';
+  return 'Total revenue';
+}
+
+/** The report's date range for the header: "12/06/2026 - 12/08/2026 · Sun to Sat" on Weekly. */
+export const formatIntervalRange = (report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'interval'>) =>
+  `${formatReportRange(report.dateFrom, report.dateTo)}${report.interval === 'week' ? ` · ${REVENUE_WEEK_LABEL}` : ''}`;
+
+/**
+ * "1:30 PM" when the report ends today and stops counting before the day is over (the server's cutoff,
+ * Manila time), else null: the chart note says "Revenue through 1:30 PM (Philippine time)."
+ */
+export function revenueCutoffTime(report: Pick<RevenueReportData, 'dateTo' | 'today' | 'cutoffAt'>): string | null {
+  if (!report.today || report.dateTo !== report.today || !report.cutoffAt) return null;
+  const cutoff = new Date(report.cutoffAt);
+  const endOfDay = new Date(`${report.dateTo}T23:59:59.999+08:00`);
+  if (Number.isNaN(cutoff.getTime()) || cutoff >= endOfDay) return null;
+  return MANILA_TIME.format(cutoff);
+}
+
+const COMPLETE_NAMES: Partial<Record<RevenueRange, string>> = { week: 'week', month: 'month', year: 'year' };
+
+/**
+ * The line under the graph, as in the layout reference: "Revenue through 1:30 PM (Philippine time)." while the
+ * report's last day is still running; "Complete week/month/year (Philippine time)." once a Weekly/Monthly/Yearly
+ * range reaches its last day and that day is over; else nothing.
+ */
+export function revenueChartNote(report: Pick<RevenueReportData, 'dateTo' | 'today' | 'cutoffAt' | 'interval'>): string | null {
+  const through = revenueCutoffTime(report);
+  if (through) return `Revenue through ${through} (Philippine time).`;
+  const name = report.interval ? COMPLETE_NAMES[report.interval] : undefined;
+  return name && !revenueTotalLabel(report.interval, report.dateTo).includes('-to-date') ? `Complete ${name} (Philippine time).` : null;
+}
 
 /** Why the From/To dates cannot be reported, or null when they can (the server's rules). `today` is a Manila day. */
 export function revenueRangeProblem(dateFrom: string, dateTo: string, today: string): string | null {
@@ -221,7 +276,10 @@ export function formatReportDay(day: string): string {
   return `${month}/${date}/${year}`;
 }
 
-export const formatReportRange = (dateFrom: string, dateTo: string) => `${formatReportDay(dateFrom)} - ${formatReportDay(dateTo)}`;
+/** "12/01/2026 - 12/08/2026"; one day is the whole day: "12/08/2026, 12:00 AM - 11:59 PM" (2026-12-08). */
+export const formatReportRange = (dateFrom: string, dateTo: string) => (dateFrom === dateTo
+  ? `${formatReportDay(dateFrom)}, 12:00 AM - 11:59 PM`
+  : `${formatReportDay(dateFrom)} - ${formatReportDay(dateTo)}`);
 
 export const revenueReportFileName = ({ dateFrom, dateTo, groupBy }: RevenueReportParams) =>
   `RMV-Revenue-Report_${dateFrom}_to_${dateTo}_by-${groupBy}.pdf`;
@@ -324,35 +382,73 @@ function periodTitle(period: RevenuePeriod, groupBy: RevenueGroupBy): string {
 
 export interface RevenueChartPoint {
   key: string;
-  /** Short axis label: "Dec 2", "Dec 1-6", "Dec" ("Dec 2026" when the range spans years) or "2026". */
+  /** Short axis label: "1 PM", "Sun" (Weekly), "8" (Monthly), "Dec 2", "Dec 1-6", "Dec" ("Dec 2026" across years) or "2026". */
   label: string;
+  /** Second axis line, Weekly only: "Dec 6" under "Sun". */
+  detail?: string;
   /** Full label for the tooltip, the same as the group header. */
   title: string;
   total: number;
   count: number;
+  /** The hour/day/month still running (drawn gold). */
+  current?: boolean;
 }
 
-/** One point per period of the report, oldest first, with zero where no payment came in, so the time axis stays true. */
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
+const hourOfKey = (key: string) => Number(key.slice(-2));
+
+/**
+ * One point per hour/day/month WITH payments, oldest first (2026-12-08: no bar, label or ₱0 for the empty ones;
+ * a group whose payments net to ₱0 still shows). Weekly (Sun to Sat) is the exception: every day from Sunday
+ * to today, ₱0 days included (user: "ipakita ang mga zero sa weekly, wag lang sa iba").
+ */
 export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint[] {
+  // No payment at all: no bars, the graph says "No revenue for this date range." (Weekly too).
+  if (!report.groups.some((group) => group.totals.count > 0)) return [];
   const groups = new Map(report.groups.map((group) => [group.key, group]));
   const sameYear = report.dateFrom.slice(0, 4) === report.dateTo.slice(0, 4);
-  return revenuePeriods(report.dateFrom, report.dateTo, report.groupBy).map((period) => {
+  const titleOf = (title: string, group?: RevenueReportGroup) => `${title}${group?.toDate ? ' (To Date)' : ''}`;
+
+  if (report.groupBy === 'hour') {
+    return report.groups.filter((group) => group.totals.count > 0).map((group) => ({
+      key: group.key,
+      label: hourLabel(hourOfKey(group.key)),
+      title: titleOf(group.label, group),
+      total: group.totals.revenue,
+      count: group.totals.count,
+      current: Boolean(group.toDate),
+    }));
+  }
+
+  const weekly = report.interval === 'week' && report.groupBy === 'day';
+  const periods = revenuePeriods(report.dateFrom, report.dateTo, report.groupBy)
+    .filter((period) => weekly || (groups.get(period.key)?.totals.count ?? 0) > 0);
+  return periods.map((period) => {
     const group = groups.get(period.key);
+    const day = report.groupBy === 'day' ? toUtcDate(period.dateFrom) : null;
     return {
       key: period.key,
-      label: axisLabel(period, report.groupBy, sameYear),
-      title: `${group?.label ?? periodTitle(period, report.groupBy)}${group?.toDate ? ' (To Date)' : ''}`,
+      label: day && weekly ? WEEKDAY.format(day)
+        : day && report.interval === 'month' ? String(day.getUTCDate())
+          : axisLabel(period, report.groupBy, sameYear),
+      ...(day && weekly ? { detail: shortDay(period.dateFrom) } : {}),
+      title: titleOf(group?.label ?? periodTitle(period, report.groupBy), group),
       total: group?.totals.revenue ?? 0,
       count: group?.totals.count ?? 0,
+      current: Boolean(group?.toDate),
     };
   });
 }
 
 // ── Hourly graph (a one-day Custom report) ──
 
-/** A one-day report by day: its graph shows the day hour by hour (2026-12-07). */
-export const isRevenueHourlyChart = (report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'groupBy'>) =>
-  report.groupBy === 'day' && report.dateFrom === report.dateTo;
+/**
+ * A one-day Custom report by day: its graph shows the day hour by hour (2026-12-07), from its listed rows.
+ * Daily uses the server's hour groups instead (they stay right when the rows are capped), and a one-day
+ * Weekly/Monthly report (a Sunday, the 1st) keeps its one day bar.
+ */
+export const isRevenueHourlyChart = (report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'groupBy' | 'interval'>) =>
+  report.groupBy === 'day' && report.dateFrom === report.dateTo && (!report.interval || report.interval === 'custom');
 
 const MANILA_OFFSET_MS = 8 * 3_600_000; // Manila is UTC+8 all year (no daylight saving).
 const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
@@ -361,8 +457,9 @@ const hourEnd = (hour: number) => `${hour % 12 || 12}:59 ${hour < 12 ? 'AM' : 'P
 const WEEKDAY_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
 /**
- * The 24 hours of a one-day report (12 AM to 11 PM, Manila time), from the payments listed in its groups:
- * each payment counts in the hour it was received; hours without payments are 0. Added in cents.
+ * The hours of a one-day report (12 AM to 11 PM, Manila time) that have payments, from the payments listed in
+ * its groups: each payment counts in the hour it was received. Hours without payments are left out (2026-12-08).
+ * Added in cents.
  */
 export function revenueHourlyPoints(report: Pick<RevenueReportData, 'dateFrom' | 'groups'>): RevenueChartPoint[] {
   const cents = Array.from({ length: 24 }, () => 0);
@@ -383,5 +480,5 @@ export function revenueHourlyPoints(report: Pick<RevenueReportData, 'dateFrom' |
     title: `${day}, ${hourStart(hour)} - ${hourEnd(hour)}`,
     total: total / 100,
     count: counts[hour] ?? 0,
-  }));
+  })).filter((point) => point.count > 0);
 }
