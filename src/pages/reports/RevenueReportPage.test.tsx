@@ -188,7 +188,7 @@ describe('RevenueReportPage', () => {
     expect(renderView({ ...report, groupBy: 'day' })).toContain('by day.');
   });
   // 2026-12-08: only Weekly gets P0 days from the server; the graph hides empty days on every other interval.
-  it('lists the newest period first, marks the running one To Date and shows Weekly P0 days', () => {
+  it('lists the newest period first without a To Date badge and shows Weekly P0 days', () => {
     const zero = { revenue: 0, count: 0, byType: byType(0, 0, 0) };
     const [dec1, dec4] = report.groups;
     const days = [
@@ -204,7 +204,7 @@ describe('RevenueReportPage', () => {
       'Friday, December 4, 2026:1', 'Thursday, December 3, 2026:0', 'Wednesday, December 2, 2026:0', 'Tuesday, December 1, 2026:2',
     ]);
     expect(table).toContain('Friday, December 4, 2026 (To Date) Totals (1 payment)');
-    expect(table).toContain('>To Date</span>');
+    expect(html).not.toContain('>To Date</span>');
     expect(table.match(/No verified payments\./g)).toHaveLength(2);
     // The graph still runs oldest to newest, the running day says To Date.
     expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'week' }).map((point) => [point.key, point.total, point.title])).toEqual([

@@ -406,16 +406,6 @@ function StackedHead({ top, bottom, className }: { top: string; bottom?: string;
   );
 }
 
-/** "To Date" next to the current day/week/month/year, which is still running (2026-12-05). */
-function ToDateBadge({ group }: { group: RevenueReportGroup }) {
-  if (!group.toDate) return null;
-  return (
-    <span className="ml-2 inline-block rounded-full border border-[#f5b400]/40 bg-[#f5b400]/10 px-2 py-0.5 align-middle text-[11px] font-semibold text-[#9a6b00] no-underline dark:text-[#ffd36b]">
-      To Date
-    </span>
-  );
-}
-
 const totalsLabel = (group: RevenueReportGroup) => `${group.label}${group.toDate ? ' (To Date)' : ''} Totals (${paymentCount(group.totals.count)})`;
 const noPayments = <p className={cn('px-4 py-3 text-xs', mutedText)}>No verified payments.</p>;
 
@@ -432,7 +422,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
       <div className="@min-[56rem]/report:hidden">
         {groups.map((group) => (
           <section key={group.key} className="border-b border-[color:var(--color-border)]">
-            <h3 className="px-4 pt-4 text-sm font-bold"><span className="underline underline-offset-4">{group.label}</span><ToDateBadge group={group} /></h3>
+            <h3 className="px-4 pt-4 text-sm font-bold underline underline-offset-4">{group.label}</h3>
             {group.rows.length === 0 && noPayments}
             <div className="divide-y divide-[color:var(--color-border)]/70">
               {group.rows.map((row) => {
@@ -495,7 +485,7 @@ function ReportTable({ report }: { report: RevenueReportData }) {
               <Fragment key={group.key}>
                 <TableRow className="hover:bg-transparent dark:hover:bg-transparent">
                   <TableCell colSpan={COLUMN_COUNT} className={cn(cellPadding, 'pt-4 text-sm font-bold')}>
-                    <span className="underline underline-offset-4">{group.label}</span><ToDateBadge group={group} />
+                    <span className="underline underline-offset-4">{group.label}</span>
                   </TableCell>
                 </TableRow>
                 {group.rows.length === 0 && (
