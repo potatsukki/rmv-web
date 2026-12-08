@@ -154,14 +154,15 @@ describe('RevenueReportPage', () => {
       cutoffAt: '2026-12-04T07:00:00.000Z',
     };
     const html = renderView(weekly);
-    expect(html).toMatch(/id="revenue-selected-range"[^>]*>Date range: <span[^>]*>11\/29\/2026 - 12\/04\/2026 · Sun to Sat<\/span>/);
+    expect(html).toMatch(/id="revenue-selected-range"[^>]*>Date range: <span[^>]*>11\/29\/2026 - 12\/04\/2026 · Sun to Sat · up to now<\/span>/);
     expect(html).toMatch(/id="revenue-total-label"[^>]*>Week-to-date revenue<\/p>/);
     expect(html).toContain('Verified payments received, 11/29/2026 - 12/04/2026 · Sun to Sat, by day.');
     expect(html).toContain('id="revenue-chart-note"');
     expect(html).toContain('Revenue through 3:00 PM (Philippine time).');
-    // Ends today: the "Live" badge (keeps counting); a past range has none.
-    expect(html).toMatch(/id="revenue-live"[\s\S]*?Live<\/span>/);
-    expect(renderView({ ...weekly, today: '2026-12-08' })).not.toContain('id="revenue-live"');
+    // Ends today: short "· up to now" after the dates (keeps counting), no badge; a past range has none.
+    expect(html).toMatch(/Date range: <span[^>]*>11\/29\/2026 - 12\/04\/2026 · Sun to Sat · up to now<\/span>/);
+    expect(html).not.toContain('revenue-live');
+    expect(renderView({ ...weekly, today: '2026-12-08' })).not.toContain('up to now');
     // Monthly and Daily: no week label; their own totals.
     const monthly = renderView({ ...weekly, dateFrom: '2026-12-01', interval: 'month' });
     expect(monthly).not.toContain('Sun to Sat');

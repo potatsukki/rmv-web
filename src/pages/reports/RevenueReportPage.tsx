@@ -694,22 +694,14 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
 }) {
   return (
     <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <p id="revenue-selected-range" className={cn('text-sm', mutedText)}>
-          Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatIntervalRange(report)}</span>
-        </p>
-        {/* The range ends today: it keeps counting to the present by itself (user 2026-12-08). */}
-        {revenueCutoffTime(report) ? (
-          <span
-            id="revenue-live"
-            title="Counting up to now. New verified payments are added automatically."
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
-          >
-            <span className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />
-            Live
-          </span>
-        ) : null}
-      </div>
+      {/* A range ending today keeps counting by itself: short "· up to now", no badge (user 2026-12-08). */}
+      <p
+        id="revenue-selected-range"
+        className={cn('text-sm', mutedText)}
+        title={revenueCutoffTime(report) ? 'Counting up to now. New verified payments are added automatically.' : undefined}
+      >
+        Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatIntervalRange(report)}{revenueCutoffTime(report) ? ' · up to now' : ''}</span>
+      </p>
       {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
         <div className="min-w-0 xl:order-2"><SummaryCards report={report} /></div>
