@@ -113,8 +113,12 @@ export function useRevenueReportOverview(params: RevenueReportParams, enabled = 
     // A new range or Group By keeps the last report on screen (dimmed) until the new one arrives.
     placeholderData: keepPreviousData,
     ...LIVE_QUERY_OPTIONS,
-    // A range ending today keeps counting (the "Live" badge): re-check every minute while the tab is visible.
-    refetchInterval: whileTabVisible(60_000),
+    // A range ending today keeps counting ("up to now"): re-check every minute while the tab is visible.
+    // A finished range does not change, so it is not polled.
+    refetchInterval: (query) => {
+      const report = query.state.data;
+      return report?.today && report.dateTo === report.today ? whileTabVisible(60_000)() : false;
+    },
   });
 }
 
