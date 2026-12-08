@@ -246,8 +246,8 @@ function ProjectsList() {
     .sort((a: any, b: any) => new Date(String(b.createdAt || '')).getTime() - new Date(String(a.createdAt || '')).getTime());
 
   const sections = [
-    { key: 'upcoming', label: '', items: upcomingItems },
-    { key: 'recent', label: 'Recent and History', items: recentItems },
+    { key: 'upcoming', items: upcomingItems },
+    { key: 'recent', items: recentItems },
   ].filter(s => s.items.length > 0);
 
   return (
@@ -335,15 +335,6 @@ function ProjectsList() {
               <TableBody>
                 {sections.map((section) => (
                   <Fragment key={section.key}>
-                    {section.label && (
-                      <TableRow key={`${section.key}-heading`} className="hover:bg-transparent">
-                        <TableCell colSpan={5} className="px-5 py-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-metal-color)]">
-                            {section.label}
-                          </p>
-                        </TableCell>
-                      </TableRow>
-                    )}
                     {section.items.map((project: any) => {
                   const { status: displayStatus, label: displayLabel, cfg } = deriveDisplayStatus(project);
                   const customer =
@@ -446,13 +437,6 @@ function ProjectsList() {
           <div className="md:hidden space-y-2">
             {sections.map((section) => (
               <div key={section.key} className="space-y-2">
-                {section.label && (
-                  <div className="px-1 py-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-metal-color)]">
-                      {section.label}
-                    </p>
-                  </div>
-                )}
                 {section.items.map((project: any) => {
               const { status: displayStatus, label: displayLabel, cfg } = deriveDisplayStatus(project);
               const customer =
