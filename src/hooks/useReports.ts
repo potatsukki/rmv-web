@@ -118,7 +118,9 @@ export function useRevenueReportOverview(params: RevenueReportParams, enabled = 
 
 /** Preview the server PDF for the date range and grouping shown on screen. */
 export async function previewRevenueReportPdf(shown: RevenueReportParams) {
-  const params: RevenueReportParams = { dateFrom: shown.dateFrom, dateTo: shown.dateTo, groupBy: shown.groupBy };
+  const params: RevenueReportParams = {
+    dateFrom: shown.dateFrom, dateTo: shown.dateTo, groupBy: shown.groupBy, ...(shown.interval ? { interval: shown.interval } : {}),
+  };
   await openExportPreview('Revenue Report PDF', async () => {
     const response = await api.get<Blob>('/reports/revenue-report/pdf', { params, responseType: 'blob' });
     return response.data;

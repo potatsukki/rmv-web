@@ -96,16 +96,16 @@ describe('RevenueReportPage', () => {
   });
 
   // QA Issue #2 (2026-12-07): Period + Generate Report; nothing on screen until Generate Report.
-  it('opens with Period Daily (the last 7 days), no Group By, Generate Report, no report and Export PDF disabled', () => {
+  it('opens with Daily (today, by hour), no Group By, Generate Report, no report and Export PDF disabled', () => {
     // Even a cached report for this selection stays hidden until Generate Report.
     const html = render({ data: report });
-    expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-11-28', dateTo: '2026-12-04', groupBy: 'day' }, false);
+    expect(mocks.overview).toHaveBeenCalledWith({ dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'hour', interval: 'day' }, false);
 
     const trigger = (id: string) => html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>[\\s\\S]*?</button>`))?.[0] ?? '';
     // 2026-12-07 night: the label is "Report Interval" (was "Period"); the intervals are groupings, not exact lengths.
     expect(html).toMatch(/<label[^>]*for="revenue-range"[^>]*>Report Interval<\/label>/);
     expect(html).toContain('Choose a Report Interval, then click Generate Report.');
-    expect(html).toContain('Choose a Report Interval (11/28/2026 - 12/04/2026) and click');
+    expect(html).toContain('Choose a Report Interval (12/04/2026, 12:00 AM - 11:59 PM) and click');
     expect(html).not.toMatch(/>Period<|Choose a Period/);
     expect(trigger('revenue-range')).toContain('role="combobox"');
     expect(trigger('revenue-range').replace(/<[^>]+>/g, '')).toBe('Daily');
@@ -120,8 +120,7 @@ describe('RevenueReportPage', () => {
 
     // No report yet: no cards, graph, table or report Date range line.
     expect(html).toContain('No report yet.');
-    expect(html).toContain('(11/28/2026 - 12/04/2026)');
-    for (const gone of ['Total revenue', 'recharts-responsive-container', 'Verified Payments', 'id="revenue-selected-range"', 'Group By: Day']) {
+    for (const gone of ['Total revenue', 'Daily revenue', 'recharts-responsive-container', 'Verified Payments', 'id="revenue-selected-range"', 'Group By: Day']) {
       expect(html).not.toContain(gone);
     }
     const exportButton = html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Export PDF<\/button>/)?.[0] ?? '';
@@ -129,23 +128,44 @@ describe('RevenueReportPage', () => {
     expect(html).not.toContain('Preview PDF');
   });
 
-  it('Period sets the dates and the grouping; Custom keeps the dates, by day (2026-12-07)', () => {
+  it('the interval sets the dates and the grouping; Custom keeps the dates, by day (2026-12-08)', () => {
     expect(REVENUE_RANGES.map((range) => REVENUE_RANGE_LABELS[range])).toEqual(['Daily', 'Weekly', 'Monthly', 'Yearly', 'Custom']);
-    const today = '2026-12-07';
+    const today = '2026-12-08';
     const selected = { dateFrom: '2026-11-01', dateTo: '2026-11-30', groupBy: 'week' as const };
     expect(REVENUE_GROUP_BY.map((range) => revenueRangeParams(range, selected, today))).toEqual([
-      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day' },
-      { dateFrom: '2026-11-16', dateTo: today, groupBy: 'week' },
-      { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month' },
-      { dateFrom: '2022-01-01', dateTo: today, groupBy: 'year' },
+      { dateFrom: today, dateTo: today, groupBy: 'hour', interval: 'day' },
+      { dateFrom: '2026-12-06', dateTo: today, groupBy: 'day', interval: 'week' },
+      { dateFrom: '2026-12-01', dateTo: today, groupBy: 'day', interval: 'month' },
+      { dateFrom: '2026-01-01', dateTo: today, groupBy: 'month', interval: 'year' },
     ]);
     for (const range of REVENUE_GROUP_BY) expect(revenueRangeParams(range, selected, today)).toMatchObject(revenueDefaultRange(range, today));
-    // Custom after Weekly, Monthly or Yearly goes back to by day.
-    for (const groupBy of REVENUE_GROUP_BY) {
-      expect(revenueRangeParams('custom', { ...selected, groupBy }, today)).toEqual({ ...selected, groupBy: 'day' });
+    // Custom after any interval keeps the dates, by day.
+    for (const groupBy of ['hour', ...REVENUE_GROUP_BY] as const) {
+      expect(revenueRangeParams('custom', { ...selected, groupBy }, today)).toEqual({ ...selected, groupBy: 'day', interval: 'custom' });
     }
     expect(sameRevenueParams(selected, { ...selected })).toBe(true);
     expect(sameRevenueParams(selected, { ...selected, groupBy: 'day' })).toBe(false);
+    expect(sameRevenueParams({ ...selected, interval: 'week' }, { ...selected, interval: 'custom' })).toBe(false);
+  });
+
+  it('Weekly: "Sun to Sat" beside the dates, Week-to-date revenue and the "through" note (2026-12-08)', () => {
+    const weekly: RevenueReportData = {
+      ...report, today: '2026-12-04', dateFrom: '2026-11-29', dateTo: '2026-12-04', groupBy: 'day', interval: 'week',
+      cutoffAt: '2026-12-04T07:00:00.000Z',
+    };
+    const html = renderView(weekly);
+    expect(html).toMatch(/id="revenue-selected-range"[^>]*>Date range: <span[^>]*>11\/29\/2026 - 12\/04\/2026 · Sun to Sat<\/span>/);
+    expect(html).toMatch(/id="revenue-total-label"[^>]*>Week-to-date revenue<\/p>/);
+    expect(html).toContain('Verified payments received, 11/29/2026 - 12/04/2026 · Sun to Sat, by day.');
+    expect(html).toContain('id="revenue-chart-note"');
+    expect(html).toContain('Revenue through 3:00 PM (Philippine time).');
+    // Monthly and Daily: no week label; their own totals.
+    const monthly = renderView({ ...weekly, dateFrom: '2026-12-01', interval: 'month' });
+    expect(monthly).not.toContain('Sun to Sat');
+    expect(monthly).toMatch(/Month-to-date revenue<\/p>/);
+    const daily = renderView({ ...weekly, dateFrom: '2026-12-04', groupBy: 'hour', interval: 'day' });
+    expect(daily).toMatch(/Daily revenue<\/p>/);
+    expect(daily).toContain('Verified payments received, 12/04/2026, 12:00 AM - 11:59 PM, by hour.');
   });
 
   it('the report view takes every date from the one generated report', () => {
@@ -159,11 +179,12 @@ describe('RevenueReportPage', () => {
 
   it('shows a one-day report by hour in the graph, the table still by day (2026-12-07)', () => {
     const html = renderView({ ...report, dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'day', groups: [report.groups[1]!] });
-    expect(html).toContain('Verified payments received, 12/04/2026 - 12/04/2026, by hour.');
-    expect(html).toContain('12/04/2026 - 12/04/2026 · Group By: Day');
+    expect(html).toContain('Verified payments received, 12/04/2026, 12:00 AM - 11:59 PM, by hour.');
+    expect(html).toContain('12/04/2026, 12:00 AM - 11:59 PM · Group By: Day');
     expect(renderView({ ...report, groupBy: 'day' })).toContain('by day.');
   });
-  it('lists the newest period first, marks the running one To Date and shows P0 periods (2026-12-05)', () => {
+  // 2026-12-08: only Weekly gets P0 days from the server; the graph hides empty days on every other interval.
+  it('lists the newest period first, marks the running one To Date and shows Weekly P0 days', () => {
     const zero = { revenue: 0, count: 0, byType: byType(0, 0, 0) };
     const [dec1, dec4] = report.groups;
     const days = [
@@ -172,7 +193,7 @@ describe('RevenueReportPage', () => {
       { key: '2026-12-03', label: 'Thursday, December 3, 2026', dateFrom: '2026-12-03', dateTo: '2026-12-03', totals: zero, rows: [] },
       dec4!,
     ];
-    const html = renderView({ ...report, groups: days });
+    const html = renderView({ ...report, groups: days, interval: 'week' });
     const table = html.match(/<table[\s\S]*<\/table>/)?.[0] ?? '';
     const order = [...table.matchAll(/(\w+day, December \d, 2026)(?: \(To Date\))? Totals \((\d+) payments?\)/g)].map(([, label, count]) => `${label}:${count}`);
     expect(order).toEqual([
@@ -182,9 +203,13 @@ describe('RevenueReportPage', () => {
     expect(table).toContain('>To Date</span>');
     expect(table.match(/No verified payments\./g)).toHaveLength(2);
     // The graph still runs oldest to newest, the running day says To Date.
-    expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days }).map((point) => [point.key, point.total, point.title])).toEqual([
+    expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'week' }).map((point) => [point.key, point.total, point.title])).toEqual([
       ['2026-12-01', 7700, 'Tuesday, December 1, 2026'], ['2026-12-02', 0, 'Wednesday, December 2, 2026'],
       ['2026-12-03', 0, 'Thursday, December 3, 2026'], ['2026-12-04', 1000, 'Friday, December 4, 2026 (To Date)'],
+    ]);
+    // Monthly: the empty days have no bar or label.
+    expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'month' }).map((point) => [point.label, point.total])).toEqual([
+      ['1', 7700], ['4', 1000],
     ]);
   });
 
@@ -246,15 +271,17 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('12:30 AM');
   });
 
-  it('says so when no payment came in', () => {
-    const html = renderView(emptyReport);
-    expect(html).toContain('recharts-responsive-container');
-    // The last 7 days, Nov 28 to Dec 4: seven zero days.
-    expect(revenueChartPoints(emptyReport).map((point) => point.total)).toEqual([0, 0, 0, 0, 0, 0, 0]);
-    expect(html).toContain('No verified payments from 11/28/2026 to 12/04/2026.');
-    expect(html).not.toContain('Grand Total');
-    // Zero total on the summary card (2026-12-05).
-    expect(html).toMatch(/Total revenue<\/p><p[^>]*>₱0\.00<\/p><p[^>]*>0 payments · 11\/28\/2026 - 12\/04\/2026/);
+  it('says "No revenue for this date range." with ₱0 when no payment came in, Weekly included (2026-12-08)', () => {
+    for (const interval of ['day', 'week', 'month', 'year', 'custom'] as const) {
+      const html = renderView({ ...emptyReport, interval });
+      expect(html).not.toContain('recharts-responsive-container');
+      expect(html).toContain('id="revenue-chart-empty"');
+      expect(html).toContain('id="revenue-table-empty"');
+      expect(html.match(/No revenue for this date range\./g)).toHaveLength(2);
+      expect(html).not.toContain('Grand Total');
+      expect(html).toMatch(/<p id="revenue-total-label"[^>]*>[^<]+<\/p><p[^>]*>₱0\.00<\/p><p[^>]*>0 payments · /);
+    }
+    expect(revenueChartPoints({ ...emptyReport, interval: 'week' })).toEqual([]);
   });
 
   it('notes when the list was cut but the totals were not', () => {

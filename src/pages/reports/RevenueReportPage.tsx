@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { addMonths, addYears, isAfter, isBefore, startOfMonth, startOfYear } from 'date-fns';
 import { Link } from 'react-router';
 import toast from 'react-hot-toast';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CalendarRange, ChevronDown, FileChartColumn, FileText, Loader2 } from 'lucide-react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -20,9 +20,10 @@ import { PreviewBlockedError } from '@/lib/export-preview';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
-  dateToReportDay, defaultRevenueReportParams, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
-  sameRevenueParams,
+  REVENUE_WEEK_LABEL,
+  dateToReportDay, defaultRevenueReportParams, formatIntervalRange, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
+  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartNote, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  revenueTotalLabel, sameRevenueParams,
   type RevenueChartPoint, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
 } from '@/lib/revenue-report';
@@ -33,6 +34,8 @@ import { useThemeStore } from '@/stores/theme.store';
 
 // Revenue graph colors, as on the Reports page graph it replaces (2026-12-04).
 const BAR_COLOR = '#89a9c1';
+// The hour/day/month still running, gold as in the layout reference (2026-12-08).
+const CURRENT_BAR_COLOR = '#f5b400';
 const CHART_SURFACE = {
   light: 'bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.74),rgba(238,242,247,0.96)_68%)]',
   dark: 'bg-[radial-gradient(circle_at_top,rgba(148,163,184,0.16),rgba(2,6,23,0.94)_62%)]',
@@ -203,24 +206,51 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
   );
 }
 
-/** Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04). */
+/** Two-line Weekly tick ("Sun" over "Dec 6"); one line elsewhere. */
+function ChartTick({ x, y, payload, points }: { x?: number; y?: number; payload?: { value?: string; index?: number }; points: RevenueChartPoint[] }) {
+  const point = payload?.index === undefined ? undefined : points[payload.index];
+  return (
+    <text x={x} y={y} dy={12} textAnchor="middle" fontSize={12} fill={AXIS_TEXT}>
+      <tspan x={x} fontWeight={point?.detail ? 600 : undefined}>{payload?.value}</tspan>
+      {point?.detail ? <tspan x={x} dy={15} fontSize={11}>{point.detail}</tspan> : null}
+    </text>
+  );
+}
+
+/**
+ * Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04).
+ * 2026-12-08 (layout of RMV_Weekly_Revenue_UI.html): only hours/days/months with payments get a bar and a label
+ * (Weekly also shows its ₱0 days); the one still running is gold; values sit on the bars (not on Monthly's
+ * many days); a few bars stay centered with a capped width; a note says how far the report counts.
+ */
 function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
-  // A one-day report (Custom) shows its 24 hours; every other report one bar per day/week/month/year (2026-12-07).
+  // A one-day Custom report shows its hours from its rows; Daily uses the server's hour groups.
   const hourly = isRevenueHourlyChart(report);
   const points = useMemo(
     () => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report)),
     [hourly, report],
   );
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
+  const formatValue = useMemo(() => revenueAxisFormatter(Math.max(10_000, ...points.map((point) => point.total))), [points]);
+  const byHour = hourly || report.groupBy === 'hour';
+  const showValues = report.interval !== 'month' && points.length <= 16;
+  const weekly = points.some((point) => point.detail);
+  const note = revenueChartNote(report);
 
   const tick = { fontSize: 12, fill: AXIS_TEXT };
-  // Hourly: a label every 3 hours (12 AM, 3 AM … 9 PM), every 6 on a narrow screen, always evenly spaced;
-  // the tooltip names each hour.
-  const hourTicks = useMemo(() => (hourly ? points.filter((_, hour) => hour % 3 === 0).map((point) => point.label) : undefined), [hourly, points]);
-  const xAxis = hourly
-    ? <XAxis dataKey="label" ticks={hourTicks} interval="equidistantPreserveStart" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={8} />
-    // Month labels ("Jan" … "Dec") get a smaller gap so all 12 show on a desktop screen (2026-12-07).
-    : <XAxis dataKey="label" tick={tick} stroke={GRID} tickLine={false} axisLine={false} minTickGap={report.groupBy === 'month' ? 4 : 12} />;
+  // Every bar keeps its label when they fit; recharts skips some only when they would overlap (Monthly on a phone).
+  const xAxis = (
+    <XAxis
+      dataKey="label"
+      tick={weekly ? <ChartTick points={points} /> : tick}
+      height={weekly ? 44 : 30}
+      interval={points.length <= 16 ? 0 : 'preserveStartEnd'}
+      stroke={GRID}
+      tickLine={false}
+      axisLine={false}
+      minTickGap={report.groupBy === 'month' ? 4 : 8}
+    />
+  );
   const yAxis = <YAxis width={68} tick={tick} stroke={GRID} tickLine={false} axisLine={false} tickFormatter={formatAxis} />;
   const grid = <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />;
 
@@ -229,17 +259,27 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
       <CardContent className="p-4 sm:p-5">
         <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
         <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
-          Verified payments received, {formatReportRange(report.dateFrom, report.dateTo)}, by {hourly ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
+          Verified payments received, {formatIntervalRange(report)}, by {byHour ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
         </p>
         <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
+          {points.length === 0 ? (
+            <div id="revenue-chart-empty" className="flex h-[260px] items-center justify-center text-center">
+              <p className={cn('text-sm font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>No revenue for this date range.</p>
+            </div>
+          ) : (
           <ResponsiveContainer width="100%" height={260}>
             {points.length <= REVENUE_CHART_BAR_LIMIT ? (
-              <BarChart data={points}>
+              <BarChart data={points} margin={{ top: showValues ? 22 : 8, right: 8, left: 0, bottom: 0 }}>
                 {grid}
                 {xAxis}
                 {yAxis}
                 <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />
-                <Bar dataKey="total" name="Revenue" fill={BAR_COLOR} maxBarSize={points.length === 1 ? 96 : undefined} activeBar={false} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="total" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={[6, 6, 0, 0]} minPointSize={2}>
+                  {points.map((point) => <Cell key={point.key} fill={point.current ? CURRENT_BAR_COLOR : BAR_COLOR} />)}
+                  {showValues ? (
+                    <LabelList dataKey="total" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
+                  ) : null}
+                </Bar>
               </BarChart>
             ) : (
               <AreaChart data={points}>
@@ -261,7 +301,9 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
               </AreaChart>
             )}
           </ResponsiveContainer>
+          )}
         </div>
+        {note && <p id="revenue-chart-note" className={cn('mt-2 text-xs', isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]')}>{note}</p>}
       </CardContent>
     </Card>
   );
@@ -273,10 +315,11 @@ function SummaryCards({ report }: { report: RevenueReportData }) {
     <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-1">
       <Card className="rounded-2xl">
         <CardContent className="p-3">
-          <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>Total revenue</p>
+          {/* Week-to-date / Month-to-date / Year-to-date revenue while the period runs (2026-12-08). */}
+          <p id="revenue-total-label" className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>{revenueTotalLabel(report.interval, report.dateTo)}</p>
           <p className="mt-0.5 text-xl font-bold">{formatPeso(totals.revenue)}</p>
           <p className={cn('mt-1 text-xs', mutedText)}>
-            {paymentCount(totals.count)} · {formatReportRange(report.dateFrom, report.dateTo)}
+            {paymentCount(totals.count)} · {formatIntervalRange(report)}
           </p>
         </CardContent>
       </Card>
@@ -352,7 +395,8 @@ const noPayments = <p className={cn('px-4 py-3 text-xs', mutedText)}>No verified
 
 /**
  * The report as on the PDF: a gray "Verified Payments" bar, then per group its rows and Totals.
- * Newest period first (2026-12-05); a period without payments shows P0.
+ * Newest period first (2026-12-05). Only Weekly lists days without payments (P0, 2026-12-08); the server sends
+ * no empty groups for the other intervals.
  */
 function ReportTable({ report }: { report: RevenueReportData }) {
   const groups = useMemo(() => [...report.groups].reverse(), [report.groups]);
@@ -483,10 +527,10 @@ function ReportTable({ report }: { report: RevenueReportData }) {
 
 /**
  * Revenue Report (Admin + Cashier): verified payments by day, week, month or year, with a PDF.
- * The Report Interval (labelled "Period" until 2026-12-07 night) sets the dates, ending today (Manila) (user spec, 2026-12-07):
- * Daily = today and the 6 days before it, Weekly = this week and the 3 before it, Monthly = this month and the 11 before it,
- * Yearly = this year and the 4 before it, Custom = From/To by day (one day = hourly graph). The interval is the grouping, not
- * the exact length of the range (the newest week/month/year is "To Date"). No interval has a Group By dropdown (2026-12-07).
+ * The Report Interval sets the dates: the current period so far, ending today (Manila) (QA Errol 12/8, 2026-12-08):
+ * Daily = today by hour (up to now), Weekly = this Sunday-to-Saturday week by day ("Sun to Sat", ₱0 days shown),
+ * Monthly = this month by day, Yearly = this year by month, Custom = From/To by day (one day = hourly graph).
+ * Only hours/days/months with payments are shown, except Weekly. No interval has a Group By dropdown (2026-12-07).
  * Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
@@ -509,7 +553,9 @@ export function RevenueReportPage() {
   // The PDF is the generated report, once it is on screen.
   const showsApplied = Boolean(report && applied && sameRevenueParams(report, applied));
   const changed = Boolean(applied && !sameRevenueParams(applied, draft));
-  const selectedRange = isReportDay(draft.dateFrom) && isReportDay(draft.dateTo) ? formatReportRange(draft.dateFrom, draft.dateTo) : '—';
+  const selectedRange = isReportDay(draft.dateFrom) && isReportDay(draft.dateTo)
+    ? `${formatReportRange(draft.dateFrom, draft.dateTo)}${draft.interval === 'week' ? ` · ${REVENUE_WEEK_LABEL}` : ''}`
+    : '—';
 
   const setDate = (key: 'dateFrom' | 'dateTo', value: string) => setDraft((current) => ({ ...current, [key]: value }));
   const pickRange = (next: RevenueRange) => {
@@ -640,7 +686,7 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
   return (
     <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
       <p id="revenue-selected-range" className={cn('text-sm', mutedText)}>
-        Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatReportRange(report.dateFrom, report.dateTo)}</span>
+        Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatIntervalRange(report)}</span>
       </p>
       {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
@@ -652,7 +698,7 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
         <CardContent className="@container/report p-0">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <h2 className="text-base font-semibold">
-              {formatReportRange(report.dateFrom, report.dateTo)} · Group By: {REVENUE_GROUP_BY_LABELS[report.groupBy]}
+              {formatIntervalRange(report)} · Group By: {REVENUE_GROUP_BY_LABELS[report.groupBy]}
             </h2>
             <span className={cn('text-xs', mutedText)}>Amounts in PHP</span>
           </div>
@@ -660,8 +706,8 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
             Verified Payments
           </div>
           {report.groups.length === 0 ? (
-            <p className={cn('p-6 text-center text-sm', mutedText)}>
-              No verified payments from {formatReportDay(report.dateFrom)} to {formatReportDay(report.dateTo)}.
+            <p id="revenue-table-empty" className={cn('p-6 text-center text-sm', mutedText)}>
+              No revenue for this date range.
             </p>
           ) : (
             <ReportTable report={report} />
