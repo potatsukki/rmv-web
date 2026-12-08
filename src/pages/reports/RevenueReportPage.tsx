@@ -206,6 +206,11 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
   );
 }
 
+// Module constants: new props on every render would make recharts replay the bar animation (values blink).
+const BAR_RADIUS: [number, number, number, number] = [6, 6, 0, 0];
+/** A ₱0 day keeps a thin bar; an upcoming Weekly day (null) has none. */
+const barMinPointSize = (value: unknown) => (value === null || value === undefined ? 0 : 2);
+
 /**
  * Two-line Weekly tick ("Sun" over "Dec 6"); one line elsewhere. Days not here yet are dimmed.
  * A narrow chart (phone) shows only the day number ("6"), so all seven days fit.
@@ -230,10 +235,14 @@ function ChartTick({ x, y, payload, points, compact }: { x?: number; y?: number;
 function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
   // A one-day Custom report shows its hours from its rows; Daily uses the server's hour groups.
   const hourly = isRevenueHourlyChart(report);
-  const points = useMemo(
+  const fresh = useMemo(
     () => (hourly ? revenueHourlyPoints(report) : revenueChartPoints(report)),
     [hourly, report],
   );
+  // A background refresh brings a new report object (a later cutoffAt) with the same bars: keep the same points,
+  // so recharts does not replay its bar animation, which hides the values on top until it ends (the "blink").
+  const pointsJson = JSON.stringify(fresh);
+  const points = useMemo(() => JSON.parse(pointsJson) as RevenueChartPoint[], [pointsJson]);
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
   const formatValue = useMemo(() => revenueAxisFormatter(Math.max(10_000, ...points.map((point) => point.total))), [points]);
   const byHour = hourly || report.groupBy === 'hour';
@@ -246,6 +255,11 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
   const [chartWidth, setChartWidth] = useState(0);
   const compact = chartWidth > 0 && (chartWidth - 76) / points.length < 48;
 
+  const groupByMonth = report.groupBy === 'month';
+
+  // The graph is built only when its inputs change: a background refresh re-renders this card (the note's time),
+  // and fresh recharts props would replay the bar animation, which hides the values on the bars (the "blink").
+  const chart = useMemo(() => {
   const tick = { fontSize: 12, fill: AXIS_TEXT };
   // Every bar keeps its label when they fit; recharts skips some only when they would overlap (Monthly on a phone).
   const xAxis = (
@@ -257,21 +271,13 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
       stroke={GRID}
       tickLine={false}
       axisLine={false}
-      minTickGap={report.groupBy === 'month' ? 4 : 8}
+      minTickGap={groupByMonth ? 4 : 8}
     />
   );
   const yAxis = <YAxis width={68} tick={tick} stroke={GRID} tickLine={false} axisLine={false} tickFormatter={formatAxis} />;
   const grid = <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />;
 
-  return (
-    <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
-      <CardContent className="p-4 sm:p-5">
-        <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
-        <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
-          Verified payments received, {formatIntervalRange(report)}, by {byHour ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
-        </p>
-        <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
-          {points.length === 0 ? (
+  return points.length === 0 ? (
             <div id="revenue-chart-empty" className="flex h-[260px] items-center justify-center text-center">
               <p className={cn('text-sm font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>No revenue for this date range.</p>
             </div>
@@ -283,7 +289,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
                 {xAxis}
                 {yAxis}
                 <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />
-                <Bar dataKey="bar" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={[6, 6, 0, 0]} minPointSize={(value) => (value === null || value === undefined ? 0 : 2)}>
+                <Bar dataKey="bar" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={BAR_RADIUS} minPointSize={barMinPointSize}>
                   {points.map((point) => <Cell key={point.key} fill={point.current ? CURRENT_BAR_COLOR : BAR_COLOR} />)}
                   {showValues ? (
                     <LabelList dataKey="bar" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
@@ -310,7 +316,18 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
               </AreaChart>
             )}
           </ResponsiveContainer>
-          )}
+          );
+  }, [points, bars, showValues, weekly, compact, groupByMonth, isDark, formatAxis, formatValue]);
+
+  return (
+    <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
+      <CardContent className="p-4 sm:p-5">
+        <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
+        <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
+          Verified payments received, {formatIntervalRange(report)}, by {byHour ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
+        </p>
+        <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
+          {chart}
         </div>
         {note && <p id="revenue-chart-note" className={cn('mt-2 text-xs', isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]')}>{note}</p>}
       </CardContent>
@@ -557,6 +574,10 @@ export function RevenueReportPage() {
   const rangeProblem = revenueRangeProblem(draft.dateFrom, draft.dateTo, today);
   const overview = useRevenueReportOverview(applied ?? draft, Boolean(applied));
   const { isError, isFetching, refetch } = overview;
+  // Busy (dimmed + spinner) only for a load the user started: a new selection or Generate Report on the same one.
+  // Background refreshes (every minute, socket, focus) update quietly, so the bars and their values never blink.
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = Boolean(applied) && isFetching && (!overview.data || overview.isPlaceholderData || refreshing);
   // Nothing before the first Generate Report, even if this selection is in the cache from an earlier visit.
   const report = applied ? overview.data : undefined;
   // The PDF is the generated report, once it is on screen.
@@ -573,7 +594,10 @@ export function RevenueReportPage() {
   };
   const generate = () => {
     if (rangeProblem) return;
-    if (applied && sameRevenueParams(applied, draft)) void refetch();
+    if (applied && sameRevenueParams(applied, draft)) {
+      setRefreshing(true);
+      void refetch().finally(() => setRefreshing(false));
+    }
     else setApplied({ ...draft });
   };
 
@@ -631,7 +655,7 @@ export function RevenueReportPage() {
               onClick={generate}
               disabled={Boolean(rangeProblem)}
             >
-              {applied && isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Generate Report
             </Button>
           </div>
@@ -682,7 +706,7 @@ export function RevenueReportPage() {
           <Skeleton className="h-80 w-full rounded-2xl xl:order-1" />
         </div>
       ) : (
-        <RevenueReportView report={report} isDark={isDark} isFetching={isFetching} />
+        <RevenueReportView report={report} isDark={isDark} isFetching={busy} />
       )}
     </div>
   );
