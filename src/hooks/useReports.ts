@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { LIVE_LIST_POLL_OPTIONS, LIVE_QUERY_OPTIONS } from '@/lib/query-options';
+import { LIVE_LIST_POLL_OPTIONS, LIVE_QUERY_OPTIONS, whileTabVisible } from '@/lib/query-options';
 import { normalizePaymentStageGroups, type PaymentStageGroupData } from '@/lib/payment-stage-groups';
 import { openExportPreview, showPdfPreview } from '@/lib/export-preview';
 import type { RevenueReportData, RevenueReportParams } from '@/lib/revenue-report';
@@ -113,6 +113,8 @@ export function useRevenueReportOverview(params: RevenueReportParams, enabled = 
     // A new range or Group By keeps the last report on screen (dimmed) until the new one arrives.
     placeholderData: keepPreviousData,
     ...LIVE_QUERY_OPTIONS,
+    // A range ending today keeps counting (the "Live" badge): re-check every minute while the tab is visible.
+    refetchInterval: whileTabVisible(60_000),
   });
 }
 

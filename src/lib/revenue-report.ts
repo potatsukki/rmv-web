@@ -392,6 +392,8 @@ export interface RevenueChartPoint {
   count: number;
   /** The hour/day/month still running (drawn gold). */
   current?: boolean;
+  /** Weekly only: a day after the report's last day, not here yet (label only, no bar or value). */
+  upcoming?: boolean;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
@@ -400,7 +402,8 @@ const hourOfKey = (key: string) => Number(key.slice(-2));
 /**
  * One point per hour/day/month WITH payments, oldest first (2026-12-08: no bar, label or ₱0 for the empty ones;
  * a group whose payments net to ₱0 still shows). Weekly (Sun to Sat) is the exception: every day from Sunday
- * to today, ₱0 days included (user: "ipakita ang mga zero sa weekly, wag lang sa iba").
+ * to today, ₱0 days included (user: "ipakita ang mga zero sa weekly, wag lang sa iba"), plus the days left until
+ * Saturday as `upcoming` labels (user 2026-12-08: "makikita dapat wed, thu, fri, at sat ok lang kahit hindi pa dumating").
  */
 export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint[] {
   // No payment at all: no bars, the graph says "No revenue for this date range." (Weekly too).
@@ -421,7 +424,9 @@ export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint
   }
 
   const weekly = report.interval === 'week' && report.groupBy === 'day';
-  const periods = revenuePeriods(report.dateFrom, report.dateTo, report.groupBy)
+  // Weekly runs to its Saturday; the days after dateTo are drawn as upcoming.
+  const lastDay = weekly ? addDays(sundayWeekStart(report.dateFrom), 6) : report.dateTo;
+  const periods = revenuePeriods(report.dateFrom, lastDay > report.dateTo ? lastDay : report.dateTo, report.groupBy)
     .filter((period) => weekly || (groups.get(period.key)?.totals.count ?? 0) > 0);
   return periods.map((period) => {
     const group = groups.get(period.key);
@@ -436,6 +441,7 @@ export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint
       total: group?.totals.revenue ?? 0,
       count: group?.totals.count ?? 0,
       current: Boolean(group?.toDate),
+      ...(period.dateFrom > report.dateTo ? { upcoming: true } : {}),
     };
   });
 }

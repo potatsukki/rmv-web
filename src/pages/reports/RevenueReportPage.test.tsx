@@ -159,6 +159,9 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('Verified payments received, 11/29/2026 - 12/04/2026 · Sun to Sat, by day.');
     expect(html).toContain('id="revenue-chart-note"');
     expect(html).toContain('Revenue through 3:00 PM (Philippine time).');
+    // Ends today: the "Live" badge (keeps counting); a past range has none.
+    expect(html).toMatch(/id="revenue-live"[\s\S]*?Live<\/span>/);
+    expect(renderView({ ...weekly, today: '2026-12-08' })).not.toContain('id="revenue-live"');
     // Monthly and Daily: no week label; their own totals.
     const monthly = renderView({ ...weekly, dateFrom: '2026-12-01', interval: 'month' });
     expect(monthly).not.toContain('Sun to Sat');
@@ -206,6 +209,7 @@ describe('RevenueReportPage', () => {
     expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'week' }).map((point) => [point.key, point.total, point.title])).toEqual([
       ['2026-12-01', 7700, 'Tuesday, December 1, 2026'], ['2026-12-02', 0, 'Wednesday, December 2, 2026'],
       ['2026-12-03', 0, 'Thursday, December 3, 2026'], ['2026-12-04', 1000, 'Friday, December 4, 2026 (To Date)'],
+      ['2026-12-05', 0, 'Saturday, December 5, 2026'], // upcoming: label only (runs to Saturday)
     ]);
     // Monthly: the empty days have no bar or label.
     expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'month' }).map((point) => [point.label, point.total])).toEqual([

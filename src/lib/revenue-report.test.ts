@@ -213,13 +213,20 @@ describe('chart periods', () => {
     expect(revenueChartPoints(monthly).map((point) => [point.label, point.total, point.current])).toEqual([['2', 1500, false], ['8', 300, true]]);
   });
 
-  it('Weekly (Sun to Sat) keeps its zero days: weekday over the date, Sunday to today', () => {
+  it('Weekly (Sun to Sat) keeps its zero days and shows the days to Saturday as upcoming', () => {
     const weekly = {
       ...report('2026-12-06', '2026-12-08', 'day', [dayGroup('2026-12-08', 'Tuesday, December 8, 2026', 2000, 1, true)]),
       interval: 'week' as const,
     };
-    expect(revenueChartPoints(weekly).map((point) => [point.label, point.detail, point.total, point.count, point.current])).toEqual([
-      ['Sun', 'Dec 6', 0, 0, false], ['Mon', 'Dec 7', 0, 0, false], ['Tue', 'Dec 8', 2000, 1, true],
+    expect(revenueChartPoints(weekly).map((point) => [point.label, point.detail, point.total, point.count, point.current, Boolean(point.upcoming)])).toEqual([
+      ['Sun', 'Dec 6', 0, 0, false, false], ['Mon', 'Dec 7', 0, 0, false, false], ['Tue', 'Dec 8', 2000, 1, true, false],
+      ['Wed', 'Dec 9', 0, 0, false, true], ['Thu', 'Dec 10', 0, 0, false, true],
+      ['Fri', 'Dec 11', 0, 0, false, true], ['Sat', 'Dec 12', 0, 0, false, true],
+    ]);
+    // Saturday (the full week): nothing upcoming.
+    const saturday = { ...report('2026-12-06', '2026-12-12', 'day', [dayGroup('2026-12-12', 'Saturday, December 12, 2026', 500, 1)]), interval: 'week' as const };
+    expect(revenueChartPoints(saturday).map((point) => [point.label, Boolean(point.upcoming)])).toEqual([
+      ['Sun', false], ['Mon', false], ['Tue', false], ['Wed', false], ['Thu', false], ['Fri', false], ['Sat', false],
     ]);
     // A week with no payment at all: no bars (the graph says "No revenue for this date range.").
     expect(revenueChartPoints({ ...weekly, groups: [] })).toEqual([]);
