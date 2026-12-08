@@ -22,7 +22,7 @@ import {
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   REVENUE_WEEK_LABEL,
   dateToReportDay, defaultRevenueReportParams, formatIntervalRange, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartNote, revenueChartPoints, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartNote, revenueChartPoints, revenueCutoffTime, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
   revenueTotalLabel, sameRevenueParams,
   type RevenueChartPoint, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
@@ -193,7 +193,7 @@ function RecordLink({ row }: { row: RevenueReportRow }) {
 
 function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?: ReadonlyArray<{ payload?: RevenueChartPoint }>; isDark: boolean }) {
   const point = active ? payload?.[0]?.payload : undefined;
-  if (!point) return null;
+  if (!point || point.upcoming) return null;
   return (
     <div className={isDark
       ? 'metal-panel-strong rounded-lg px-3 py-2 text-slate-50 shadow-[0_18px_34px_rgba(18,22,27,0.18)]'
@@ -206,13 +206,17 @@ function ChartTooltip({ active, payload, isDark }: { active?: boolean; payload?:
   );
 }
 
-/** Two-line Weekly tick ("Sun" over "Dec 6"); one line elsewhere. */
-function ChartTick({ x, y, payload, points }: { x?: number; y?: number; payload?: { value?: string; index?: number }; points: RevenueChartPoint[] }) {
+/**
+ * Two-line Weekly tick ("Sun" over "Dec 6"); one line elsewhere. Days not here yet are dimmed.
+ * A narrow chart (phone) shows only the day number ("6"), so all seven days fit.
+ */
+function ChartTick({ x, y, payload, points, compact }: { x?: number; y?: number; payload?: { value?: string; index?: number }; points: RevenueChartPoint[]; compact: boolean }) {
   const point = payload?.index === undefined ? undefined : points[payload.index];
+  const detail = point?.detail && compact ? point.detail.split(' ').at(-1) : point?.detail;
   return (
-    <text x={x} y={y} dy={12} textAnchor="middle" fontSize={12} fill={AXIS_TEXT}>
+    <text x={x} y={y} dy={12} textAnchor="middle" fontSize={12} fill={AXIS_TEXT} opacity={point?.upcoming ? 0.5 : 1}>
       <tspan x={x} fontWeight={point?.detail ? 600 : undefined}>{payload?.value}</tspan>
-      {point?.detail ? <tspan x={x} dy={15} fontSize={11}>{point.detail}</tspan> : null}
+      {detail ? <tspan x={x} dy={15} fontSize={11}>{detail}</tspan> : null}
     </text>
   );
 }
@@ -233,16 +237,21 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
   const formatValue = useMemo(() => revenueAxisFormatter(Math.max(10_000, ...points.map((point) => point.total))), [points]);
   const byHour = hourly || report.groupBy === 'hour';
+  // Upcoming Weekly days get a null value: an axis label, but no bar and no ₱0.
+  const bars = useMemo(() => points.map((point) => ({ ...point, bar: point.upcoming ? null : point.total })), [points]);
   const showValues = report.interval !== 'month' && points.length <= 16;
   const weekly = points.some((point) => point.detail);
   const note = revenueChartNote(report);
+  // Room per day too small for "Dec 10" (about 48 px) → the tick shows "10".
+  const [chartWidth, setChartWidth] = useState(0);
+  const compact = chartWidth > 0 && (chartWidth - 76) / points.length < 48;
 
   const tick = { fontSize: 12, fill: AXIS_TEXT };
   // Every bar keeps its label when they fit; recharts skips some only when they would overlap (Monthly on a phone).
   const xAxis = (
     <XAxis
       dataKey="label"
-      tick={weekly ? <ChartTick points={points} /> : tick}
+      tick={weekly ? <ChartTick points={points} compact={compact} /> : tick}
       height={weekly ? 44 : 30}
       interval={points.length <= 16 ? 0 : 'preserveStartEnd'}
       stroke={GRID}
@@ -267,17 +276,17 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
               <p className={cn('text-sm font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>No revenue for this date range.</p>
             </div>
           ) : (
-          <ResponsiveContainer width="100%" height={260}>
+          <ResponsiveContainer width="100%" height={260} onResize={(width) => setChartWidth(width)}>
             {points.length <= REVENUE_CHART_BAR_LIMIT ? (
-              <BarChart data={points} margin={{ top: showValues ? 22 : 8, right: 8, left: 0, bottom: 0 }}>
+              <BarChart data={bars} margin={{ top: showValues ? 22 : 8, right: 8, left: 0, bottom: 0 }}>
                 {grid}
                 {xAxis}
                 {yAxis}
                 <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />
-                <Bar dataKey="total" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={[6, 6, 0, 0]} minPointSize={2}>
+                <Bar dataKey="bar" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={[6, 6, 0, 0]} minPointSize={(value) => (value === null || value === undefined ? 0 : 2)}>
                   {points.map((point) => <Cell key={point.key} fill={point.current ? CURRENT_BAR_COLOR : BAR_COLOR} />)}
                   {showValues ? (
-                    <LabelList dataKey="total" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
+                    <LabelList dataKey="bar" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
                   ) : null}
                 </Bar>
               </BarChart>
@@ -685,9 +694,22 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
 }) {
   return (
     <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
-      <p id="revenue-selected-range" className={cn('text-sm', mutedText)}>
-        Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatIntervalRange(report)}</span>
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <p id="revenue-selected-range" className={cn('text-sm', mutedText)}>
+          Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatIntervalRange(report)}</span>
+        </p>
+        {/* The range ends today: it keeps counting to the present by itself (user 2026-12-08). */}
+        {revenueCutoffTime(report) ? (
+          <span
+            id="revenue-live"
+            title="Counting up to now. New verified payments are added automatically."
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+          >
+            <span className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />
+            Live
+          </span>
+        ) : null}
+      </div>
       {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
         <div className="min-w-0 xl:order-2"><SummaryCards report={report} /></div>
