@@ -15,7 +15,7 @@ vi.mock('@/hooks/useReports', () => ({
   previewRevenueReportPdf: mocks.preview,
 }));
 
-import { RevenueReportPage, RevenueReportView } from './RevenueReportPage';
+import { RevenueReportPage, RevenueReportView, revenueHourTickInterval } from './RevenueReportPage';
 
 const row = (id: string, receivedAt: string, extra: Partial<RevenueReportRow> = {}): RevenueReportRow => ({
   id, source: 'payment', receivedAt, day: receivedAt.slice(0, 10), customerName: 'Lindsay Tredes', type: 'project_payment',
@@ -321,5 +321,12 @@ describe('RevenueReportPage', () => {
     const html = render({ isError: true });
     expect(html).toContain('id="revenue-range"');
     expect(html).toContain('No report yet.');
+  });
+
+  it('Daily hour labels: every hour when they fit, else every 2 hours, never uneven (2026-12-09)', () => {
+    expect(revenueHourTickInterval(57)).toBe(0);
+    expect(revenueHourTickInterval(44)).toBe(0);
+    expect(revenueHourTickInterval(43)).toBe(1);
+    expect(revenueHourTickInterval(12)).toBe(1);
   });
 });
