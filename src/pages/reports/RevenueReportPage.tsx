@@ -230,6 +230,16 @@ function ChartTick({ x, y, payload, points, compact }: { x?: number; y?: number;
 const VALUE_LABEL_MIN_PX = 30;
 const Y_AXIS_WIDTH = 68;
 const CHART_HEIGHT = 260;
+/** Room an hour label needs ("11 AM" at 12px, plus a gap). */
+const HOUR_LABEL_MIN_PX = 44;
+
+/**
+ * Hourly graph labels (2026-12-09): every hour when they fit, else every 2 hours (12 AM, 2 AM, ...), never
+ * recharts' own uneven skipping (it dropped 1 AM, 10 AM, 12 PM and 10 PM on a wide screen).
+ */
+export function revenueHourTickInterval(slotWidth: number): 0 | 1 {
+  return slotWidth >= HOUR_LABEL_MIN_PX ? 0 : 1;
+}
 
 /**
  * Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04).
@@ -285,6 +295,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
   // Room per day too small for "Dec 10" (about 48 px) → the tick shows "10".
   const compact = chartWidth > 0 && slotWidth < 48;
   const showValues = report.interval !== 'month' && slotWidth >= VALUE_LABEL_MIN_PX;
+  const hourTickInterval = byHour && !scroll && chartWidth > 0 ? revenueHourTickInterval(slotWidth) : undefined;
 
   const groupByMonth = report.groupBy === 'month';
   // The scrolling graph is two charts (fixed ₱ axis, scrolling bars): both get the same ticks.
@@ -308,7 +319,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
       dataKey="label"
       tick={<ChartTick points={points} compact={compact} />}
       height={weekly ? 44 : 30}
-      interval={scroll || weekly || (points.length <= 16 && !compact) ? 0 : 'preserveStartEnd'}
+      interval={hourTickInterval ?? (scroll || weekly || (points.length <= 16 && !compact) ? 0 : 'preserveStartEnd')}
       stroke={GRID}
       tickLine={false}
       axisLine={false}
@@ -374,7 +385,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
             </BarChart>
           </ResponsiveContainer>
           );
-  }, [points, bars, showValues, empty, weekly, compact, groupByMonth, isDark, formatAxis, formatValue, scroll, axisTicks]);
+  }, [points, bars, showValues, empty, weekly, compact, groupByMonth, isDark, formatAxis, formatValue, scroll, axisTicks, hourTickInterval]);
 
   return (
     <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
