@@ -187,6 +187,18 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('12/04/2026, 12:00 AM - 11:59 PM · Group By: Day');
     expect(renderView({ ...report, groupBy: 'day' })).toContain('by day.');
   });
+
+  it('Custom: no "by day" or "by hour" after the dates in the graph subtitle; the table heading keeps its Group By (2026-12-09 late)', () => {
+    const custom = renderView({ ...report, dateFrom: '2026-01-01', dateTo: '2026-12-04', groupBy: 'day', interval: 'custom' });
+    expect(custom).toContain('Verified payments received, 01/01/2026 - 12/04/2026.');
+    expect(custom).not.toContain('by day.');
+    expect(custom).toContain('01/01/2026 - 12/04/2026 · Group By: Day');
+    const oneDay = renderView({ ...report, dateFrom: '2026-12-04', dateTo: '2026-12-04', groupBy: 'day', interval: 'custom', groups: [report.groups[1]!] });
+    expect(oneDay).toContain('Verified payments received, 12/04/2026, 12:00 AM - 11:59 PM.');
+    expect(oneDay).not.toContain('by hour.');
+    // The other intervals keep it.
+    expect(renderView({ ...report, dateFrom: '2026-12-01', dateTo: '2026-12-04', groupBy: 'day', interval: 'month' })).toContain('by day.');
+  });
   // 2026-12-08: only Weekly gets P0 days from the server; the graph hides empty days on every other interval.
   it('lists the newest period first without a To Date badge and shows Weekly P0 days', () => {
     const zero = { revenue: 0, count: 0, byType: byType(0, 0, 0) };

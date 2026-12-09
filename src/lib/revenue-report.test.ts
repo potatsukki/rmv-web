@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REVENUE_AMOUNT_COLUMNS, REVENUE_GROUP_BY, REVENUE_GROUP_BY_BUTTON_LABELS, REVENUE_GROUP_BY_LABELS, REVENUE_PERIOD_GROUP_BY,
   REVENUE_RANGES, isRevenueHourlyChart, revenueHourlyPoints, defaultRevenueReportParams, revenueDefaultRange, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange, isReportDay,
-  formatIntervalRange, paymentCount, revenueAxisFormatter, revenueChartNote, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueCutoffTime, revenuePeriods,
+  formatIntervalRange, paymentCount, revenueAxisFormatter, revenueAxisTicks, revenueChartNote, revenueChartPoints, revenueColumnRowAmount, revenueColumnTotal, revenueCutoffTime, revenuePeriods,
   revenueRangeProblem, revenueReportFileName, revenueTotalLabel, reportDayToDate, dateToReportDay, sundayWeekStart,
   type RevenueReportData, type RevenueReportGroup,
 } from './revenue-report';
@@ -174,6 +174,13 @@ describe('formatting', () => {
     expect(formatReceivedAt('2026-12-03T16:30:00.000Z')).toEqual({ date: '12/04/2026', time: '12:30 AM' });
     expect(formatReceivedAt('2026-12-01T07:15:00.000Z')).toEqual({ date: '12/01/2026', time: '3:15 PM' });
     expect(formatReceivedAt('not a date')).toEqual({ date: '', time: '' });
+  });
+
+  it('gives a scrolling graph five round ticks from 0 to at least the largest value (2026-12-09 late)', () => {
+    expect(revenueAxisTicks(1_800_000)).toEqual([0, 500_000, 1_000_000, 1_500_000, 2_000_000]);
+    expect(revenueAxisTicks(6_000)).toEqual([0, 2_000, 4_000, 6_000, 8_000]);
+    expect(revenueAxisTicks(1_000)).toEqual([0, 250, 500, 750, 1_000]);
+    expect(revenueAxisTicks(0)).toEqual([0]);
   });
 
   it('keeps one tick style per axis: in full under 10,000, compact from there', () => {
