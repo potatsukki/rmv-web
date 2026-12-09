@@ -212,16 +212,25 @@ describe('RevenueReportPage', () => {
       ['2026-12-03', 0, 'Thursday, December 3, 2026'], ['2026-12-04', 1000, 'Friday, December 4, 2026 (To Date)'],
       ['2026-12-05', 0, 'Saturday, December 5, 2026'], // upcoming: label only (runs to Saturday)
     ]);
-    // Monthly: the empty days have no bar or label.
-    expect(revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'month' }).map((point) => [point.label, point.total])).toEqual([
-      ['1', 7700], ['4', 1000],
+    // Monthly (QA Errol 12/9): every day, ₱0 ones too; the days after today are upcoming (label only).
+    const monthly = revenueChartPoints({ ...report, dateFrom: '2026-12-01', groups: days, interval: 'month' });
+    expect(monthly.slice(0, 5).map((point) => [point.label, point.total, Boolean(point.upcoming)])).toEqual([
+      ['1', 7700, false], ['2', 0, false], ['3', 0, false], ['4', 1000, false], ['5', 0, true],
     ]);
+    expect([monthly.length, monthly.at(-1)?.label]).toEqual([31, '31']);
   });
 
-  it('shows the totals by type and method', () => {
+  // QA Errol 12/9: the cards back above the graph like the first layout, "By Method" removed.
+  it('shows the total and By Type cards above the graph, no By Method card', () => {
     const html = renderView(report);
     expect(html).toContain('₱8,700.00');
     expect(html).toContain('3 payments · 11/28/2026 - 12/04/2026');
+    expect(html).not.toMatch(/By method/i);
+    expect(html).toContain('<div class="grid gap-3 md:grid-cols-2">');
+    expect(html).not.toContain('17rem');
+    expect(html.indexOf('id="revenue-total-label"')).toBeLessThan(html.indexOf('By type'));
+    expect(html.indexOf('By type')).toBeLessThan(html.indexOf('Verified payments received'));
+    // The payment methods still show in the table rows.
     expect(html).toContain('QR Ph');
   });
 
@@ -276,17 +285,19 @@ describe('RevenueReportPage', () => {
     expect(html).toContain('12:30 AM');
   });
 
-  it('says "No revenue for this date range." with ₱0 when no payment came in, Weekly included (2026-12-08)', () => {
+  it('keeps the ₱0 graph and says "No revenue for this date range." when no payment came in (2026-12-09)', () => {
     for (const interval of ['day', 'week', 'month', 'year', 'custom'] as const) {
       const html = renderView({ ...emptyReport, interval });
-      expect(html).not.toContain('recharts-responsive-container');
+      expect(html).toContain('recharts-responsive-container');
       expect(html).toContain('id="revenue-chart-empty"');
       expect(html).toContain('id="revenue-table-empty"');
       expect(html.match(/No revenue for this date range\./g)).toHaveLength(2);
       expect(html).not.toContain('Grand Total');
       expect(html).toMatch(/<p id="revenue-total-label"[^>]*>[^<]+<\/p><p[^>]*>₱0\.00<\/p><p[^>]*>0 payments · /);
     }
-    expect(revenueChartPoints({ ...emptyReport, interval: 'week' })).toEqual([]);
+    const emptyWeek = revenueChartPoints({ ...emptyReport, interval: 'week' });
+    expect(emptyWeek.length).toBeGreaterThan(0);
+    expect(emptyWeek.every((point) => point.total === 0 && point.count === 0)).toBe(true);
   });
 
   it('notes when the list was cut but the totals were not', () => {

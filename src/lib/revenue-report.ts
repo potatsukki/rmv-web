@@ -390,57 +390,78 @@ export interface RevenueChartPoint {
   title: string;
   total: number;
   count: number;
-  /** The hour/day/month still running (drawn gold). */
+  /** The hour/day/month still running (drawn gold), ₱0 too. */
   current?: boolean;
-  /** Weekly only: a day after the report's last day, not here yet (label only, no bar or value). */
+  /** An hour/day/month after the report's last day or hour, not here yet (label only, no bar or value). */
   upcoming?: boolean;
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
-const hourOfKey = (key: string) => Number(key.slice(-2));
 
 /**
- * One point per hour/day/month WITH payments, oldest first (2026-12-08: no bar, label or ₱0 for the empty ones;
- * a group whose payments net to ₱0 still shows). Weekly (Sun to Sat) is the exception: every day from Sunday
- * to today, ₱0 days included (user: "ipakita ang mga zero sa weekly, wag lang sa iba"), plus the days left until
- * Saturday as `upcoming` labels (user 2026-12-08: "makikita dapat wed, thu, fri, at sat ok lang kahit hindi pa dumating").
+ * The graph's last day (2026-12-09, user: the whole period, the part not here yet dimmed like Weekly):
+ * Weekly its Saturday, Monthly the month's last day, Yearly December 31, Custom its To date.
+ */
+function revenueChartEnd(report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'interval'>): string {
+  if (report.interval === 'week') return later(addDays(sundayWeekStart(report.dateFrom), 6), report.dateTo);
+  if (report.interval === 'month') return lastDayOfMonth(report.dateTo.slice(0, 7));
+  if (report.interval === 'year') return `${report.dateTo.slice(0, 4)}-12-31`;
+  return report.dateTo;
+}
+
+/** The Manila hour (0-23) a report still counting today has reached, or null once its last day is over. */
+function runningHour(report: Pick<RevenueReportData, 'dateTo' | 'today' | 'cutoffAt'>): number | null {
+  if (!revenueCutoffTime(report) || !report.cutoffAt) return null;
+  return new Date(new Date(report.cutoffAt).getTime() + MANILA_OFFSET_MS).getUTCHours();
+}
+
+/**
+ * Every hour/day/month of the period, oldest first, ₱0 ones included (QA Errol 12/9, "kahit yung mga walang kita
+ * na araw dapat lumitaw sa graph"; this replaces the Dec 8 "only with payments, except Weekly"). The graph runs
+ * to the end of its period (`revenueChartEnd`; Daily = all 24 hours): what comes after the report's last day or
+ * hour is `upcoming`, a label with no bar. No payment at all still draws every ₱0 bar.
  */
 export function revenueChartPoints(report: RevenueReportData): RevenueChartPoint[] {
-  // No payment at all: no bars, the graph says "No revenue for this date range." (Weekly too).
-  if (!report.groups.some((group) => group.totals.count > 0)) return [];
   const groups = new Map(report.groups.map((group) => [group.key, group]));
   const sameYear = report.dateFrom.slice(0, 4) === report.dateTo.slice(0, 4);
-  const titleOf = (title: string, group?: RevenueReportGroup) => `${title}${group?.toDate ? ' (To Date)' : ''}`;
+  const titleOf = (title: string, current: boolean) => `${title}${current ? ' (To Date)' : ''}`;
+  const nowHour = runningHour(report);
 
   if (report.groupBy === 'hour') {
-    return report.groups.filter((group) => group.totals.count > 0).map((group) => ({
-      key: group.key,
-      label: hourLabel(hourOfKey(group.key)),
-      title: titleOf(group.label, group),
-      total: group.totals.revenue,
-      count: group.totals.count,
-      current: Boolean(group.toDate),
-    }));
+    const day = LONG_DAY.format(toUtcDate(report.dateFrom));
+    return Array.from({ length: 24 }, (_, hour) => {
+      const key = `hour:${report.dateFrom}T${String(hour).padStart(2, '0')}`;
+      const group = groups.get(key);
+      const current = Boolean(group?.toDate) || hour === nowHour;
+      return {
+        key,
+        label: hourLabel(hour),
+        title: titleOf(group?.label ?? `${day}, ${hourStart(hour)} - ${hourEnd(hour)}`, current),
+        total: group?.totals.revenue ?? 0,
+        count: group?.totals.count ?? 0,
+        current,
+        ...(nowHour !== null && hour > nowHour ? { upcoming: true } : {}),
+      };
+    });
   }
 
   const weekly = report.interval === 'week' && report.groupBy === 'day';
-  // Weekly runs to its Saturday; the days after dateTo are drawn as upcoming.
-  const lastDay = weekly ? addDays(sundayWeekStart(report.dateFrom), 6) : report.dateTo;
-  const periods = revenuePeriods(report.dateFrom, lastDay > report.dateTo ? lastDay : report.dateTo, report.groupBy)
-    .filter((period) => weekly || (groups.get(period.key)?.totals.count ?? 0) > 0);
-  return periods.map((period) => {
+  // The running day/month holds today; it is gold even before its first payment.
+  const today = nowHour === null ? undefined : report.today;
+  return revenuePeriods(report.dateFrom, revenueChartEnd(report), report.groupBy).map((period) => {
     const group = groups.get(period.key);
     const day = report.groupBy === 'day' ? toUtcDate(period.dateFrom) : null;
+    const current = Boolean(group?.toDate) || (today !== undefined && period.dateFrom <= today && today <= period.dateTo);
     return {
       key: period.key,
       label: day && weekly ? WEEKDAY.format(day)
         : day && report.interval === 'month' ? String(day.getUTCDate())
           : axisLabel(period, report.groupBy, sameYear),
       ...(day && weekly ? { detail: shortDay(period.dateFrom) } : {}),
-      title: titleOf(group?.label ?? periodTitle(period, report.groupBy), group),
+      title: titleOf(group?.label ?? periodTitle(period, report.groupBy), current),
       total: group?.totals.revenue ?? 0,
       count: group?.totals.count ?? 0,
-      current: Boolean(group?.toDate),
+      current,
       ...(period.dateFrom > report.dateTo ? { upcoming: true } : {}),
     };
   });
@@ -463,11 +484,13 @@ const hourEnd = (hour: number) => `${hour % 12 || 12}:59 ${hour < 12 ? 'AM' : 'P
 const WEEKDAY_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
 /**
- * The hours of a one-day report (12 AM to 11 PM, Manila time) that have payments, from the payments listed in
- * its groups: each payment counts in the hour it was received. Hours without payments are left out (2026-12-08).
- * Added in cents.
+ * The 24 hours of a one-day report (12 AM to 11 PM, Manila time), ₱0 ones included (2026-12-09), from the payments
+ * listed in its groups: each payment counts in the hour it was received. When the day is today, the hour now is
+ * current and the later hours are upcoming. Added in cents.
  */
-export function revenueHourlyPoints(report: Pick<RevenueReportData, 'dateFrom' | 'groups'>): RevenueChartPoint[] {
+export function revenueHourlyPoints(
+  report: Pick<RevenueReportData, 'dateFrom' | 'dateTo' | 'today' | 'cutoffAt' | 'groups'>,
+): RevenueChartPoint[] {
   const cents = Array.from({ length: 24 }, () => 0);
   const counts = Array.from({ length: 24 }, () => 0);
   for (const group of report.groups) {
@@ -480,11 +503,14 @@ export function revenueHourlyPoints(report: Pick<RevenueReportData, 'dateFrom' |
     }
   }
   const day = WEEKDAY_DAY.format(toUtcDate(report.dateFrom));
+  const nowHour = runningHour(report);
   return cents.map((total, hour) => ({
     key: `hour:${String(hour).padStart(2, '0')}`,
     label: hourLabel(hour),
     title: `${day}, ${hourStart(hour)} - ${hourEnd(hour)}`,
     total: total / 100,
     count: counts[hour] ?? 0,
-  })).filter((point) => point.count > 0);
+    current: hour === nowHour,
+    ...(nowHour !== null && hour > nowHour ? { upcoming: true } : {}),
+  }));
 }

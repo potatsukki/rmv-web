@@ -226,11 +226,15 @@ function ChartTick({ x, y, payload, points, compact }: { x?: number; y?: number;
   );
 }
 
+/** Room a bar needs for its value on top ("₱6K", "₱1.2M"); narrower (Yearly's 12 months on a phone), no values. */
+const VALUE_LABEL_MIN_PX = 30;
+
 /**
  * Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04).
- * 2026-12-08 (layout of RMV_Weekly_Revenue_UI.html): only hours/days/months with payments get a bar and a label
- * (Weekly also shows its ₱0 days); the one still running is gold; values sit on the bars (not on Monthly's
- * many days); a few bars stay centered with a capped width; a note says how far the report counts.
+ * 2026-12-09 (QA Errol 12/9): every hour/day/month of the period gets a bar and a label, ₱0 ones too; what is not
+ * here yet is a dimmed label with no bar (as Weekly since Dec 8); the one still running is gold; values sit on the
+ * bars (not on Monthly's many days; with many bars only on those with payments, when they fit); past 62 days, a line;
+ * a note says how far the report counts.
  */
 function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
   // A one-day Custom report shows its hours from its rows; Daily uses the server's hour groups.
@@ -246,14 +250,23 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
   const formatAxis = useMemo(() => revenueAxisFormatter(Math.max(0, ...points.map((point) => point.total))), [points]);
   const formatValue = useMemo(() => revenueAxisFormatter(Math.max(10_000, ...points.map((point) => point.total))), [points]);
   const byHour = hourly || report.groupBy === 'hour';
-  // Upcoming Weekly days get a null value: an axis label, but no bar and no ₱0.
-  const bars = useMemo(() => points.map((point) => ({ ...point, bar: point.upcoming ? null : point.total })), [points]);
-  const showValues = report.interval !== 'month' && points.length <= 16;
+  // Many bars (Daily's 24 hours, a long Custom): a value only on the bars with payments, no row of "₱0".
+  const manyBars = points.length > 16;
+  // Upcoming hours/days/months get a null value: an axis label, but no bar and no ₱0.
+  const bars = useMemo(() => points.map((point) => ({
+    ...point,
+    bar: point.upcoming ? null : point.total,
+    barValue: point.upcoming || (manyBars && point.count === 0) ? null : point.total,
+  })), [points, manyBars]);
+  // No payment in the whole range: the ₱0 bars still show, with the message under the graph.
+  const empty = !points.some((point) => point.count > 0);
   const weekly = points.some((point) => point.detail);
   const note = revenueChartNote(report);
   // Room per day too small for "Dec 10" (about 48 px) → the tick shows "10".
   const [chartWidth, setChartWidth] = useState(0);
-  const compact = chartWidth > 0 && (chartWidth - 76) / points.length < 48;
+  const slotWidth = chartWidth > 0 ? (chartWidth - 76) / points.length : 0;
+  const compact = chartWidth > 0 && slotWidth < 48;
+  const showValues = report.interval !== 'month' && slotWidth >= VALUE_LABEL_MIN_PX;
 
   const groupByMonth = report.groupBy === 'month';
 
@@ -261,27 +274,36 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
   // and fresh recharts props would replay the bar animation, which hides the values on the bars (the "blink").
   const chart = useMemo(() => {
   const tick = { fontSize: 12, fill: AXIS_TEXT };
-  // Every bar keeps its label when they fit; recharts skips some only when they would overlap (Monthly on a phone).
+  // Every bar keeps its label when they fit; recharts skips some only when they would overlap (many bars, or
+  // Yearly's months and a short Custom's days on a phone). Weekly's short ticks always fit. ChartTick dims the
+  // labels of what is not here yet.
   const xAxis = (
     <XAxis
       dataKey="label"
-      tick={weekly ? <ChartTick points={points} compact={compact} /> : tick}
+      tick={<ChartTick points={points} compact={compact} />}
       height={weekly ? 44 : 30}
-      interval={points.length <= 16 ? 0 : 'preserveStartEnd'}
+      interval={weekly || (points.length <= 16 && !compact) ? 0 : 'preserveStartEnd'}
       stroke={GRID}
       tickLine={false}
       axisLine={false}
       minTickGap={groupByMonth ? 4 : 8}
     />
   );
-  const yAxis = <YAxis width={68} tick={tick} stroke={GRID} tickLine={false} axisLine={false} tickFormatter={formatAxis} />;
+  // All ₱0: one "₱0" tick at the bottom (recharts would repeat ₱0 up an empty axis).
+  const yAxis = (
+    <YAxis
+      width={68}
+      tick={tick}
+      stroke={GRID}
+      tickLine={false}
+      axisLine={false}
+      tickFormatter={formatAxis}
+      {...(empty ? { domain: [0, 1], ticks: [0] } : {})}
+    />
+  );
   const grid = <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />;
 
-  return points.length === 0 ? (
-            <div id="revenue-chart-empty" className="flex h-[260px] items-center justify-center text-center">
-              <p className={cn('text-sm font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>No revenue for this date range.</p>
-            </div>
-          ) : (
+  return (
           <ResponsiveContainer width="100%" height={260} onResize={(width) => setChartWidth(width)}>
             {points.length <= REVENUE_CHART_BAR_LIMIT ? (
               <BarChart data={bars} margin={{ top: showValues ? 22 : 8, right: 8, left: 0, bottom: 0 }}>
@@ -292,7 +314,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
                 <Bar dataKey="bar" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={BAR_RADIUS} minPointSize={barMinPointSize}>
                   {points.map((point) => <Cell key={point.key} fill={point.current ? CURRENT_BAR_COLOR : BAR_COLOR} />)}
                   {showValues ? (
-                    <LabelList dataKey="bar" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
+                    <LabelList dataKey="barValue" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
                   ) : null}
                 </Bar>
               </BarChart>
@@ -317,7 +339,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
             )}
           </ResponsiveContainer>
           );
-  }, [points, bars, showValues, weekly, compact, groupByMonth, isDark, formatAxis, formatValue]);
+  }, [points, bars, showValues, empty, weekly, compact, groupByMonth, isDark, formatAxis, formatValue]);
 
   return (
     <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
@@ -329,30 +351,36 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
         <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
           {chart}
         </div>
+        {empty && (
+          <p id="revenue-chart-empty" className={cn('mt-2 text-sm font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
+            No revenue for this date range.
+          </p>
+        )}
         {note && <p id="revenue-chart-note" className={cn('mt-2 text-xs', isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]')}>{note}</p>}
       </CardContent>
     </Card>
   );
 }
 
+/** The cards above the graph (QA Errol 12/9: back on top like the first layout, "By Method" removed). */
 function SummaryCards({ report }: { report: RevenueReportData }) {
   const { totals } = report;
   return (
-    <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-1">
+    <div className="grid gap-3 md:grid-cols-2">
       <Card className="rounded-2xl">
-        <CardContent className="p-3">
+        <CardContent className="p-4">
           {/* Week-to-date / Month-to-date / Year-to-date revenue while the period runs (2026-12-08). */}
           <p id="revenue-total-label" className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>{revenueTotalLabel(report.interval, report.dateTo)}</p>
-          <p className="mt-0.5 text-xl font-bold">{formatPeso(totals.revenue)}</p>
+          <p className="mt-1 text-2xl font-bold">{formatPeso(totals.revenue)}</p>
           <p className={cn('mt-1 text-xs', mutedText)}>
             {paymentCount(totals.count)} · {formatIntervalRange(report)}
           </p>
         </CardContent>
       </Card>
       <Card className="rounded-2xl">
-        <CardContent className="p-3">
+        <CardContent className="p-4">
           <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>By type</p>
-          <dl className="mt-1.5 space-y-0.5 text-sm">
+          <dl className="mt-2 space-y-1 text-sm">
             {REVENUE_AMOUNT_COLUMNS.map((column) => (
               <div key={column.type} className="flex items-center justify-between gap-3">
                 <dt className={mutedText}>{column.label}</dt>
@@ -360,23 +388,6 @@ function SummaryCards({ report }: { report: RevenueReportData }) {
               </div>
             ))}
           </dl>
-        </CardContent>
-      </Card>
-      <Card className="rounded-2xl">
-        <CardContent className="p-3">
-          <p className={cn('text-xs font-medium uppercase tracking-wider', mutedText)}>By method</p>
-          {totals.byMethod.length === 0 ? (
-            <p className={cn('mt-1.5 text-sm', mutedText)}>—</p>
-          ) : (
-            <dl className="mt-1.5 space-y-0.5 text-sm">
-              {totals.byMethod.map((entry) => (
-                <div key={entry.method} className="flex items-center justify-between gap-3">
-                  <dt className={mutedText}>{formatTransactionMethod(entry.method)} <span className="text-xs">({entry.count})</span></dt>
-                  <dd className="font-semibold tabular-nums">{formatPeso(entry.amount)}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
         </CardContent>
       </Card>
     </div>
@@ -546,7 +557,8 @@ function ReportTable({ report }: { report: RevenueReportData }) {
  * The Report Interval sets the dates: the current period so far, ending today (Manila) (QA Errol 12/8, 2026-12-08):
  * Daily = today by hour (up to now), Weekly = this Sunday-to-Saturday week by day ("Sun to Sat", ₱0 days shown),
  * Monthly = this month by day, Yearly = this year by month, Custom = From/To by day (one day = hourly graph).
- * Only hours/days/months with payments are shown, except Weekly. No interval has a Group By dropdown (2026-12-07).
+ * The table and PDF list only hours/days/months with payments, except Weekly; the graph shows every one of the
+ * period, ₱0 too (2026-12-09). No interval has a Group By dropdown (2026-12-07).
  * Choosing changes nothing on screen: the report (cards, graph, table, PDF)
  * changes only on Generate Report. Export PDF is the generated report, disabled until there is one.
  */
@@ -689,11 +701,11 @@ export function RevenueReportPage() {
       ) : isError && !report ? (
         <PageError message="Failed to load the revenue report" onRetry={refetch} />
       ) : !report ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
-          <div className="grid gap-3 md:grid-cols-3 xl:order-2 xl:grid-cols-1">
-            {[0, 1, 2].map((key) => <Skeleton key={key} className="h-24 w-full rounded-2xl" />)}
+        <div className="space-y-6">
+          <div className="grid gap-3 md:grid-cols-2">
+            {[0, 1].map((key) => <Skeleton key={key} className="h-24 w-full rounded-2xl" />)}
           </div>
-          <Skeleton className="h-80 w-full rounded-2xl xl:order-1" />
+          <Skeleton className="h-80 w-full rounded-2xl" />
         </div>
       ) : (
         <RevenueReportView report={report} isDark={isDark} isFetching={busy} />
@@ -707,7 +719,7 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
   report: RevenueReportData; isDark: boolean; isFetching?: boolean;
 }) {
   return (
-    <div className={cn('space-y-4 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
+    <div className={cn('space-y-6 transition-opacity', isFetching && 'opacity-60')} aria-busy={isFetching}>
       {/* A range ending today keeps counting by itself: short "· up to now", no badge (user 2026-12-08). */}
       <p
         id="revenue-selected-range"
@@ -716,11 +728,9 @@ export function RevenueReportView({ report, isDark, isFetching = false }: {
       >
         Date range: <span className="font-semibold text-[#171b21] dark:text-slate-100">{formatIntervalRange(report)}{revenueCutoffTime(report) ? ' · up to now' : ''}</span>
       </p>
-      {/* Wide screens: the graph left, the cards in a column on its right, so the graph shows without scrolling (2026-12-07). */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
-        <div className="min-w-0 xl:order-2"><SummaryCards report={report} /></div>
-        <div className="min-w-0 xl:order-1"><RevenueChart report={report} isDark={isDark} /></div>
-      </div>
+      {/* Cards above the graph on every screen (QA Errol 12/9; replaces the Dec 7 cards-right-of-the-graph). */}
+      <SummaryCards report={report} />
+      <RevenueChart report={report} isDark={isDark} />
 
       <Card className="overflow-hidden rounded-2xl">
         <CardContent className="@container/report p-0">

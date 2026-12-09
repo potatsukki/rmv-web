@@ -77,8 +77,8 @@ describe('date range', () => {
     ]);
   });
 
-  // 2026-12-07: a one-day Custom report's graph shows its Manila hours; 2026-12-08: only hours with payments.
-  it('splits a one-day Custom report into its Manila hours with payments for the graph', () => {
+  // 2026-12-07: a one-day Custom report's graph shows its Manila hours; 2026-12-09: all 24, ₱0 ones too.
+  it('splits a one-day Custom report into its 24 Manila hours for the graph', () => {
     const pay = (id: string, receivedAt: string, amount: number) => ({
       id, source: 'payment' as const, receivedAt, day: '2026-12-07', customerName: 'Ivy Cruz', type: 'project_payment' as const,
       description: 'Down Payment', method: 'cash', amount,
@@ -104,10 +104,20 @@ describe('date range', () => {
     expect(isRevenueHourlyChart({ ...day, groupBy: 'week' })).toBe(false);
     expect(isRevenueHourlyChart({ ...day, dateFrom: '2026-12-01' })).toBe(false);
     const points = revenueHourlyPoints(day);
-    expect(points.map((point) => point.label)).toEqual(['12 AM', '3 PM', '11 PM']);
-    expect(points[1]).toEqual({ key: 'hour:15', label: '3 PM', title: 'Mon, Dec 7, 2026, 3:00 PM - 3:59 PM', total: 0.3, count: 2 });
+    expect(points).toHaveLength(24);
+    expect(points.filter((point) => point.count > 0).map((point) => point.label)).toEqual(['12 AM', '3 PM', '11 PM']);
+    expect(points[15]).toEqual({ key: 'hour:15', label: '3 PM', title: 'Mon, Dec 7, 2026, 3:00 PM - 3:59 PM', total: 0.3, count: 2, current: false });
     expect(points[0]).toMatchObject({ total: 1500, count: 1 });
-    expect(points[2]).toMatchObject({ label: '11 PM', total: 2500, count: 1 });
+    expect(points[1]).toEqual({ key: 'hour:01', label: '1 AM', title: 'Mon, Dec 7, 2026, 1:00 AM - 1:59 AM', total: 0, count: 0, current: false });
+    expect(points[23]).toMatchObject({ label: '11 PM', total: 2500, count: 1 });
+    expect(points.some((point) => point.upcoming)).toBe(false);
+
+    // The same day still running at 3:30 PM: 3 PM is current, 4 PM to 11 PM not here yet.
+    const running = revenueHourlyPoints({ ...day, today: '2026-12-07', cutoffAt: '2026-12-07T07:30:00.000Z' });
+    expect(running.filter((point) => point.current).map((point) => point.label)).toEqual(['3 PM']);
+    expect(running.filter((point) => point.upcoming).map((point) => point.label)).toEqual(
+      ['4 PM', '5 PM', '6 PM', '7 PM', '8 PM', '9 PM', '10 PM', '11 PM'],
+    );
   });
 
   it('moves to the new week, month and year on Fri Jan 1, 2027; its week started in 2026', () => {
@@ -203,14 +213,40 @@ describe('chart periods', () => {
     key: day, label, dateFrom: day, dateTo: day, ...(toDate ? { toDate } : {}), totals: totals(revenue, count), rows: [],
   });
 
-  it('shows only the days with payments (2026-12-08): no bar, label or zero for the empty ones', () => {
+  // QA Errol 12/9: "kunwari december 1 to december 9 … dapat kahit yung mga walang kita na araw dapat lumitaw sa graph".
+  it('shows every day of a Custom range, ₱0 days too (2026-12-09)', () => {
     const group = dayGroup('2026-12-02', 'Wednesday, December 2, 2026', 1500, 2);
-    expect(revenueChartPoints(report('2026-12-01', '2026-12-03', 'day', [group]))).toEqual([
+    expect(revenueChartPoints({ ...report('2026-12-01', '2026-12-03', 'day', [group]), interval: 'custom' })).toEqual([
+      { key: '2026-12-01', label: 'Dec 1', title: 'Tuesday, December 1, 2026', total: 0, count: 0, current: false },
       { key: '2026-12-02', label: 'Dec 2', title: 'Wednesday, December 2, 2026', total: 1500, count: 2, current: false },
+      { key: '2026-12-03', label: 'Dec 3', title: 'Thursday, December 3, 2026', total: 0, count: 0, current: false },
     ]);
-    // Monthly: the day number only; the running day is current (gold).
-    const monthly = { ...report('2026-12-01', '2026-12-08', 'day', [group, dayGroup('2026-12-08', 'Tuesday, December 8, 2026', 300, 1, true)]), interval: 'month' as const };
-    expect(revenueChartPoints(monthly).map((point) => [point.label, point.total, point.current])).toEqual([['2', 1500, false], ['8', 300, true]]);
+    // A long Custom range (the QA screenshot, 01/01-12/09): every day, in order (the page draws a line past 62).
+    const year = revenueChartPoints({ ...report('2026-01-01', '2026-12-09', 'day', [group]), interval: 'custom' });
+    expect(year).toHaveLength(343);
+    expect([year[0]?.key, year.at(-1)?.key, year.filter((point) => point.count > 0).length]).toEqual(['2026-01-01', '2026-12-09', 1]);
+    expect(year.some((point) => point.upcoming)).toBe(false);
+  });
+
+  it('Monthly: every day of the month, the day number only; the running day current, the rest of the month upcoming', () => {
+    const group = dayGroup('2026-12-02', 'Wednesday, December 2, 2026', 1500, 2);
+    const monthly = {
+      ...report('2026-12-01', '2026-12-08', 'day', [group, dayGroup('2026-12-08', 'Tuesday, December 8, 2026', 300, 1, true)]),
+      interval: 'month' as const,
+    };
+    const points = revenueChartPoints(monthly);
+    expect(points).toHaveLength(31);
+    expect(points.slice(0, 9).map((point) => [point.label, point.total, point.current, Boolean(point.upcoming)])).toEqual([
+      ['1', 0, false, false], ['2', 1500, false, false], ['3', 0, false, false], ['4', 0, false, false], ['5', 0, false, false],
+      ['6', 0, false, false], ['7', 0, false, false], ['8', 300, true, false], ['9', 0, false, true],
+    ]);
+    expect(points.filter((point) => point.upcoming).map((point) => point.label)).toEqual(
+      Array.from({ length: 23 }, (_, index) => String(index + 9)),
+    );
+    // Today with no payment yet is still the gold (current) day, titled To Date.
+    const quiet = { ...monthly, groups: [group], today: '2026-12-08', cutoffAt: '2026-12-08T05:30:00.000Z' };
+    expect(revenueChartPoints(quiet).filter((point) => point.current).map((point) => [point.label, point.total, point.title]))
+      .toEqual([['8', 0, 'Tuesday, December 8, 2026 (To Date)']]);
   });
 
   it('Weekly (Sun to Sat) keeps its zero days and shows the days to Saturday as upcoming', () => {
@@ -228,17 +264,20 @@ describe('chart periods', () => {
     expect(revenueChartPoints(saturday).map((point) => [point.label, Boolean(point.upcoming)])).toEqual([
       ['Sun', false], ['Mon', false], ['Tue', false], ['Wed', false], ['Thu', false], ['Fri', false], ['Sat', false],
     ]);
-    // A week with no payment at all: no bars (the graph says "No revenue for this date range.").
-    expect(revenueChartPoints({ ...weekly, groups: [] })).toEqual([]);
+    // A week with no payment at all: still every day at ₱0 (the page adds "No revenue for this date range.").
+    expect(revenueChartPoints({ ...weekly, groups: [] }).map((point) => [point.label, point.total, point.count, Boolean(point.upcoming)])).toEqual([
+      ['Sun', 0, 0, false], ['Mon', 0, 0, false], ['Tue', 0, 0, false],
+      ['Wed', 0, 0, true], ['Thu', 0, 0, true], ['Fri', 0, 0, true], ['Sat', 0, 0, true],
+    ]);
   });
 
-  it('keeps a bucket whose payments net to zero (it has payments)', () => {
+  it('keeps the count of a bucket whose payments net to zero', () => {
     const net = dayGroup('2026-12-03', 'Thursday, December 3, 2026', 0, 2);
-    expect(revenueChartPoints({ ...report('2026-12-01', '2026-12-08', 'day', [net]), interval: 'month' }).map((point) => [point.label, point.total, point.count]))
-      .toEqual([['3', 0, 2]]);
+    expect(revenueChartPoints({ ...report('2026-12-01', '2026-12-08', 'day', [net]), interval: 'month' })
+      .filter((point) => point.count > 0).map((point) => [point.label, point.total, point.count])).toEqual([['3', 0, 2]]);
   });
 
-  it('Daily: one bar per server hour group with payments, labeled by hour, the running hour current', () => {
+  it('Daily: all 24 hours, the server hour groups on theirs, the running hour current, the later hours upcoming', () => {
     const hour = (key: string, label: string, revenue: number, toDate = false): RevenueReportGroup => ({
       key, label, dateFrom: '2026-12-08', dateTo: '2026-12-08', ...(toDate ? { toDate } : {}), totals: totals(revenue, 1), rows: [],
     });
@@ -250,21 +289,36 @@ describe('chart periods', () => {
       interval: 'day' as const,
     };
     expect(isRevenueHourlyChart(daily)).toBe(false); // server groups, not the listed rows
-    expect(revenueChartPoints(daily).map((point) => [point.label, point.title, point.total, point.current])).toEqual([
+    const points = revenueChartPoints(daily);
+    expect(points).toHaveLength(24);
+    expect(points.filter((point) => point.count > 0).map((point) => [point.label, point.title, point.total, point.current])).toEqual([
       ['8 AM', 'Tuesday, December 8, 2026, 8:00 AM - 8:59 AM', 1000, false],
       ['1 PM', 'Tuesday, December 8, 2026, 1:00 PM - 1:59 PM (To Date)', 2000, true],
     ]);
+    expect(points[9]).toEqual({
+      key: 'hour:2026-12-08T09', label: '9 AM', title: 'Tuesday, December 8, 2026, 9:00 AM - 9:59 AM', total: 0, count: 0, current: false,
+    });
+    // No cutoff sent: nothing is upcoming. Running at 1:30 PM: 2 PM to 11 PM are upcoming.
+    expect(points.some((point) => point.upcoming)).toBe(false);
+    const running = revenueChartPoints({ ...daily, today: '2026-12-08', cutoffAt: '2026-12-08T05:30:00.000Z' });
+    expect(running.filter((point) => point.upcoming).map((point) => point.label)).toEqual(
+      ['2 PM', '3 PM', '4 PM', '5 PM', '6 PM', '7 PM', '8 PM', '9 PM', '10 PM', '11 PM'],
+    );
+    expect(running.filter((point) => point.current).map((point) => point.label)).toEqual(['1 PM']);
   });
 
-  it('Yearly: month names only, for the months with payments, oldest to newest, the running month To Date', () => {
+  it('Yearly: Jan to Dec by month name, ₱0 months too, the running month To Date, later months upcoming', () => {
     const groups = [
       { key: '2026-03', label: 'March 2026', dateFrom: '2026-03-01', dateTo: '2026-03-31', totals: totals(700, 1), rows: [] },
-      { key: '2026-12', label: 'December 2026', dateFrom: '2026-12-01', dateTo: '2026-12-08', toDate: true, totals: totals(300, 1), rows: [] },
+      { key: '2026-06', label: 'June 2026', dateFrom: '2026-06-01', dateTo: '2026-06-08', toDate: true, totals: totals(300, 1), rows: [] },
     ];
-    expect(revenueChartPoints({ ...report('2026-01-01', '2026-12-08', 'month', groups), interval: 'year' })
-      .map((point) => [point.label, point.title, point.total, point.current])).toEqual([
-      ['Mar', 'March 2026', 700, false], ['Dec', 'December 2026 (To Date)', 300, true],
+    expect(revenueChartPoints({ ...report('2026-01-01', '2026-06-08', 'month', groups), interval: 'year' })
+      .map((point) => [point.label, point.total, point.current, Boolean(point.upcoming)])).toEqual([
+      ['Jan', 0, false, false], ['Feb', 0, false, false], ['Mar', 700, false, false], ['Apr', 0, false, false],
+      ['May', 0, false, false], ['Jun', 300, true, false], ['Jul', 0, false, true], ['Aug', 0, false, true],
+      ['Sep', 0, false, true], ['Oct', 0, false, true], ['Nov', 0, false, true], ['Dec', 0, false, true],
     ]);
+    expect(revenueChartPoints({ ...report('2026-01-01', '2026-06-08', 'month', groups), interval: 'year' })[5]?.title).toBe('June 2026 (To Date)');
   });
 
   it('labels weeks, months and years briefly on the axis and in full in the tooltip (Custom groupings kept)', () => {
