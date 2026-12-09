@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addMonths, addYears, isAfter, isBefore, startOfMonth, startOfYear } from 'date-fns';
 import { Link } from 'react-router';
 import toast from 'react-hot-toast';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CalendarRange, ChevronDown, FileChartColumn, FileText, Loader2 } from 'lucide-react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -18,11 +18,11 @@ import { previewRevenueReportPdf, useRevenueReportOverview } from '@/hooks/useRe
 import { manilaToday } from '@/lib/delivery-schedule';
 import { PreviewBlockedError } from '@/lib/export-preview';
 import {
-  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_GROUP_BY_LABELS,
+  REVENUE_AMOUNT_COLUMNS, REVENUE_CHART_BAR_LIMIT, REVENUE_CHART_SLOT_PX, REVENUE_GROUP_BY_LABELS,
   REVENUE_RANGES, REVENUE_RANGE_LABELS,
   REVENUE_WEEK_LABEL,
   dateToReportDay, defaultRevenueReportParams, formatIntervalRange, formatPeso, formatReceivedAt, formatReportAmount, formatReportDay, formatReportRange,
-  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueChartNote, revenueChartPoints, revenueCutoffTime, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
+  isReportDay, isRevenueHourlyChart, paymentCount, revenueAxisFormatter, revenueAxisTicks, revenueChartNote, revenueChartPoints, revenueCutoffTime, revenueHourlyPoints, revenueColumnRowAmount, revenueColumnTotal, revenueRangeParams, revenueRangeProblem, reportDayToDate,
   revenueTotalLabel, sameRevenueParams,
   type RevenueChartPoint, type RevenueRange, type RevenueReportData, type RevenueReportGroup, type RevenueReportParams,
   type RevenueReportRow, type RevenueReportTotals,
@@ -228,13 +228,18 @@ function ChartTick({ x, y, payload, points, compact }: { x?: number; y?: number;
 
 /** Room a bar needs for its value on top ("₱6K", "₱1.2M"); narrower (Yearly's 12 months on a phone), no values. */
 const VALUE_LABEL_MIN_PX = 30;
+const Y_AXIS_WIDTH = 68;
+const CHART_HEIGHT = 260;
 
 /**
  * Same look as the Revenue graph that used to be on Reports → Analytics Dashboard (moved here 2026-12-04).
  * 2026-12-09 (QA Errol 12/9): every hour/day/month of the period gets a bar and a label, ₱0 ones too; what is not
  * here yet is a dimmed label with no bar (as Weekly since Dec 8); the one still running is gold; values sit on the
- * bars (not on Monthly's many days; with many bars only on those with payments, when they fit); past 62 days, a line;
- * a note says how far the report counts.
+ * bars (not on Monthly's many days; with many bars only on those with payments, when they fit); a note says how far
+ * the report counts.
+ * 2026-12-09 late (QA Errol, live Custom 01/01-12/09 was a line with a label every ~12 days): a Custom range whose
+ * days do not fit scrolls sideways inside the card instead: every day a bar and a label, the ₱ axis fixed on the
+ * left, opened at the newest day.
  */
 function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: boolean }) {
   // A one-day Custom report shows its hours from its rows; Daily uses the server's hour groups.
@@ -262,13 +267,34 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
   const empty = !points.some((point) => point.count > 0);
   const weekly = points.some((point) => point.detail);
   const note = revenueChartNote(report);
-  // Room per day too small for "Dec 10" (about 48 px) → the tick shows "10".
+  // Width inside the chart surface; 0 until measured (and in server rendering).
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const [chartWidth, setChartWidth] = useState(0);
-  const slotWidth = chartWidth > 0 ? (chartWidth - 76) / points.length : 0;
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setChartWidth(Math.floor(entry?.contentRect.width ?? 0)));
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, []);
+  const fitSlot = chartWidth > 0 ? (chartWidth - 76) / points.length : 0;
+  // Custom (or any range past 62 bars) scrolls once a day has less room than its label needs.
+  const scroll = (report.interval === 'custom' || points.length > REVENUE_CHART_BAR_LIMIT)
+    && chartWidth > 0 && fitSlot < REVENUE_CHART_SLOT_PX;
+  const slotWidth = scroll ? REVENUE_CHART_SLOT_PX : fitSlot;
+  // Room per day too small for "Dec 10" (about 48 px) → the tick shows "10".
   const compact = chartWidth > 0 && slotWidth < 48;
   const showValues = report.interval !== 'month' && slotWidth >= VALUE_LABEL_MIN_PX;
 
   const groupByMonth = report.groupBy === 'month';
+  // The scrolling graph is two charts (fixed ₱ axis, scrolling bars): both get the same ticks.
+  const axisTicks = useMemo(() => (empty ? [0] : revenueAxisTicks(Math.max(0, ...points.map((point) => point.total)))), [empty, points]);
+  // Opens at the newest day (the end); scrolling left shows older days.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroll && scroller) scroller.scrollLeft = scroller.scrollWidth;
+  }, [scroll, points]);
 
   // The graph is built only when its inputs change: a background refresh re-renders this card (the note's time),
   // and fresh recharts props would replay the bar animation, which hides the values on the bars (the "blink").
@@ -282,7 +308,7 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
       dataKey="label"
       tick={<ChartTick points={points} compact={compact} />}
       height={weekly ? 44 : 30}
-      interval={weekly || (points.length <= 16 && !compact) ? 0 : 'preserveStartEnd'}
+      interval={scroll || weekly || (points.length <= 16 && !compact) ? 0 : 'preserveStartEnd'}
       stroke={GRID}
       tickLine={false}
       axisLine={false}
@@ -302,55 +328,71 @@ function RevenueChart({ report, isDark }: { report: RevenueReportData; isDark: b
     />
   );
   const grid = <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />;
+  const margin = { top: showValues ? 22 : 8, right: 8, left: 0, bottom: 0 };
+  const series = (
+    <Bar dataKey="bar" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={BAR_RADIUS} minPointSize={barMinPointSize}>
+      {points.map((point) => <Cell key={point.key} fill={point.current ? CURRENT_BAR_COLOR : BAR_COLOR} />)}
+      {showValues ? (
+        <LabelList dataKey="barValue" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
+      ) : null}
+    </Bar>
+  );
+  const tooltip = <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />;
+
+  if (scroll) {
+    const domain: [number, number] = [0, axisTicks.at(-1) || 1];
+    return (
+      <div id="revenue-chart-scroll" className="flex">
+        {/* The ₱ axis stays put; its plot area is a few pixels wide and empty. */}
+        <BarChart width={Y_AXIS_WIDTH + 2} height={CHART_HEIGHT} data={bars} margin={{ ...margin, right: 2 }} className="shrink-0">
+          <XAxis dataKey="label" height={30} tick={false} tickLine={false} axisLine={false} />
+          <YAxis width={Y_AXIS_WIDTH} tick={tick} stroke={GRID} tickLine={false} axisLine={false} tickFormatter={formatAxis} domain={domain} ticks={axisTicks} />
+          {/* recharts draws an axis only for a chart with a series: an invisible one. */}
+          <Bar dataKey="bar" fill="none" isAnimationActive={false} activeBar={false} />
+        </BarChart>
+        <div ref={scrollRef} className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-1">
+          <BarChart width={points.length * REVENUE_CHART_SLOT_PX + 8} height={CHART_HEIGHT} data={bars} margin={margin}>
+            {grid}
+            {xAxis}
+            <YAxis hide domain={domain} ticks={axisTicks} />
+            {tooltip}
+            {series}
+          </BarChart>
+        </div>
+      </div>
+    );
+  }
 
   return (
-          <ResponsiveContainer width="100%" height={260} onResize={(width) => setChartWidth(width)}>
-            {points.length <= REVENUE_CHART_BAR_LIMIT ? (
-              <BarChart data={bars} margin={{ top: showValues ? 22 : 8, right: 8, left: 0, bottom: 0 }}>
-                {grid}
-                {xAxis}
-                {yAxis}
-                <Tooltip cursor={false} content={<ChartTooltip isDark={isDark} />} />
-                <Bar dataKey="bar" name="Revenue" fill={BAR_COLOR} maxBarSize={56} activeBar={false} radius={BAR_RADIUS} minPointSize={barMinPointSize}>
-                  {points.map((point) => <Cell key={point.key} fill={point.current ? CURRENT_BAR_COLOR : BAR_COLOR} />)}
-                  {showValues ? (
-                    <LabelList dataKey="barValue" position="top" offset={6} fontSize={11} fontWeight={700} fill={isDark ? '#dfebf6' : '#2b3440'} formatter={(value) => formatValue(Number(value) || 0)} />
-                  ) : null}
-                </Bar>
-              </BarChart>
-            ) : (
-              <AreaChart data={points}>
-                {grid}
-                {xAxis}
-                {yAxis}
-                <Tooltip cursor={{ stroke: AXIS_TEXT, strokeWidth: 1 }} content={<ChartTooltip isDark={isDark} />} />
-                <Area
-                  type="linear"
-                  dataKey="total"
-                  name="Revenue"
-                  stroke={BAR_COLOR}
-                  strokeWidth={2}
-                  fill={BAR_COLOR}
-                  fillOpacity={0.25}
-                  dot={false}
-                  activeDot={{ r: 4, fill: BAR_COLOR, stroke: 'var(--color-card)', strokeWidth: 2 }}
-                />
-              </AreaChart>
-            )}
+          <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+            <BarChart data={bars} margin={margin}>
+              {grid}
+              {xAxis}
+              {yAxis}
+              {tooltip}
+              {series}
+            </BarChart>
           </ResponsiveContainer>
           );
-  }, [points, bars, showValues, empty, weekly, compact, groupByMonth, isDark, formatAxis, formatValue]);
+  }, [points, bars, showValues, empty, weekly, compact, groupByMonth, isDark, formatAxis, formatValue, scroll, axisTicks]);
 
   return (
     <Card className={cn(isDark ? 'metal-panel-strong' : 'metal-panel', 'rounded-[1.6rem] border-[color:var(--color-border)]/60')}>
       <CardContent className="p-4 sm:p-5">
         <h2 className={cn('text-base font-semibold', isDark ? 'text-slate-50' : 'text-[var(--color-card-foreground)]')}>Revenue</h2>
         <p className={cn('mt-1 text-sm', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
-          Verified payments received, {formatIntervalRange(report)}, by {byHour ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}.
+          {/* Custom: no "by day" (QA Errol 12/9 late); the graph shows how it is grouped. */}
+          Verified payments received, {formatIntervalRange(report)}
+          {report.interval === 'custom' ? '' : `, by ${byHour ? 'hour' : REVENUE_GROUP_BY_LABELS[report.groupBy].toLowerCase()}`}.
         </p>
-        <div className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
+        <div ref={surfaceRef} className={cn('mt-3 rounded-[1.35rem] border border-[color:var(--color-border)]/55 p-3', isDark ? CHART_SURFACE.dark : CHART_SURFACE.light)}>
           {chart}
         </div>
+        {scroll && (
+          <p id="revenue-chart-scroll-hint" className={cn('mt-2 text-xs', isDark ? 'text-slate-400' : 'text-[var(--text-metal-muted-color)]')}>
+            Scroll the graph sideways to see every day from {formatReportDay(report.dateFrom)}.
+          </p>
+        )}
         {empty && (
           <p id="revenue-chart-empty" className={cn('mt-2 text-sm font-medium', isDark ? 'text-slate-300' : 'text-[var(--text-metal-color)]')}>
             No revenue for this date range.

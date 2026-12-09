@@ -20,8 +20,13 @@ export const REVENUE_WEEK_LABEL = 'Sun to Sat';
 
 /** A range may cover at most about ten years (the server's limit). */
 export const REVENUE_REPORT_MAX_DAYS = 3660;
-/** Up to this many periods the chart shows columns; past it, a line with a light wash. */
+/**
+ * Past this many periods the chart always scrolls sideways (2026-12-09 late, QA Errol: no line, no skipped days);
+ * a Custom range also scrolls sooner, once a day has less room than REVENUE_CHART_SLOT_PX.
+ */
 export const REVENUE_CHART_BAR_LIMIT = 62;
+/** Room per bar in a scrolling Custom graph: enough for every day's label ("Dec 10") with no skipping. */
+export const REVENUE_CHART_SLOT_PX = 44;
 
 export interface RevenueReportParams {
   dateFrom: string;
@@ -313,6 +318,17 @@ export function revenueAxisFormatter(maxValue: number) {
     maximumFractionDigits: compact ? 1 : 0,
   });
   return (value: number) => format.format(value);
+}
+
+/**
+ * Y-axis ticks for a scrolling graph (2026-12-09 late): its fixed ₱ axis and its bars are two charts, so both get
+ * these same five ticks, 0 to a round top at or above the largest value (₱1.8M → ₱0, ₱500K … ₱2M).
+ */
+export function revenueAxisTicks(maxValue: number): number[] {
+  if (!(maxValue > 0)) return [0];
+  const magnitude = 10 ** Math.floor(Math.log10(maxValue / 4));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((candidate) => candidate * 4 >= maxValue)!;
+  return [0, step, step * 2, step * 3, step * 4];
 }
 
 // ── Chart ──
